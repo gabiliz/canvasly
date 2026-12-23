@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { writeSyncStep1 } from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { publishAccessChange } from '../../src/access.ts';
+import { Fanout } from '../../src/realtime/fanout.ts';
 import { type Stack, startStack } from '../stack.ts';
 import {
   awarenessMessage,
@@ -36,6 +37,47 @@ afterEach(() => {
 afterAll(() => stack.stop());
 
 const board = () => createBoard(one.deps, owner, [[guest, 'editor']]);
+
+// First, because the rooms of other tests also wait for its lock when they close.
+test('a load that fails late does not remove the newer room of the board', async () => {
+  const boardId = await board();
+  const { db } = one.deps;
+  let unlock = () => {};
+  const locked = new Promise<void>((resolve) => {
+    unlock = resolve;
+  });
+  const lock = db.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`LOCK TABLE "BoardUpdate" IN ACCESS EXCLUSIVE MODE`;
+      await locked;
+    },
+    { timeout: 30_000 },
+  );
+  const loads = () => two.deps.db.$queryRaw<{ pid: number }[]>`
+    SELECT pid FROM pg_stat_activity
+    WHERE wait_event_type = 'Lock' AND query LIKE '%BoardUpdate%' ORDER BY query_start`;
+  try {
+    const first = await connect(one, boardId, owner);
+    await eventually(async () => expect(await loads()).toHaveLength(1));
+    await first.close();
+    // Its room closes for being empty, still loading.
+    await wait(10_500);
+    const second = await connect(one, boardId, owner);
+    await eventually(async () => expect(await loads()).toHaveLength(2));
+    const [oldest] = await loads();
+    await two.deps.db.$queryRaw`SELECT pg_cancel_backend(${oldest?.pid}::int)`;
+    await eventually(async () => expect(await loads()).toHaveLength(1));
+    await wait(100);
+    unlock();
+    await second.synced;
+    const third = await open(one, boardId, guest);
+    second.elements.set('a', 1);
+    await eventually(() => expect(third.elements.toJSON()).toEqual({ a: 1 }));
+  } finally {
+    unlock();
+    await lock;
+  }
+}, 30_000);
 
 test('without access the socket closes with a code and no message', async () => {
   const boardId = await board();
@@ -198,4 +240,20 @@ test('messages sent during the access check are not lost', async () => {
   client.socket.once('open', () => client.elements.set('early', 1));
   const other = await open(two, boardId, guest);
   await eventually(() => expect(other.elements.toJSON()).toEqual({ early: 1 }));
+});
+
+test('a closed room does not unsubscribe the newer one', async () => {
+  const [a, b] = [one, two].map(({ app, deps }) => new Fanout(deps.redis, app.log, () => {}));
+  if (!a || !b) throw new Error('Missing instance');
+  const boardId = crypto.randomUUID();
+  const received: string[] = [];
+  const older = () => received.push('older');
+  await a.subscribe(boardId, older);
+  await a.subscribe(boardId, () => received.push('newer'));
+  a.unsubscribe(boardId, older);
+  await wait(100);
+  b.publish(boardId, { type: 'update', payload: new Uint8Array() });
+  await eventually(() => expect(received).toEqual(['newer']));
+  a.close();
+  b.close();
 });

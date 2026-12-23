@@ -118,7 +118,7 @@ export class Room {
     if (this.#destroyed) return;
     this.#destroyed = true;
     clearTimeout(this.#closeTimer);
-    this.#options.fanout.unsubscribe(this.#options.boardId);
+    this.#options.fanout.unsubscribe(this.#options.boardId, this.#receiveFromInstance);
     this.#awareness.off('update', this.#onAwareness);
     this.#doc.destroy();
   }
@@ -127,7 +127,7 @@ export class Room {
     const { boardId, db, fanout } = this.#options;
     // Subscribing first closes the gap: what is published while we read is applied too. Changes that
     // were already published but not stored yet come with the answers to `announce`.
-    await fanout.subscribe(boardId, (message, from) => this.#receiveFromInstance(message, from));
+    await fanout.subscribe(boardId, this.#receiveFromInstance);
     const { updates, rows } = await loadBoard(db, boardId);
     for (const update of updates) Y.applyUpdate(this.#doc, update, STORAGE);
     this.#writer.loaded(rows);
@@ -168,7 +168,7 @@ export class Room {
     }
   }
 
-  #receiveFromInstance({ type, payload }: InstanceMessage, from: string): void {
+  readonly #receiveFromInstance = ({ type, payload }: InstanceMessage, from: string): void => {
     if (type === 'update') this.#apply(payload, OTHER_INSTANCE);
     else if (type === 'awareness') applyAwarenessUpdate(this.#awareness, payload, OTHER_INSTANCE);
     else {
@@ -178,7 +178,7 @@ export class Room {
       this.#publish({ type: 'syncStep1', payload: Y.encodeStateVector(this.#doc) }, from);
       this.#publish({ type: 'awareness', payload: this.#ownAwareness() }, from);
     }
-  }
+  };
 
   #apply(update: Uint8Array, origin: unknown): void {
     const before = pendingOf(this.#doc);
@@ -209,7 +209,7 @@ export class Room {
   }
 
   /** The state to keep, without unknown properties, or `undefined` to drop it. */
-  #checkState(connection: Connection, { clientId, state }: AwarenessEntry) {
+  #checkState(connection: Connection, { clientId, clock, state }: AwarenessEntry) {
     const owner = this.#owners.get(clientId);
     if (state === null) return owner === connection ? null : undefined;
     const { data } = awarenessStateSchema.safeParse(state);
@@ -217,7 +217,14 @@ export class Room {
     if (data?.user.name !== connection.access?.userName) return undefined;
     if (owner !== connection) {
       // Without an owner here, a client id in use belongs to a connection of another instance.
-      if (owner || this.#awareness.states.has(clientId)) return undefined;
+      const user = owner?.identity?.userId ?? this.#awareness.states.get(clientId)?.user.id;
+      if (user !== undefined) {
+        // The same user connected again, and the server has not noticed that the old connection is
+        // dead. The newer clock tells the other instances, and makes a late goodbye from the old
+        // connection too old to count.
+        const known = this.#awareness.meta.get(clientId)?.clock ?? -1;
+        if (user !== connection.identity?.userId || clock <= known) return undefined;
+      }
       if (this.#clientsOf(connection).length >= MAX_AWARENESS_CLIENTS) return undefined;
       this.#owners.set(clientId, connection);
     }
@@ -227,6 +234,7 @@ export class Room {
   /** `updated` also has the states that only renewed their clock, which keeps them from timing out. */
   readonly #onAwareness = ({ added, updated, removed }: AwarenessChange, origin: unknown) => {
     const present = [...added, ...updated];
+    // Whoever takes over a client id on another instance is its owner from then on.
     if (origin === OTHER_INSTANCE) for (const client of present) this.#owners.delete(client);
     const update = encodeAwarenessUpdate(this.#awareness, [...present, ...removed]);
     this.#broadcast(awarenessMessage(update), origin);
