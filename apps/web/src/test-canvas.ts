@@ -11,6 +11,22 @@ export function stubCanvas({ width, height }: { width: number; height: number })
     moveTo: vi.fn(),
     lineTo: vi.fn(),
     fill: vi.fn(),
+    fillRect: vi.fn(),
+    strokeRect: vi.fn(),
+    fillText: vi.fn(),
+    arc: vi.fn(),
+    closePath: vi.fn(),
+    clip: vi.fn(),
+    save: vi.fn(),
+    restore: vi.fn(),
+    translate: vi.fn(),
+    rotate: vi.fn(),
+    // Every character is 10 wide, so tests can count.
+    measureText: (text: string) => ({
+      width: text.length * 10,
+      fontBoundingBoxAscent: 16,
+      fontBoundingBoxDescent: 4,
+    }),
     stroke: vi.fn(),
   };
   const prototype = HTMLCanvasElement.prototype;
@@ -19,12 +35,21 @@ export function stubCanvas({ width, height }: { width: number; height: number })
   vi.spyOn(prototype, 'clientHeight', 'get').mockReturnValue(height);
   prototype.setPointerCapture = vi.fn();
   vi.stubGlobal(
+    'Path2D',
+    class {
+      moveTo() {}
+      lineTo() {}
+      closePath() {}
+    },
+  );
+  vi.stubGlobal(
     'ResizeObserver',
     class {
       observe() {}
       disconnect() {}
     },
   );
+  vi.stubGlobal('matchMedia', () => new EventTarget());
   onTestFinished(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();

@@ -1,0 +1,93 @@
+import type { StickyElement, TextElement } from '@canvasly/shared';
+import { boxCenter } from './elements.ts';
+import { rotatePoint } from './geometry.ts';
+
+export const TEXT_SIZE = 20;
+export const STICKY_PADDING = 16;
+export const LINE_HEIGHT = 1.25;
+export const STICKY_TEXT_COLOR = '#1f2937';
+
+/** Width of one line of text, in world units. */
+export type MeasureText = (text: string, fontSize: number) => number;
+
+export function createMeasureText(fontFamily: string): MeasureText {
+  const context = document.createElement('canvas').getContext('2d');
+  return (text, fontSize) => {
+    if (!context) return 0;
+    context.font = `${fontSize}px ${fontFamily}`;
+    return context.measureText(text).width;
+  };
+}
+
+/** Breaks lines between words, and inside a word only when it is wider than the whole line. */
+export function wrapText(text: string, maxWidth: number, measure: (text: string) => number) {
+  const lines: string[] = [];
+  for (const paragraph of text.split('\n')) {
+    let line = '';
+    for (const word of paragraph.split(/(?<= )/)) {
+      if (measure((line + word).trimEnd()) <= maxWidth) {
+        line += word;
+        continue;
+      }
+      if (line !== '') lines.push(line.trimEnd());
+      line = '';
+      for (const character of word) {
+        if (line !== '' && measure((line + character).trimEnd()) > maxWidth) {
+          lines.push(line);
+          line = '';
+        }
+        line += character;
+      }
+    }
+    lines.push(line.trimEnd());
+  }
+  return lines;
+}
+
+const stickyLines = new WeakMap<StickyElement, string[]>();
+
+/** Elements never change in place, so the lines of one can be kept until it is replaced. */
+export function linesOfSticky(element: StickyElement, measure: MeasureText): string[] {
+  let lines = stickyLines.get(element);
+  if (!lines) {
+    lines = wrapText(element.text, element.width - 2 * STICKY_PADDING, (text) =>
+      measure(text, TEXT_SIZE),
+    );
+    stickyLines.set(element, lines);
+  }
+  return lines;
+}
+
+/** Sets the text. A text element takes its size from it, and a note grows when it does not fit. */
+export function withText<T extends TextElement | StickyElement>(
+  element: T,
+  text: string,
+  measure: MeasureText,
+): T {
+  const next: TextElement | StickyElement = { ...element, text };
+  if (next.type === 'text') {
+    const lines = text.split('\n');
+    const width = Math.max(1, ...lines.map((line) => measure(line, next.fontSize)));
+    return growFromTopLeft(next, width, lines.length * next.fontSize * LINE_HEIGHT) as T;
+  }
+  const needed = linesOfSticky(next, measure).length * TEXT_SIZE * LINE_HEIGHT + 2 * STICKY_PADDING;
+  return growFromTopLeft(next, next.width, Math.max(next.height, needed)) as T;
+}
+
+/** Keeps the top-left corner in place, also when the element is rotated around its center. */
+function growFromTopLeft<T extends TextElement | StickyElement>(
+  element: T,
+  width: number,
+  height: number,
+): T {
+  const { x, y, rotation } = element;
+  const corner = rotatePoint({ x, y }, boxCenter(element), rotation);
+  const half = rotatePoint({ x: width / 2, y: height / 2 }, { x: 0, y: 0 }, rotation);
+  return {
+    ...element,
+    x: corner.x + half.x - width / 2,
+    y: corner.y + half.y - height / 2,
+    width,
+    height,
+  };
+}

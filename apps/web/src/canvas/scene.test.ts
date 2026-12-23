@@ -1,20 +1,9 @@
 import { describe, expect, test } from 'vitest';
+import { arrow, ellipse, rectangle } from '../test-elements.ts';
 import { createDemoScene } from './demo-scene.ts';
-import { type ArrowElement, type CanvasElement, elementBounds, hitsElement } from './elements.ts';
+import { elementBounds, hitsElement } from './elements.ts';
 import type { Bounds } from './geometry.ts';
 import { Scene } from './scene.ts';
-
-const colors = { fill: '#fff', stroke: '#000' };
-const box = { x: 0, y: 0, width: 100, height: 50, ...colors };
-const rectangle: CanvasElement = { id: 'rectangle', type: 'rectangle', ...box };
-const ellipse: CanvasElement = { id: 'ellipse', type: 'ellipse', ...box };
-const arrow: ArrowElement = {
-  id: 'arrow',
-  type: 'arrow',
-  start: { x: 0, y: 0 },
-  end: { x: 100, y: 100 },
-  stroke: '#000',
-};
 
 describe('hitsElement', () => {
   test('a rectangle includes its corners and an ellipse does not', () => {
@@ -27,6 +16,12 @@ describe('hitsElement', () => {
     expect(hitsElement(arrow, { x: 50, y: 50 }, 0)).toBe(true);
     expect(hitsElement(arrow, { x: 80, y: 20 }, 0)).toBe(false);
     expect(hitsElement(arrow, { x: 87, y: 95 }, 1)).toBe(true);
+  });
+
+  test('a rotated element is hit where it is drawn', () => {
+    const upright = { ...rectangle, rotation: Math.PI / 2 };
+    expect(hitsElement(upright, { x: 50, y: -20 }, 0)).toBe(true);
+    expect(hitsElement(upright, { x: 5, y: 25 }, 0)).toBe(false);
   });
 
   test('the tolerance reaches past the edge', () => {
@@ -77,7 +72,10 @@ describe('Scene', () => {
   });
 
   test('hitTest returns the element on top, and looks through empty corners', () => {
-    const stacked = new Scene([rectangle, ellipse]);
+    const stacked = new Scene([
+      { ...ellipse, z: 2 },
+      { ...rectangle, z: 1 },
+    ]);
     expect(stacked.hitTest({ x: 50, y: 25 })?.id).toBe('ellipse');
     expect(stacked.hitTest({ x: 2, y: 2 })?.id).toBe('rectangle');
     expect(stacked.hitTest({ x: 500, y: 500 })).toBeNull();
@@ -87,5 +85,34 @@ describe('Scene', () => {
     const empty = new Scene([]);
     expect(empty.bounds).toBeNull();
     expect(empty.hitTest({ x: 0, y: 0 })).toBeNull();
+  });
+
+  test('stays correct after adding, changing and removing elements', () => {
+    const changing = new Scene(elements);
+    const moved = elements
+      .slice(0, 50)
+      .map((element) =>
+        element.type === 'arrow' ? element : { ...element, x: element.x + 5_000 },
+      );
+    changing.apply(moved, ['demo-60', 'demo-61']);
+    const rebuilt = new Scene([...moved, ...elements.slice(50, 60), ...elements.slice(62)]);
+    const everything = { minX: -1e6, minY: -1e6, maxX: 1e6, maxY: 1e6 };
+    expect(changing.query(everything)).toEqual(rebuilt.query(everything));
+    const corner = { minX: 5_000, minY: 0, maxX: 6_000, maxY: 500 };
+    expect(changing.query(corner)).toEqual(rebuilt.query(corner));
+  });
+
+  test('an attached arrow ends at the outline and follows the element', () => {
+    const attached = { ...arrow, start: { x: 300, y: 25 }, endBinding: 'rectangle' };
+    const bound = new Scene([rectangle, attached]);
+    // The outline is at x = 100, and the arrow stops a little before it.
+    expect(bound.get('arrow')).toMatchObject({ end: { x: 104, y: 25 } });
+
+    bound.apply([{ ...rectangle, x: 50 }]);
+    expect(bound.get('arrow')).toMatchObject({ end: { x: 154, y: 25 } });
+    expect(bound.hitTest({ x: 130, y: 25 })?.id).toBe('rectangle');
+
+    bound.apply([], ['rectangle']);
+    expect(bound.get('arrow')).toMatchObject({ end: attached.end });
   });
 });

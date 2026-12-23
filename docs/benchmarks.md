@@ -1,6 +1,6 @@
 # Benchmarks
 
-## Rendering (milestone 1, main thread)
+## Rendering and gestures (main thread)
 
 The target is 60 FPS with 5,000 elements.
 
@@ -14,12 +14,18 @@ The target is 60 FPS with 5,000 elements.
 
 | Elements | View       | Drawn per frame | FPS | Frame p50 / p95 (ms) | Draw p50 / p95 (ms) |
 | -------: | ---------- | --------------: | --: | -------------------: | ------------------: |
-|    1,000 | everything |           1,000 | 120 |            8.3 / 9.3 |           1.1 / 1.3 |
-|    5,000 | everything |           5,000 | 120 |            8.3 / 8.7 |           2.5 / 2.9 |
-|   10,000 | everything |          10,000 | 120 |            8.3 / 9.0 |           4.9 / 5.2 |
-|    1,000 | 100%       |              40 | 120 |            8.3 / 9.3 |           0.2 / 0.8 |
-|    5,000 | 100%       |              37 | 120 |            8.3 / 9.3 |           0.2 / 0.8 |
-|   10,000 | 100%       |              41 | 120 |            8.3 / 9.3 |           0.2 / 0.6 |
+|    1,000 | everything |           1,000 | 120 |            8.3 / 9.3 |           1.0 / 1.4 |
+|    5,000 | everything |           5,000 | 119 |            8.3 / 9.3 |           2.5 / 3.0 |
+|   10,000 | everything |          10,000 | 118 |            8.3 / 9.2 |           5.1 / 5.7 |
+|    1,000 | 100%       |              40 | 120 |            8.3 / 9.3 |           0.2 / 0.4 |
+|    5,000 | 100%       |              37 | 120 |            8.3 / 9.3 |           0.2 / 0.4 |
+|   10,000 | 100%       |              41 | 120 |            8.3 / 9.2 |           0.1 / 0.3 |
+
+| Gesture                               | FPS | Frame p50 / p95 (ms) | Release (ms) |
+| ------------------------------------- | --: | -------------------: | -----------: |
+| move one, 5,000 elements on the board | 120 |            8.3 / 9.2 |          2.4 |
+| move all, 5,000 elements in view      | 120 |            8.3 / 9.3 |         26.4 |
+| marquee, 5,000 elements in view       | 120 |            8.3 / 9.3 |          1.3 |
 
 <!-- results:end -->
 
@@ -29,7 +35,7 @@ The target is 60 FPS with 5,000 elements.
 pnpm bench
 ```
 
-It builds the app, opens the installed Google Chrome in a window for about 30 seconds, and replaces the results above. Add `--dry-run` to only print them. Leave the window alone while it runs, plug the computer in and close heavy programs. For another browser, run `pnpm --filter @canvasly/web build`, then `pnpm --filter @canvasly/web exec vite preview` and open `/bench.html`.
+It builds the app, opens the installed Google Chrome in a window for about 40 seconds, and replaces the results above. Add `--dry-run` to only print them. Leave the window alone while it runs, plug the computer in and close heavy programs. For another browser, run `pnpm --filter @canvasly/web build`, then `pnpm --filter @canvasly/web exec vite preview` and open `/bench.html`.
 
 ### What it measures
 
@@ -39,4 +45,10 @@ It builds the app, opens the installed Google Chrome in a window for about 30 se
 - **View "100%"** is the normal zoom level, where culling skips almost everything.
 - **Frame** is the time between two frames. The browser never goes above the display's refresh rate, so FPS stops there even when there is time left.
 - **Draw** is the JavaScript time per frame: finding the visible elements, sorting them and issuing the canvas commands. The browser rasterizes afterwards, and a slow raster shows up in the frame time only.
-- It calls the renderer directly, so it leaves out React, pointer events and hover.
+- The first table calls the renderer directly, so it leaves out React and pointer events.
+- **Gestures** use the whole engine, with one simulated pointer event per frame for 2 seconds: input, state machine, preview, both canvases and, on release, the document. React is left out.
+- **Release** is the one-off cost of saving the gesture in the Yjs document as one undo step.
+
+### What we learned
+
+- **`closePath` on a big path is slow.** Moving 5,000 selected elements ran at 25 FPS at first. A profile showed 35 of the 42 ms per frame inside `closePath`, because the outlines of the selection share one path and each call takes longer as the path grows. Ending each outline with `lineTo` instead brought it to 120 FPS (2026-12-23, same machine as above).

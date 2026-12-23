@@ -31,6 +31,13 @@ function toMarkdown(report: BenchReport, browser: string): string {
     '| Elements | View | Drawn per frame | FPS | Frame p50 / p95 (ms) | Draw p50 / p95 (ms) |',
     '| ---: | --- | ---: | ---: | ---: | ---: |',
     ...rows,
+    '',
+    '| Gesture | FPS | Frame p50 / p95 (ms) | Release (ms) |',
+    '| --- | ---: | ---: | ---: |',
+    ...report.gestures.map(
+      (g) =>
+        `| ${g.gesture} | ${g.fps.toFixed(0)} | ${ms(g.frameP50)} / ${ms(g.frameP95)} | ${ms(g.release)} |`,
+    ),
   ].join('\n');
 }
 

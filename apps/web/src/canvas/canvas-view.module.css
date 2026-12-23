@@ -13,18 +13,20 @@
 }
 
 .overlay {
-  /* The engine reads this as the hover outline color. */
-  color: var(--forge-color-accent-fg);
+  /* The engine reads these, so the canvas follows the theme. */
+  --canvas-accent: var(--forge-color-accent-fg);
+  --canvas-guide: var(--forge-color-danger-fg);
+  --canvas-handle: var(--forge-color-bg-canvas);
+  --canvas-text: var(--forge-color-fg-default);
+  --canvas-grid: var(--forge-color-border-default);
+
   touch-action: none;
 }
 
 .controls {
   position: absolute;
-  inset-block-end: var(--forge-space-4);
-  inset-inline-start: var(--forge-space-4);
   display: flex;
-  margin: 0;
-  gap: var(--forge-space-1);
+  gap: var(--forge-space-2);
   padding: var(--forge-space-1);
   border: 1px solid var(--forge-color-border-default);
   border-radius: var(--forge-radius-lg);
@@ -32,7 +34,53 @@
   box-shadow: var(--forge-shadow-md);
 }
 
+.controls [aria-pressed="true"] {
+  background: var(--forge-color-accent-default);
+  color: var(--forge-color-fg-on-accent);
+}
+
+.controls [aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.top {
+  inset-block-start: var(--forge-space-4);
+  inset-inline: 0;
+  inline-size: fit-content;
+  margin-inline: auto;
+}
+
+.bottom {
+  inset-block-end: var(--forge-space-4);
+  inset-inline-start: var(--forge-space-4);
+}
+
+.group {
+  display: flex;
+  gap: var(--forge-space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .level {
   min-inline-size: 4.5rem;
   font-variant-numeric: tabular-nums;
+}
+
+.editor {
+  position: absolute;
+  inset-block-start: 0;
+  left: 0;
+  transform-origin: 0 0;
+  box-sizing: border-box;
+  margin: 0;
+  border: 0;
+  outline: none;
+  overflow: hidden;
+  resize: none;
+  background: transparent;
+  color: var(--forge-color-fg-default);
+  white-space: pre;
 }

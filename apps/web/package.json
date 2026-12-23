@@ -11,10 +11,15 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@canvasly/shared": "workspace:^",
     "@gabiliz/forge-react": "^0.1.1",
+    "perfect-freehand": "^1.2.3",
     "rbush": "^4.0.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "yjs": "^13.6.33",
+    "zod": "^4.6.7",
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@canvasly/config": "workspace:^",
