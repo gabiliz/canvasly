@@ -2,8 +2,11 @@ import { CLOSE_CODES, type Role } from '@canvasly/shared';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { StrictMode } from 'react';
+import { createMemoryRouter, Link, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { useStore } from 'zustand';
+import { createStore, type StoreApi } from 'zustand/vanilla';
 import { stubCanvas } from '../test-canvas.ts';
 import { rectangle } from '../test-elements.ts';
 import { CollaborativeBoard } from './collaborative-board.tsx';
@@ -22,30 +25,43 @@ afterEach(() => {
 
 const wait = (duration: number) => act(() => vi.advanceTimersByTime(duration));
 
+function Page({ roles, onAccessChanged }: { roles: StoreApi<Role>; onAccessChanged: () => void }) {
+  return (
+    <>
+      <Link to="/other">Leave</Link>
+      <CollaborativeBoard
+        boardId="a board"
+        role={useStore(roles)}
+        user={ANA}
+        refreshSession={async () => true}
+        onAccessChanged={onAccessChanged}
+      />
+    </>
+  );
+}
+
 function setup(role: Role = 'editor') {
   stubCanvas({ width: 800, height: 600 });
   const server = stubServer();
   server.doc.getMap('elements').set('rectangle', new Y.Map(Object.entries(rectangle)));
   const onAccessChanged = vi.fn();
-  const element = (current: Role) => (
+  const roles = createStore<Role>(() => role);
+  const router = createMemoryRouter([
+    { path: '/', element: <Page roles={roles} onAccessChanged={onAccessChanged} /> },
+    { path: '/other', element: <p>Another page</p> },
+  ]);
+  const { container } = render(
     <StrictMode>
-      <CollaborativeBoard
-        boardId="a board"
-        role={current}
-        user={ANA}
-        refreshSession={async () => true}
-        onAccessChanged={onAccessChanged}
-      />
-    </StrictMode>
+      <RouterProvider router={router} />
+    </StrictMode>,
   );
-  const { container, rerender } = render(element(role));
   wait(0);
   return {
     container,
     onAccessChanged,
     server,
     accept: () => act(() => server.accept()),
-    setRole: (next: Role) => rerender(element(next)),
+    setRole: (next: Role) => act(() => roles.setState(next)),
     /** What is read aloud, without the visible label. */
     announced: () =>
       [...container.querySelectorAll('[role="status"]')].map((node) => node.textContent).join(''),
@@ -105,6 +121,37 @@ test('short interruptions are shown but not announced', () => {
   accept();
   wait(2_000);
   expect(announced()).toBe('Connected');
+});
+
+test('asks before leaving with edits that were not sent', async () => {
+  const { accept, server } = setup();
+  accept();
+  const leave = () => fireEvent.click(screen.getByText('Leave'));
+  act(() => server.close(1006));
+  fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
+  fireEvent.keyDown(document.body, { key: 'd', ctrlKey: true });
+  leave();
+  expect(screen.getByRole('dialog', { name: 'Leave without saving?' })).toBeDefined();
+  await expectNoViolations(document.body);
+  vi.useFakeTimers();
+  fireEvent.click(screen.getByRole('button', { name: 'Stay on the board' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByText('2 elements on the board')).toBeDefined();
+  leave();
+  fireEvent.click(screen.getByRole('button', { name: 'Leave anyway' }));
+  expect(screen.getByText('Another page')).toBeDefined();
+});
+
+test('leaves by itself when the edits arrive, and does not ask without any', () => {
+  const { accept, server } = setup();
+  accept();
+  fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
+  fireEvent.keyDown(document.body, { key: 'Delete' });
+  fireEvent.click(screen.getByText('Leave'));
+  expect(screen.getByRole('dialog')).toBeDefined();
+  wait(300);
+  expect(screen.getByText('Another page')).toBeDefined();
+  expect(server.doc.getMap('elements').size).toBe(0);
 });
 
 test('says in plain words that the edits are too big to send', async () => {
