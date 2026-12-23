@@ -10,6 +10,7 @@ import { createStore, type StoreApi } from 'zustand/vanilla';
 import { stubCanvas } from '../test-canvas.ts';
 import { rectangle } from '../test-elements.ts';
 import { CollaborativeBoard } from './collaborative-board.tsx';
+import type { Access } from './provider.ts';
 import { createPeer, stubServer } from './test-server.ts';
 
 const ANA = { id: '5b1f8a52-6c1e-4b8e-9d4c-2f1f3f0e7a11', name: 'Ana', email: 'ana@example.com' };
@@ -25,7 +26,13 @@ afterEach(() => {
 
 const wait = (duration: number) => act(() => vi.advanceTimersByTime(duration));
 
-function Page({ roles, onAccessChanged }: { roles: StoreApi<Role>; onAccessChanged: () => void }) {
+interface PageProps {
+  roles: StoreApi<Role>;
+  checkAccess: () => Promise<Access>;
+  onUnsentChange: (unsent: boolean) => void;
+}
+
+function Page({ roles, ...props }: PageProps) {
   return (
     <>
       <Link to="/other">Leave</Link>
@@ -33,8 +40,8 @@ function Page({ roles, onAccessChanged }: { roles: StoreApi<Role>; onAccessChang
         boardId="a board"
         role={useStore(roles)}
         user={ANA}
-        refreshSession={async () => true}
-        onAccessChanged={onAccessChanged}
+        onDiscard={() => {}}
+        {...props}
       />
     </>
   );
@@ -44,10 +51,11 @@ function setup(role: Role = 'editor') {
   stubCanvas({ width: 800, height: 600 });
   const server = stubServer();
   server.doc.getMap('elements').set('rectangle', new Y.Map(Object.entries(rectangle)));
-  const onAccessChanged = vi.fn();
+  const checkAccess = vi.fn(async (): Promise<Access> => 'granted');
+  const onUnsentChange = vi.fn();
   const roles = createStore<Role>(() => role);
   const router = createMemoryRouter([
-    { path: '/', element: <Page roles={roles} onAccessChanged={onAccessChanged} /> },
+    { path: '/', element: <Page {...{ roles, checkAccess, onUnsentChange }} /> },
     { path: '/other', element: <p>Another page</p> },
   ]);
   const { container } = render(
@@ -57,8 +65,10 @@ function setup(role: Role = 'editor') {
   );
   wait(0);
   return {
+    checkAccess,
     container,
-    onAccessChanged,
+    onUnsentChange,
+    router,
     server,
     accept: () => act(() => server.accept()),
     setRole: (next: Role) => act(() => roles.setState(next)),
@@ -105,18 +115,18 @@ test('draws on the board of everyone', () => {
   expect(server.clientStates[0]).toMatchObject({ user: { id: ANA.id, name: 'Ana' } });
 });
 
-test('short interruptions are shown but not announced', () => {
+test('short interruptions are shown but not announced', async () => {
   const { accept, announced, server } = setup();
   accept();
   act(() => server.close(1006));
   expect(screen.getByText('Reconnecting…')).toBeDefined();
-  wait(1_000);
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
   accept();
   wait(5_000);
   expect(announced()).toBe('');
 
   act(() => server.close(1006));
-  wait(2_000);
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
   expect(announced()).toBe('Reconnecting…');
   accept();
   wait(2_000);
@@ -142,16 +152,108 @@ test('asks before leaving with edits that were not sent', async () => {
   expect(screen.getByText('Another page')).toBeDefined();
 });
 
-test('leaves by itself when the edits arrive, and does not ask without any', () => {
+test('waits for the last edits to be sent, without asking', () => {
   const { accept, server } = setup();
   accept();
   fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
   fireEvent.keyDown(document.body, { key: 'Delete' });
   fireEvent.click(screen.getByText('Leave'));
-  expect(screen.getByRole('dialog')).toBeDefined();
+  expect(screen.queryByText('Another page')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
   wait(300);
   expect(screen.getByText('Another page')).toBeDefined();
   expect(server.doc.getMap('elements').size).toBe(0);
+});
+
+test('asks when sending the last edits takes too long', () => {
+  const { accept, server } = setup();
+  accept();
+  server.answers = false;
+  fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
+  fireEvent.keyDown(document.body, { key: 'Delete' });
+  fireEvent.click(screen.getByText('Leave'));
+  wait(999);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  wait(1);
+  expect(screen.getByRole('dialog', { name: 'Leave without saving?' })).toBeDefined();
+});
+
+/** Opens a new note and types, without leaving the editor. */
+function typeNote(container: HTMLElement, text: string) {
+  fireEvent.keyDown(document.body, { key: 's' });
+  const overlay = container.querySelectorAll('canvas')[1] as HTMLCanvasElement;
+  act(() => {
+    for (const type of ['pointerdown', 'pointerup'])
+      overlay.dispatchEvent(new PointerEvent(type, { clientX: 100, clientY: 100 }));
+  });
+  const field = screen.getByRole('textbox', { name: 'Note text' });
+  if (text) fireEvent.change(field, { target: { value: text } });
+}
+
+const notes = (server: ReturnType<typeof setup>['server']) =>
+  Object.values(server.doc.getMap('elements').toJSON()).flatMap(({ text }) => text ?? []);
+
+test('text being typed is unsent for the page and for the browser', () => {
+  const { accept, container, onUnsentChange } = setup();
+  accept();
+  const isWarned = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  typeNote(container, '');
+  expect(isWarned()).toBe(false);
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Long' } });
+  wait(1_500);
+  expect(isWarned()).toBe(true);
+  expect(onUnsentChange.mock.calls).toEqual([[true]]);
+  // Going from the editor to the document is not a moment without anything to lose.
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+  expect(isWarned()).toBe(true);
+  wait(300);
+  expect(isWarned()).toBe(false);
+  expect(onUnsentChange.mock.calls).toEqual([[true], [false]]);
+});
+
+test('Back finishes the text and sends it, without asking', async () => {
+  const { accept, container, router, server } = setup();
+  accept();
+  typeNote(container, 'Long');
+  await act(() => router.navigate('/other'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  wait(300);
+  expect(screen.getByText('Another page')).toBeDefined();
+  expect(notes(server)).toEqual(['Long']);
+});
+
+test('Back without a connection keeps the text and asks', async () => {
+  const { accept, container, router, server } = setup();
+  accept();
+  act(() => server.close(1006));
+  typeNote(container, 'Long');
+  await act(() => router.navigate('/other'));
+  expect(screen.getByRole('dialog', { name: 'Leave without saving?' })).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Stay on the board' }));
+  expect(screen.getByText('2 elements on the board')).toBeDefined();
+});
+
+test.each([
+  ['signedOut', /^Your session ended.*ana@example.com/, 'link', 'Sign in in a new tab'],
+  ['otherAccount', /^Another account is signed in/, 'link', 'Open Canvasly in a new tab'],
+  ['noAccess', /^This board was deleted/, 'button', 'Discard my last changes'],
+  ['viewOnly', /^You can only view this board now/, 'button', 'Discard my last changes'],
+] as const)('%s: says why the edits are still here', async (refusal, text, role, name) => {
+  const { accept, checkAccess, container, server } = setup();
+  accept();
+  checkAccess.mockResolvedValue(refusal);
+  act(() => server.close(1006));
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  // Nothing to lose yet.
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
+  fireEvent.keyDown(document.body, { key: 'd', ctrlKey: true });
+  expect(screen.getByRole('alert').textContent).toMatch(text);
+  expect(screen.getByRole(role, { name })).toBeDefined();
+  if (role === 'link')
+    expect(screen.getByRole('link', { name })).toHaveProperty('target', '_blank');
+  expect(screen.queryByText('Changes will be sent later')).toBeNull();
+  await expectNoViolations(container);
 });
 
 test('says in plain words that the edits are too big to send', async () => {
@@ -235,10 +337,9 @@ test('a viewer has no way to edit in the interface', async () => {
 });
 
 test('a new role starts over without what the server refused', () => {
-  const { accept, onAccessChanged, server, setRole } = setup();
+  const { accept, server, setRole } = setup();
   accept();
   act(() => server.close(CLOSE_CODES.accessChanged));
-  expect(onAccessChanged).toHaveBeenCalledOnce();
   fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
   fireEvent.keyDown(document.body, { key: 'Delete' });
   expect(screen.getByText('0 elements on the board')).toBeDefined();

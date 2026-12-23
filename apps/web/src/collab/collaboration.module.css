@@ -159,6 +159,27 @@
   box-shadow: var(--forge-shadow-md);
 }
 
+.notice {
+  position: absolute;
+  inset-block-end: 5rem;
+  inset-inline: var(--forge-space-4);
+  display: grid;
+  gap: var(--forge-space-3);
+  justify-items: start;
+  box-sizing: border-box;
+  max-inline-size: 30rem;
+  margin-inline: auto;
+  padding: var(--forge-space-4);
+  border: 2px solid var(--forge-color-danger-fg);
+  border-radius: var(--forge-radius-lg);
+  background: var(--forge-color-bg-surface);
+  box-shadow: var(--forge-shadow-md);
+}
+
+.notice p {
+  margin: 0;
+}
+
 .banner[hidden] {
   display: none;
 }

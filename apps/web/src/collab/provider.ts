@@ -54,12 +54,26 @@ export type ConnectionStatus =
   /** The board was left, and this will not connect again. */
   | 'closed';
 
+/** Why the edits of this user cannot be sent now. */
+export type Refusal =
+  | 'signedOut'
+  /** Someone else signed in, and the edits must not be sent in their name. */
+  | 'otherAccount'
+  /** The board was deleted, or this user was removed from it. */
+  | 'noAccess'
+  /** This user was an editor and is now a viewer. */
+  | 'viewOnly';
+
+export type Access = 'granted' | Refusal;
+
 export interface ConnectionState {
   readonly status: ConnectionStatus;
   /** The board has been loaded at least once. */
   readonly loaded: boolean;
   /** Some edits have not reached the server. */
   readonly unsaved: boolean;
+  /** What the last check of the access found. It keeps checking, because it can change. */
+  readonly refusal: Refusal | null;
 }
 
 interface ProviderOptions {
@@ -68,9 +82,8 @@ interface ProviderOptions {
   readonly awareness: Awareness;
   /** The server ignores document changes from viewers, so they are not sent. */
   readonly canEdit: boolean;
-  /** Resolves to whether the user is still signed in. */
-  readonly refreshSession: () => Promise<boolean>;
-  readonly onAccessChanged: () => void;
+  /** Rejects when there is no way to know, such as without a network. */
+  readonly checkAccess: () => Promise<Access>;
 }
 
 /**
@@ -83,7 +96,8 @@ export class Provider {
   readonly #abort = new AbortController();
   #socket: WebSocket | null = null;
   #attempt = 0;
-  #refreshed = false;
+  /** Counts the checks of the access, so only the answer to the last one matters. */
+  #check = 0;
   #reconnectTimer: Timer;
   #stableTimer: Timer;
   #silenceTimer: Timer;
@@ -110,12 +124,14 @@ export class Provider {
       status: navigator.onLine ? 'connecting' : 'offline',
       loaded: false,
       unsaved: false,
+      refusal: null,
     }));
     options.doc.on('update', this.#onDocUpdate);
     options.awareness.on('update', this.#onAwarenessUpdate);
     const { signal } = this.#abort;
     window.addEventListener('online', () => this.#onOnline(), { signal });
     window.addEventListener('offline', () => this.#onOffline(), { signal });
+    window.addEventListener('focus', () => this.#onFocus(), { signal });
     // Not right now, because React's strict mode mounts everything twice.
     this.#reconnectTimer = setTimeout(() => this.#connect());
   }
@@ -184,11 +200,15 @@ export class Provider {
 
   #reconnectLater(): void {
     this.#disconnect();
+    this.#check++;
     const wait = Math.min(MIN_BACKOFF * 2 ** this.#attempt, MAX_BACKOFF);
     this.#attempt++;
     clearTimeout(this.#reconnectTimer);
     // The jitter keeps everyone from coming back at the same moment after the server restarts.
-    this.#reconnectTimer = setTimeout(() => this.#connect(), wait * (0.5 + Math.random() / 2));
+    this.#reconnectTimer = setTimeout(
+      () => void this.#reconnect(),
+      wait * (0.5 + Math.random() / 2),
+    );
     this.#showLost();
   }
 
@@ -211,49 +231,53 @@ export class Provider {
   #onOnline(): void {
     if (this.#stopped) return;
     this.#attempt = 0;
-    this.#connect();
-    this.#showLost();
+    this.#reconnectLater();
+    void this.#reconnect();
   }
 
+  /** People who sign in again in another tab should not have to wait when they come back. */
+  #onFocus(): void {
+    if (this.#stopped || !this.store.getState().refusal) return;
+    this.#attempt = 0;
+    void this.#reconnect();
+  }
+
+  /** The other codes are about the access, which is checked anyway before connecting again. */
   #onClose(code: number): void {
-    switch (code) {
-      case MESSAGE_TOO_BIG:
-        // Connecting again would send the same edits in one message.
-        this.#disconnect();
-        this.store.setState({ status: 'tooBig', unsaved: true });
-        return;
-      case CLOSE_CODES.unauthenticated:
-        void this.#refresh();
-        return;
-      case CLOSE_CODES.rateLimited:
-        this.#attempt = Math.max(this.#attempt, RATE_LIMITED_ATTEMPT);
-        break;
+    if (code === MESSAGE_TOO_BIG) {
+      // Connecting again would send the same edits in one message.
+      this.#disconnect();
+      this.store.setState({ status: 'tooBig', unsaved: true });
+      return;
     }
+    if (code === CLOSE_CODES.rateLimited)
+      this.#attempt = Math.max(this.#attempt, RATE_LIMITED_ATTEMPT);
     this.#reconnectLater();
-    // Still reconnects, because the page may find the same role as before and change nothing: access
-    // can be removed and given back before it looks. When it is really gone, the page closes this.
-    if (code === CLOSE_CODES.accessChanged || code === CLOSE_CODES.notFound)
-      this.#options.onAccessChanged();
   }
 
-  /** Once per connection. If the new token is refused too, the page has to find out why. */
-  async #refresh(): Promise<void> {
-    this.#disconnect();
-    this.#showLost();
-    let refused = this.#refreshed;
-    if (!refused) {
-      this.#refreshed = true;
-      try {
-        refused = !(await this.#options.refreshSession());
-      } catch {
-        // No answer does not mean signed out, so try all of it again.
-        this.#refreshed = false;
-      }
+  /**
+   * The browser sends the cookies of whoever is signed in now, who may not be the person who made
+   * the edits. So the page checks before every connection after the first.
+   */
+  async #reconnect(): Promise<void> {
+    clearTimeout(this.#reconnectTimer);
+    this.#check++;
+    const check = this.#check;
+    let access: Access | null = null;
+    try {
+      access = await this.#options.checkAccess();
+    } catch {
+      // No answer says nothing about the access.
     }
-    // Something else happened meanwhile: destroyed, or already connecting again.
-    if (this.#socket || this.#stopped) return;
+    // Destroyed, or something else started over meanwhile.
+    if (this.#stopped || check !== this.#check) return;
+    if (access === 'granted') {
+      this.store.setState({ refusal: null });
+      this.#connect();
+      return;
+    }
+    if (access) this.store.setState({ refusal: access });
     this.#reconnectLater();
-    if (refused) this.#options.onAccessChanged();
   }
 
   /** Asks when it has been quiet, and gives up when nothing answers. */
@@ -309,7 +333,6 @@ export class Provider {
     this.#confirmed = Math.max(this.#confirmed, this.#questions.shift() ?? 0);
     const { status } = this.store.getState();
     if (status !== 'connected') {
-      this.#refreshed = false;
       this.#stableTimer = setTimeout(() => {
         this.#attempt = 0;
       }, STABLE_AFTER);

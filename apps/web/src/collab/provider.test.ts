@@ -2,8 +2,9 @@ import { CLOSE_CODES } from '@canvasly/shared';
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
+import { createStore } from 'zustand/vanilla';
 import { warnBeforeLeaving } from './leave-warning.ts';
-import { Provider } from './provider.ts';
+import { type Access, Provider } from './provider.ts';
 import { createPeer, stubServer } from './test-server.ts';
 
 const ANA = { id: '5b1f8a52-6c1e-4b8e-9d4c-2f1f3f0e7a11', name: 'Ana' };
@@ -25,16 +26,14 @@ function setup({ canEdit = true, connected = true } = {}) {
   const awareness = new Awareness(doc);
   // As `Presence` does, until there is something valid to say.
   awareness.setLocalState(null);
-  const refreshSession = vi.fn(async () => true);
-  const onAccessChanged = vi.fn();
+  const checkAccess = vi.fn(async (): Promise<Access> => 'granted');
   const url = 'ws://localhost/ws/boards/1';
   const provider = new Provider({
     url,
     doc,
     awareness,
     canEdit,
-    refreshSession,
-    onAccessChanged,
+    checkAccess,
   });
   onTestFinished(() => {
     provider.destroy();
@@ -45,15 +44,15 @@ function setup({ canEdit = true, connected = true } = {}) {
   const state = () => provider.store.getState();
   const edit = (key: string) => doc.getMap('elements').set(key, key);
   const saved = () => Object.keys(server.doc.getMap('elements').toJSON()).sort();
-  return { awareness, doc, edit, onAccessChanged, provider, refreshSession, saved, server, state };
+  return { awareness, checkAccess, doc, edit, provider, saved, server, state };
 }
 
 /** Time until the next attempt, in milliseconds. */
-function timeToReconnect(sockets: readonly unknown[]): number {
+async function timeToReconnect(sockets: readonly unknown[]): Promise<number> {
   const before = sockets.length;
   let waited = 0;
   while (sockets.length === before && waited < 60_000) {
-    vi.advanceTimersByTime(50);
+    await vi.advanceTimersByTimeAsync(50);
     waited += 50;
   }
   return waited;
@@ -68,9 +67,9 @@ describe('sync', () => {
   test('loads the board, sends edits and receives those of others', () => {
     const { doc, edit, saved, server, state } = setup({ connected: false });
     server.doc.getMap('elements').set('before', 1);
-    expect(state()).toEqual({ status: 'connecting', loaded: false, unsaved: false });
+    expect(state()).toEqual({ status: 'connecting', loaded: false, unsaved: false, refusal: null });
     server.accept();
-    expect(state()).toEqual({ status: 'connected', loaded: true, unsaved: false });
+    expect(state()).toEqual({ status: 'connected', loaded: true, unsaved: false, refusal: null });
     expect(doc.getMap('elements').toJSON()).toEqual({ before: 1 });
 
     edit('mine');
@@ -83,14 +82,14 @@ describe('sync', () => {
     expect(server.count('update')).toBe(1);
   });
 
-  test('edits made while disconnected are sent after reconnecting', () => {
+  test('edits made while disconnected are sent after reconnecting', async () => {
     const { edit, saved, server, state } = setup();
     server.close(1006);
     expect(state().status).toBe('reconnecting');
     edit('one');
     edit('two');
     expect(state().unsaved).toBe(true);
-    vi.advanceTimersByTime(500);
+    await vi.advanceTimersByTimeAsync(500);
     server.accept();
     expect(saved()).toEqual(['one', 'two']);
     // The first answer came before the server had them, so it does not count.
@@ -99,7 +98,7 @@ describe('sync', () => {
     expect(state().unsaved).toBe(false);
   });
 
-  test('an edit is unsaved until the server answers after it, also when it was lost on the way', () => {
+  test('an edit is unsaved until the server answers after it, also when it was lost on the way', async () => {
     const { edit, saved, server, state } = setup();
     server.answers = false;
     edit('lost');
@@ -107,7 +106,7 @@ describe('sync', () => {
     expect(state().unsaved).toBe(true);
     server.close(1006);
     server.answers = true;
-    vi.advanceTimersByTime(500);
+    await vi.advanceTimersByTimeAsync(500);
     server.accept();
     expect(state().unsaved).toBe(true);
     vi.advanceTimersByTime(250);
@@ -120,7 +119,7 @@ describe('sync', () => {
     edit('mine');
     vi.advanceTimersByTime(1_000);
     expect(server.received.map(({ kind }) => kind)).toEqual(['step 1']);
-    expect(state()).toEqual({ status: 'connected', loaded: true, unsaved: false });
+    expect(state()).toEqual({ status: 'connected', loaded: true, unsaved: false, refusal: null });
   });
 
   test('a message that cannot be read is ignored', () => {
@@ -135,62 +134,64 @@ describe('sync', () => {
 });
 
 describe('reconnecting', () => {
-  test('waits longer each time, up to a limit', () => {
+  test('waits longer each time, up to a limit', async () => {
     const { server } = setup({ connected: false });
-    const waits = Array.from({ length: 9 }, () => {
+    const waits: number[] = [];
+    while (waits.length < 9) {
       server.close(1006);
-      return timeToReconnect(server.sockets);
-    });
+      waits.push(await timeToReconnect(server.sockets));
+    }
     expect(waits).toEqual([500, 1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000]);
   });
 
-  test('the jitter takes away up to half of the wait', () => {
+  test('the jitter takes away up to half of the wait', async () => {
     const { server } = setup();
     vi.spyOn(Math, 'random').mockReturnValue(0);
     server.close(1006);
-    expect(timeToReconnect(server.sockets)).toBe(250);
+    expect(await timeToReconnect(server.sockets)).toBe(250);
   });
 
-  test('only a stable connection makes the waits short again', () => {
+  test('only a stable connection makes the waits short again', async () => {
     const { server } = setup();
-    const waitAfter = (connected: number) => {
+    const waitAfter = async (connected: number) => {
       vi.advanceTimersByTime(connected);
       server.close(1006);
-      const wait = timeToReconnect(server.sockets);
+      const wait = await timeToReconnect(server.sockets);
       server.accept();
       return wait;
     };
-    expect(waitAfter(100)).toBe(500);
-    expect(waitAfter(100)).toBe(1_000);
-    expect(waitAfter(10_000)).toBe(500);
+    expect(await waitAfter(100)).toBe(500);
+    expect(await waitAfter(100)).toBe(1_000);
+    expect(await waitAfter(10_000)).toBe(500);
   });
 
-  test('going offline drops the connection, and going online connects at once', () => {
+  test('going offline drops the connection, and going online connects at once', async () => {
     const { server, state } = setup();
     goOffline(true);
     expect(state().status).toBe('offline');
     expect(server.socket.readyState).toBe(3);
-    vi.advanceTimersByTime(500);
+    await vi.advanceTimersByTimeAsync(500);
     const before = server.sockets.length;
     goOffline(false);
+    await vi.advanceTimersByTimeAsync(0);
     expect(server.sockets.length).toBe(before + 1);
     expect(state().status).toBe('reconnecting');
     server.accept();
     expect(state().status).toBe('connected');
   });
 
-  test('gives up on a connection that stopped answering', () => {
+  test('gives up on a connection that stopped answering', async () => {
     const { server, state } = setup();
-    vi.advanceTimersByTime(30_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(state().status).toBe('connected');
     server.answers = false;
-    vi.advanceTimersByTime(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(state().status).toBe('reconnecting');
-    vi.advanceTimersByTime(500);
+    await vi.advanceTimersByTimeAsync(500);
     expect(server.sockets).toHaveLength(2);
   });
 
-  test('destroying it closes the connection for good, after sending the last edit', () => {
+  test('destroying it closes the connection for good, after sending the last edit', async () => {
     const { edit, provider, saved, server } = setup();
     edit('one');
     edit('two');
@@ -198,7 +199,7 @@ describe('reconnecting', () => {
     expect(saved()).toEqual(['one', 'two']);
     expect(server.socket.readyState).toBe(3);
     window.dispatchEvent(new Event('online'));
-    vi.advanceTimersByTime(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(server.sockets).toHaveLength(1);
   });
 
@@ -210,8 +211,7 @@ describe('reconnecting', () => {
       doc: new Y.Doc(),
       awareness: new Awareness(new Y.Doc()),
       canEdit: true,
-      refreshSession: async () => true,
-      onAccessChanged: () => {},
+      checkAccess: async () => 'granted',
     });
     again.destroy();
     vi.advanceTimersByTime(60_000);
@@ -221,103 +221,98 @@ describe('reconnecting', () => {
 });
 
 describe('close codes', () => {
-  test('unauthenticated refreshes the session and connects again', async () => {
-    const { onAccessChanged, refreshSession, server, state } = setup();
-    server.close(CLOSE_CODES.unauthenticated);
-    expect(state().status).toBe('reconnecting');
-    await vi.advanceTimersByTimeAsync(500);
-    expect(refreshSession).toHaveBeenCalledTimes(1);
-    expect(server.sockets).toHaveLength(2);
-    server.accept();
-    expect(state().status).toBe('connected');
-    expect(onAccessChanged).not.toHaveBeenCalled();
-
-    // A later one is a new problem.
-    server.close(CLOSE_CODES.unauthenticated);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(refreshSession).toHaveBeenCalledTimes(2);
-  });
-
-  test('unauthenticated again with the new token tells the page and keeps trying', async () => {
-    const { onAccessChanged, refreshSession, server, state } = setup({ connected: false });
-    server.close(CLOSE_CODES.unauthenticated);
-    await vi.advanceTimersByTimeAsync(500);
-    server.close(CLOSE_CODES.unauthenticated);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(refreshSession).toHaveBeenCalledTimes(1);
-    expect(onAccessChanged).toHaveBeenCalledTimes(1);
-    expect(timeToReconnect(server.sockets)).toBe(1_000);
-    server.accept();
-    expect(state().status).toBe('connected');
-  });
-
-  test('tells the page when the user is signed out', async () => {
-    const { onAccessChanged, provider, refreshSession, server } = setup();
-    refreshSession.mockResolvedValue(false);
-    server.close(CLOSE_CODES.unauthenticated);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(onAccessChanged).toHaveBeenCalledTimes(1);
-    // The page leaves the board.
-    provider.destroy();
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(server.sockets).toHaveLength(1);
-  });
-
-  test('a refresh that fails is not the same as being signed out', async () => {
-    const { onAccessChanged, refreshSession, server } = setup();
-    refreshSession.mockRejectedValueOnce(new Error('Network'));
-    server.close(CLOSE_CODES.unauthenticated);
-    await vi.advanceTimersByTimeAsync(500);
-    server.close(CLOSE_CODES.unauthenticated);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(refreshSession).toHaveBeenCalledTimes(2);
-    expect(server.sockets).toHaveLength(3);
-    expect(onAccessChanged).not.toHaveBeenCalled();
-  });
-
-  test('a refresh that ends after leaving the board does nothing', async () => {
-    const { onAccessChanged, provider, refreshSession, server } = setup();
-    refreshSession.mockResolvedValue(false);
-    server.close(CLOSE_CODES.unauthenticated);
-    provider.destroy();
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(onAccessChanged).not.toHaveBeenCalled();
-    expect(server.sockets).toHaveLength(1);
-  });
-
-  test.each(['accessChanged', 'notFound'] as const)(
-    '%s tells the page and connects again, waiting longer each time',
-    (reason) => {
-      const { edit, onAccessChanged, saved, server } = setup();
-      server.close(CLOSE_CODES[reason]);
-      expect(onAccessChanged).toHaveBeenCalledTimes(1);
-      expect(timeToReconnect(server.sockets)).toBe(500);
+  test.each(['unauthenticated', 'accessChanged', 'notFound'] as const)(
+    '%s checks the access and connects again, waiting longer each time',
+    async (reason) => {
+      const { checkAccess, edit, saved, server, state } = setup();
       server.close(CLOSE_CODES[reason]);
       edit('meanwhile');
-      expect(timeToReconnect(server.sockets)).toBe(1_000);
+      expect(await timeToReconnect(server.sockets)).toBe(500);
+      server.close(CLOSE_CODES[reason]);
+      expect(await timeToReconnect(server.sockets)).toBe(1_000);
+      expect(checkAccess).toHaveBeenCalledTimes(2);
       server.accept();
+      expect(state()).toMatchObject({ status: 'connected', refusal: null });
       expect(saved()).toEqual(['meanwhile']);
     },
   );
 
-  test('stops when the edits are too big, and they stay unsaved', () => {
-    const { edit, onAccessChanged, server, state } = setup();
+  test('stops when the edits are too big, and they stay unsaved', async () => {
+    const { edit, server, state } = setup();
     edit('big');
     server.close(1009);
     edit('more');
     goOffline(true);
     goOffline(false);
-    vi.advanceTimersByTime(60_000);
-    expect(state()).toEqual({ status: 'tooBig', loaded: true, unsaved: true });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(state()).toEqual({ status: 'tooBig', loaded: true, unsaved: true, refusal: null });
     expect(server.sockets).toHaveLength(1);
-    expect(onAccessChanged).not.toHaveBeenCalled();
   });
 
-  test('rateLimited waits longer', () => {
-    const { onAccessChanged, server } = setup();
+  test('rateLimited waits longer', async () => {
+    const { server } = setup();
     server.close(CLOSE_CODES.rateLimited);
-    expect(timeToReconnect(server.sockets)).toBe(4_000);
-    expect(onAccessChanged).not.toHaveBeenCalled();
+    expect(await timeToReconnect(server.sockets)).toBe(4_000);
+  });
+});
+
+describe('checking the access', () => {
+  test.each(['signedOut', 'otherAccount', 'noAccess', 'viewOnly'] as const)(
+    '%s keeps the edits here, and coming back to the tab checks at once',
+    async (refusal) => {
+      const { checkAccess, edit, saved, server, state } = setup();
+      checkAccess.mockResolvedValue(refusal);
+      // As after any problem: the cookies can belong to someone else by now.
+      server.close(1006);
+      edit('mine');
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(server.sockets).toHaveLength(1);
+      expect(state()).toMatchObject({ refusal, unsaved: true });
+
+      checkAccess.mockResolvedValue('granted');
+      window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(server.sockets).toHaveLength(2);
+      server.accept();
+      vi.advanceTimersByTime(250);
+      expect(state()).toMatchObject({ status: 'connected', refusal: null, unsaved: false });
+      expect(saved()).toEqual(['mine']);
+    },
+  );
+
+  test('finds out by itself, without the tab being used', async () => {
+    const { checkAccess, server } = setup();
+    checkAccess.mockResolvedValueOnce('signedOut');
+    server.close(CLOSE_CODES.unauthenticated);
+    expect(await timeToReconnect(server.sockets)).toBe(1_500);
+  });
+
+  test('no answer is not a refusal, and does not connect either', async () => {
+    const { checkAccess, server, state } = setup();
+    checkAccess.mockRejectedValueOnce(new Error('Network'));
+    server.close(CLOSE_CODES.unauthenticated);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(server.sockets).toHaveLength(1);
+    expect(state().refusal).toBeNull();
+    expect(await timeToReconnect(server.sockets)).toBe(1_000);
+  });
+
+  test('only the last check counts, and none after leaving the board', async () => {
+    const { checkAccess, provider, server } = setup();
+    const answers: ((access: Access) => void)[] = [];
+    checkAccess.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    server.close(1006);
+    await vi.advanceTimersByTimeAsync(500);
+    goOffline(true);
+    goOffline(false);
+    expect(answers).toHaveLength(2);
+    answers[0]?.('granted');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.sockets).toHaveLength(1);
+    provider.destroy();
+    answers[1]?.('granted');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(server.sockets).toHaveLength(1);
   });
 });
 
@@ -351,7 +346,7 @@ describe('awareness', () => {
     expect(server.count('awareness')).toBe(0);
   });
 
-  test('after reconnecting, both sides see each other again without anyone moving', () => {
+  test('after reconnecting, both sides see each other again without anyone moving', async () => {
     const { awareness, server } = setup();
     awareness.setLocalState(STATE);
     vi.advanceTimersByTime(50);
@@ -361,7 +356,7 @@ describe('awareness', () => {
 
     server.close(1006);
     expect(awareness.getStates().size).toBe(1);
-    vi.advanceTimersByTime(500);
+    await vi.advanceTimersByTimeAsync(500);
     server.accept();
     bruno.resend();
     vi.advanceTimersByTime(50);
@@ -372,7 +367,9 @@ describe('awareness', () => {
 
 test('warns before leaving only while there are unsaved edits', () => {
   const { edit, provider } = setup();
-  onTestFinished(warnBeforeLeaving(provider.store));
+  const unsent = createStore(() => false);
+  provider.store.subscribe(({ unsaved }) => unsent.setState(unsaved, true));
+  onTestFinished(warnBeforeLeaving(unsent));
   const isWarned = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
   expect(isWarned()).toBe(false);
   edit('mine');

@@ -69,6 +69,8 @@ export interface BoardState {
   readonly tool: Tool;
   readonly selection: ReadonlySet<string>;
   readonly editing: EditableElement | null;
+  /** The open text editor has text that is not in the document yet. */
+  readonly hasTyped: boolean;
   readonly grid: boolean;
   readonly elementCount: number;
   readonly canUndo: boolean;
@@ -138,6 +140,7 @@ export class CanvasEngine {
       tool: 'select',
       selection: new Set(),
       editing: null,
+      hasTyped: false,
       grid: false,
       elementCount: document.elements.size,
       canUndo: document.canUndo,
@@ -365,7 +368,10 @@ export class CanvasEngine {
     if (this.#state.type === 'idle') this.#rollBack();
     const editing = this.#state.type === 'editing' ? this.#state.element : null;
     if (editing !== this.store.getState().editing) {
-      this.store.setState({ editing });
+      this.store.setState({
+        editing,
+        hasTyped: editing !== null && editing.text !== this.#originalText,
+      });
       this.#invalidateScene();
     }
     this.#requestFrame();

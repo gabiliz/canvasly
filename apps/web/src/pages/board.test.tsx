@@ -35,18 +35,24 @@ const LOAD = `GET /boards/${board.id}`;
 const MEMBERS = `GET /boards/${board.id}/members`;
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
-test('a new role applies, and nothing restarts when it is the same', async () => {
-  const api = stubApi({ ...signedIn, [LOAD]: () => answer(200, board) });
-  renderApp(`/boards/${board.id}`);
+async function open(routes: Parameters<typeof stubApi>[0] = {}) {
+  const api = stubApi({ ...signedIn, [LOAD]: () => answer(200, board), ...routes });
+  const page = renderApp(`/boards/${board.id}`);
   await screen.findByText('Connected as owner');
+  return { ...page, api };
+}
+
+const check = () => act(async () => collab.props?.checkAccess());
+
+test('a new role applies, and nothing restarts when it is the same', async () => {
+  const { api } = await open();
   expect(document.title).toBe('Roadmap – Canvasly');
   expect(collab.props?.user).toEqual(ANA);
   await expectNoViolations();
 
-  act(() => collab.props?.onAccessChanged());
-  await waitFor(() => expect(api.count(LOAD)).toBe(2));
+  expect(await check()).toBe('granted');
   api.routes[LOAD] = () => answer(200, { ...board, role: 'viewer' });
-  act(() => collab.props?.onAccessChanged());
+  expect(await check()).toBe('viewOnly');
   await screen.findByText('Connected as viewer');
   expect(screen.queryByRole('button', { name: 'Share' })).toBeNull();
   expect(collab.mounted).toHaveBeenCalledTimes(1);
@@ -55,30 +61,33 @@ test('a new role applies, and nothing restarts when it is the same', async () =>
 });
 
 test('losing access replaces the board', async () => {
-  const api = stubApi({ ...signedIn, [LOAD]: () => answer(200, board) });
-  renderApp(`/boards/${board.id}`);
-  await screen.findByText('Connected as owner');
+  const { api } = await open();
   api.routes[LOAD] = () => refuse(404, 'not_found');
-  act(() => collab.props?.onAccessChanged());
+  expect(await check()).toBe('noAccess');
   await screen.findByRole('heading', { name: 'Board not found' });
   expect(screen.queryByText(/Connected as/)).toBeNull();
   await expectNoViolations();
 });
 
 test('the end of the session goes to the sign-in page, and a network error does not', async () => {
-  const api = stubApi({
-    ...signedIn,
-    [LOAD]: () => answer(200, board),
-    'POST /auth/refresh': () => refuse(500, 'internal_error'),
+  const { address, api } = await open();
+  api.routes['GET /auth/me'] = () => refuse(401, 'unauthenticated');
+  api.routes['POST /auth/refresh'] = () => refuse(500, 'internal_error');
+  await act(async () => {
+    await expect(collab.props?.checkAccess()).rejects.toMatchObject({ code: 'internal_error' });
   });
-  const { address } = renderApp(`/boards/${board.id}`);
-  await screen.findByText('Connected as owner');
-  await expect(collab.props?.refreshSession()).rejects.toMatchObject({ code: 'internal_error' });
   expect(screen.getByText('Connected as owner')).toBeDefined();
   api.routes['POST /auth/refresh'] = () => refuse(401, 'unauthenticated');
-  await act(async () => expect(await collab.props?.refreshSession()).toBe(false));
+  expect(await check()).toBe('signedOut');
   await screen.findByRole('heading', { name: 'Sign in' });
   expect(address()).toBe(`/login?next=${encodeURIComponent(`/boards/${board.id}`)}`);
+});
+
+test('another account opens the board as that person', async () => {
+  const { api } = await open();
+  api.routes['GET /auth/me'] = () => answer(200, { ...ANA, id: testId(9), name: 'Bruno' });
+  expect(await check()).toBe('otherAccount');
+  await waitFor(() => expect(collab.props?.user.name).toBe('Bruno'));
 });
 
 async function openSharing() {

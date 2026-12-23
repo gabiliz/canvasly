@@ -55,6 +55,14 @@ export function createQueryClient(): QueryClient {
   return client;
 }
 
+/** Asks the server who is signed in now, which another tab can have changed. */
+export async function reloadUser(client: QueryClient): Promise<User | null> {
+  const before = client.getQueryData(meQuery.queryKey);
+  const user = await client.fetchQuery({ ...meQuery, staleTime: 0, retry: false });
+  if (user?.id !== before?.id) await changeUser(client, user);
+  return user;
+}
+
 /** Someone signed in or out, so nothing that was loaded before may stay. */
 export async function changeUser(client: QueryClient, user: User | null): Promise<void> {
   // Otherwise an answer on its way could bring the previous user back.

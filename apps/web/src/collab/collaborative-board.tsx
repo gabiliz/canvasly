@@ -10,29 +10,37 @@ import { Following } from './following.ts';
 import { FollowingBanner } from './following-banner.tsx';
 import { LeaveDialog } from './leave-dialog.tsx';
 import { PeopleList } from './people-list.tsx';
+import type { Access } from './provider.ts';
 import { openSession, type Session } from './session.ts';
+import { UnsentNotice } from './unsent-notice.tsx';
 
 export interface CollaborativeBoardProps {
   readonly boardId: string;
   readonly role: Role;
   readonly user: User;
-  /** Gets a new access token. Resolves to whether the user is still signed in. */
-  readonly refreshSession: () => Promise<boolean>;
-  /** The role changed, the board is gone or access was removed. The page must load it again. */
-  readonly onAccessChanged: () => void;
+  /**
+   * Asks the server, before connecting again, whether `user` is still the one who is signed in and
+   * can still do the same on the board. Rejects when there is no answer.
+   */
+  readonly checkAccess: () => Promise<Access>;
+  /** While it is true, removing this component or changing its props loses edits. */
+  readonly onUnsentChange: (unsent: boolean) => void;
+  /** The person gave up on edits that cannot be sent. */
+  readonly onDiscard: () => void;
 }
 
 /** The board, synchronized with everyone else on it. See docs/contracts/collaboration.md. */
 export function CollaborativeBoard({
   boardId,
   role,
-  user: { id, name },
-  refreshSession,
-  onAccessChanged,
+  user: { id, name, email },
+  checkAccess,
+  onUnsentChange,
+  onDiscard,
 }: CollaborativeBoardProps) {
   const [session, setSession] = useState<Session | null>(null);
-  const refresh = useEffectEvent(refreshSession);
-  const accessChanged = useEffectEvent(onAccessChanged);
+  const check = useEffectEvent(checkAccess);
+  const unsentChange = useEffectEvent(onUnsentChange);
 
   // A new role starts over, because the server refused what a former editor did meanwhile.
   useEffect(() => {
@@ -40,9 +48,9 @@ export function CollaborativeBoard({
       boardId,
       role,
       user: { id, name },
-      refreshSession: () => refresh(),
-      onAccessChanged: () => accessChanged(),
+      checkAccess: () => check(),
     });
+    opened.unsent.subscribe((unsent) => unsentChange(unsent));
     setSession(opened);
     return () => {
       opened.close();
@@ -50,10 +58,20 @@ export function CollaborativeBoard({
     };
   }, [boardId, role, id, name]);
 
-  return session && <Board session={session} readOnly={!canEdit(role)} />;
+  return (
+    session && (
+      <Board session={session} readOnly={!canEdit(role)} email={email} onDiscard={onDiscard} />
+    )
+  );
 }
 
-function Board({ session, readOnly }: { session: Session; readOnly: boolean }) {
+interface BoardProps {
+  readonly session: Session;
+  readonly email: string;
+  readonly onDiscard: () => void;
+}
+
+function Board({ session, readOnly, ...props }: BoardProps & { readonly readOnly: boolean }) {
   const loaded = useStore(session.connection, (state) => state.loaded);
   const status = useStore(session.connection, (state) => state.status);
   // An empty board would look as if everything on it was lost.
@@ -65,12 +83,17 @@ function Board({ session, readOnly }: { session: Session; readOnly: boolean }) {
     );
   return (
     <CanvasView document={session.document} readOnly={readOnly}>
-      {(engine) => <Collaboration engine={engine} session={session} />}
+      {(engine) => <Collaboration engine={engine} session={session} {...props} />}
     </CanvasView>
   );
 }
 
-function Collaboration({ engine, session }: { engine: CanvasEngine; session: Session }) {
+function Collaboration({
+  engine,
+  session,
+  email,
+  onDiscard,
+}: BoardProps & { readonly engine: CanvasEngine }) {
   const { connection, presence } = session;
   const cursors = useRef<HTMLDivElement>(null);
   const [following, setFollowing] = useState<Following | null>(null);
@@ -89,6 +112,8 @@ function Collaboration({ engine, session }: { engine: CanvasEngine; session: Ses
     };
   }, [engine, presence]);
 
+  useEffect(() => session.watchTyping(engine), [engine, session]);
+
   return (
     <>
       <div ref={cursors} className={styles.cursors} aria-hidden="true" />
@@ -97,7 +122,8 @@ function Collaboration({ engine, session }: { engine: CanvasEngine; session: Ses
         <ConnectionStatus connection={connection} />
         {following && <PeopleList presence={presence} following={following} />}
       </div>
-      <LeaveDialog connection={connection} />
+      <UnsentNotice session={session} email={email} onDiscard={onDiscard} />
+      <LeaveDialog engine={engine} session={session} />
     </>
   );
 }
