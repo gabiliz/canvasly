@@ -26,8 +26,10 @@ export function ConnectionStatus({ connection }: { connection: Provider['store']
   const status = useStore(connection, (state) => state.status);
   const unsaved = useStore(connection, (state) => state.unsaved);
   const [announced, setAnnounced] = useState('');
-  const label = STATUS_LABELS[status];
-  const explanation = unsaved && EXPLANATIONS[status];
+  // `UnsentNotice` explains it, and waiting is not enough to send the edits.
+  const refused = useStore(connection, (state) => state.refusal !== null);
+  const label = refused ? 'Not connected' : STATUS_LABELS[status];
+  const explanation = unsaved && !refused && EXPLANATIONS[status];
   // Being without a connection is common, and its label says enough.
   const news = status === 'tooBig' ? `${label}. ${explanation}` : label;
 

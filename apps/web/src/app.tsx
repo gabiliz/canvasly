@@ -6,7 +6,7 @@ import { createQueryClient } from './api/queries.ts';
 import { HomePage } from './pages/home.tsx';
 import { LastHeading, Loading } from './pages/page.tsx';
 import { CrashPage, Root, UnknownPage } from './pages/root.tsx';
-import { SignedIn, SignedOut } from './pages/session.tsx';
+import { SignedOut } from './pages/session.tsx';
 import { LoginPage, RegisterPage } from './pages/sign-in.tsx';
 
 export const routes: RouteObject[] = [
@@ -24,14 +24,9 @@ export const routes: RouteObject[] = [
         ],
       },
       {
-        Component: SignedIn,
-        children: [
-          {
-            path: '/boards/:id',
-            // These two bring the canvas, which nobody needs to sign in.
-            lazy: async () => ({ Component: (await import('./pages/board.tsx')).BoardPage }),
-          },
-        ],
+        path: '/boards/:id',
+        // These two bring the canvas, which nobody needs to sign in.
+        lazy: async () => ({ Component: (await import('./pages/board.tsx')).BoardPage }),
       },
       {
         path: '/demo',

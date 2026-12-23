@@ -10,21 +10,21 @@ import {
 import { useEffect } from 'react';
 import { useBlocker } from 'react-router';
 import { useStore } from 'zustand';
-import type { Provider } from './provider.ts';
+import type { StoreApi } from 'zustand/vanilla';
 
 /**
  * Asks before going to another page of the app while the server is missing some edits. For closing
  * the tab, see `warnBeforeLeaving`.
  */
-export function LeaveDialog({ connection }: { connection: Provider['store'] }) {
-  const unsaved = useStore(connection, (state) => state.unsaved);
+export function LeaveDialog({ unsent }: { unsent: StoreApi<boolean> }) {
+  const isUnsent = useStore(unsent);
   // Read when it is needed, because an edit can be newer than the last render.
-  const blocker = useBlocker(() => connection.getState().unsaved);
+  const blocker = useBlocker(() => unsent.getState());
 
   useEffect(() => {
     // The edits arrived while the person was deciding, or right after a quick click.
-    if (blocker.state === 'blocked' && !unsaved) blocker.proceed();
-  }, [blocker, unsaved]);
+    if (blocker.state === 'blocked' && !isUnsent) blocker.proceed();
+  }, [blocker, isUnsent]);
 
   return (
     <Dialog open={blocker.state === 'blocked'} onOpenChange={() => blocker.reset?.()}>
