@@ -1,4 +1,5 @@
 import '@gabiliz/forge-react/styles.css';
+import './app.css';
 import { ThemeProvider } from '@gabiliz/forge-react/theme';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
