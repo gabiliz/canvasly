@@ -54,7 +54,7 @@ function Interface({ engine }: { engine: CanvasEngine }) {
     window.addEventListener(
       'keydown',
       (event) => {
-        if (isTextField(event.target)) return;
+        if (isElsewhere(event.target)) return;
         if (runShortcut(event, engine, () => setPaletteOpen(true))) event.preventDefault();
       },
       { signal },
@@ -62,7 +62,7 @@ function Interface({ engine }: { engine: CanvasEngine }) {
     // The browser's own events, which need no permission to read the clipboard.
     const copy = (event: ClipboardEvent) => {
       const elements = engine.selectedElements;
-      if (isTextField(event.target) || elements.length === 0) return;
+      if (isElsewhere(event.target) || elements.length === 0) return;
       event.clipboardData?.setData('text/plain', serializeElements(elements));
       event.preventDefault();
       if (event.type === 'cut') engine.deleteSelection();
@@ -72,7 +72,7 @@ function Interface({ engine }: { engine: CanvasEngine }) {
     window.addEventListener(
       'paste',
       (event) => {
-        if (isTextField(event.target)) return;
+        if (isElsewhere(event.target)) return;
         const elements = parseElements(event.clipboardData?.getData('text/plain') ?? '');
         if (!elements) return;
         event.preventDefault();
@@ -93,6 +93,15 @@ function Interface({ engine }: { engine: CanvasEngine }) {
     </>
   );
 }
+
+/** The board listens to the whole window, but keys and copies in these places are not for it. */
+function isElsewhere(target: EventTarget | null): boolean {
+  return isTextField(target) || isInDialog(target);
+}
+
+/** Also popovers, which have the same role. */
+export const isInDialog = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest('[role="dialog"]') !== null;
 
 export function isTextField(target: EventTarget | null): boolean {
   return target instanceof Element && target.matches('input, textarea, [contenteditable]');

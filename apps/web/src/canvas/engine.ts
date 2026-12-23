@@ -776,7 +776,7 @@ export class CanvasEngine {
     window.addEventListener(
       'keydown',
       (event) => {
-        // On a focused control, space activates it.
+        // On a focused control, space activates it. In a dialog, it scrolls.
         if (event.code !== 'Space' || isControl(event.target)) return;
         event.preventDefault();
         this.#setSpaceHeld(true);
@@ -880,6 +880,7 @@ function overlayStyle(styles: CSSStyleDeclaration): OverlayStyle {
 function isControl(target: EventTarget | null): boolean {
   return (
     target instanceof Element &&
-    target.closest('button, a, input, textarea, select, [contenteditable]') !== null
+    target.closest('button, a, input, textarea, select, [contenteditable], [role="dialog"]') !==
+      null
   );
 }

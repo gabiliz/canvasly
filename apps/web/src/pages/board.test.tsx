@@ -138,15 +138,6 @@ test('changes a role and removes a member', async () => {
   expect(document.activeElement).toBe(dialog.getByRole('heading', { name: 'People with access' }));
 });
 
-test('keys pressed in the dialog do not reach the board', async () => {
-  await openSharing();
-  const onKeyDown = vi.fn();
-  window.addEventListener('keydown', onKeyDown);
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Remove Bruno' }), { key: 'Delete' });
-  window.removeEventListener('keydown', onKeyDown);
-  expect(onKeyDown).not.toHaveBeenCalled();
-});
-
 test('a new board opens right away', async () => {
   const sent = vi.fn();
   stubApi({

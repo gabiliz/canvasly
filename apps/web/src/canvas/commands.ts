@@ -160,8 +160,9 @@ export function runShortcut(
     engine.cancel();
     return true;
   }
-  // On a focused button, Enter presses it.
-  if (event.key === 'Enter' && event.target instanceof HTMLButtonElement) return false;
+  // Enter presses the focused button or follows the focused link.
+  if (event.key === 'Enter' && event.target instanceof Element && event.target.closest('button, a'))
+    return false;
   const command = COMMANDS.find(({ shortcuts }) =>
     shortcuts.some((shortcut) => matches(event, shortcut)),
   );

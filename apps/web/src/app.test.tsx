@@ -44,6 +44,19 @@ test('letters typed in a note are text and not shortcuts', async () => {
   expect(screen.getByRole('button', { name: 'Select' }).ariaPressed).toBe('true');
 });
 
+test('Enter on a link follows it, also with a note selected', async () => {
+  const { click } = await setup();
+  fireEvent.keyDown(document.body, { key: 's' });
+  click(300, 300);
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+  const link = screen.getByRole('link', { name: 'Back to the start page' });
+  // Not prevented, so the browser clicks the link.
+  expect(fireEvent.keyDown(link, { key: 'Enter' })).toBe(true);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  fireEvent.keyDown(document.body, { key: 'Enter' });
+  expect(screen.getByRole('textbox')).toBeDefined();
+});
+
 test('the command palette finds and runs a command', async () => {
   await setup();
   fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });

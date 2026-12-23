@@ -149,6 +149,21 @@ test('follows someone from the list, and Escape stops', async () => {
   await expectNoViolations(container);
 });
 
+test('keys and copies inside a dialog are not for the board', () => {
+  const { accept } = setup();
+  accept();
+  fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
+  fireEvent.click(screen.getByRole('button', { name: '1 person here' }));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.keyDown(dialog, { key: 'Delete' });
+  const setData = vi.fn();
+  fireEvent.cut(dialog, { clipboardData: { setData } });
+  expect(setData).not.toHaveBeenCalled();
+  expect(screen.getByText('1 elements on the board')).toBeDefined();
+  fireEvent.keyDown(document.body, { key: 'Delete' });
+  expect(screen.getByText('0 elements on the board')).toBeDefined();
+});
+
 test('a viewer has no way to edit in the interface', async () => {
   const { accept, container, server } = setup('viewer');
   accept();

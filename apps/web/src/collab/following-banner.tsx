@@ -1,7 +1,7 @@
 import { Button } from '@gabiliz/forge-react/button';
 import { useEffect } from 'react';
 import { useStore } from 'zustand';
-import { isTextField } from '../canvas/canvas-view.tsx';
+import { isInDialog, isTextField } from '../canvas/canvas-view.tsx';
 import styles from './collaboration.module.css';
 import type { Following } from './following.ts';
 
@@ -15,7 +15,7 @@ export function FollowingBanner({ following }: { following: Following }) {
     const stop = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || isTextField(event.target)) return;
       // An open dialog closes first.
-      if (event.target instanceof Element && event.target.closest('[role="dialog"]')) return;
+      if (isInDialog(event.target)) return;
       // One step at a time: the selection stays until the next Escape.
       event.stopPropagation();
       following.stop();
