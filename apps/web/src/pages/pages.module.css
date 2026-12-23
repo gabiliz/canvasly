@@ -200,6 +200,11 @@
   font-size: var(--forge-font-size-sm);
 }
 
+/* Without a button after it, whose padding would keep the text away from the edge. */
+.barTitle:last-child {
+  padding-inline-end: var(--forge-space-3);
+}
+
 /* Not enough space beside the toolbar: below it, beside the people on the board. */
 @media (max-width: 58rem) {
   .bar {
