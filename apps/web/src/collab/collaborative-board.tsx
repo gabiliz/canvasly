@@ -112,6 +112,8 @@ function Collaboration({
     };
   }, [engine, presence]);
 
+  useEffect(() => session.watchTyping(engine), [engine, session]);
+
   return (
     <>
       <div ref={cursors} className={styles.cursors} aria-hidden="true" />
@@ -121,7 +123,7 @@ function Collaboration({
         {following && <PeopleList presence={presence} following={following} />}
       </div>
       <UnsentNotice session={session} email={email} onDiscard={onDiscard} />
-      <LeaveDialog unsent={session.unsent} />
+      <LeaveDialog engine={engine} session={session} />
     </>
   );
 }

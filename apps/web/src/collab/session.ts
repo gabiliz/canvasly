@@ -3,6 +3,7 @@ import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { BoardDocument } from '../canvas/document.ts';
+import type { CanvasEngine } from '../canvas/engine.ts';
 import { warnBeforeLeaving } from './leave-warning.ts';
 import { Presence } from './presence.ts';
 import { type Access, Provider } from './provider.ts';
@@ -11,8 +12,10 @@ export interface Session {
   readonly document: BoardDocument;
   readonly presence: Presence;
   readonly connection: Provider['store'];
-  /** Whether leaving now would lose something: edits that were not sent. */
+  /** Whether leaving now would lose something: edits that were not sent, or text being typed. */
   readonly unsent: StoreApi<boolean>;
+  /** Text gets into the document when its editor closes, so the canvas has to be asked. */
+  readonly watchTyping: (engine: CanvasEngine) => () => void;
   readonly close: () => void;
 }
 
@@ -36,13 +39,30 @@ export function openSession({ boardId, role, user, checkAccess }: SessionOptions
     checkAccess,
   });
   const unsent = createStore(() => false);
-  provider.store.subscribe(({ unsaved }) => unsent.setState(unsaved, true));
+  let typing = false;
+  const updateUnsent = () => unsent.setState(typing || provider.store.getState().unsaved, true);
+  provider.store.subscribe(updateUnsent);
   const stopWarning = warnBeforeLeaving(unsent);
   return {
     document: new BoardDocument([], doc),
     presence,
     connection: provider.store,
     unsent,
+    watchTyping: (engine) => {
+      const update = () => {
+        typing = engine.store.getState().hasTyped;
+        updateUnsent();
+      };
+      const unsubscribe = engine.store.subscribe((state, before) => {
+        if (state.hasTyped !== before.hasTyped) update();
+      });
+      update();
+      return () => {
+        unsubscribe();
+        typing = false;
+        updateUnsent();
+      };
+    },
     close: () => {
       stopWarning();
       provider.destroy();

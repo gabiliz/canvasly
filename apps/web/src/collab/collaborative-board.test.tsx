@@ -68,6 +68,7 @@ function setup(role: Role = 'editor') {
     checkAccess,
     container,
     onUnsentChange,
+    router,
     server,
     accept: () => act(() => server.accept()),
     setRole: (next: Role) => act(() => roles.setState(next)),
@@ -151,16 +152,85 @@ test('asks before leaving with edits that were not sent', async () => {
   expect(screen.getByText('Another page')).toBeDefined();
 });
 
-test('leaves by itself when the edits arrive', () => {
+test('waits for the last edits to be sent, without asking', () => {
   const { accept, server } = setup();
   accept();
   fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
   fireEvent.keyDown(document.body, { key: 'Delete' });
   fireEvent.click(screen.getByText('Leave'));
-  expect(screen.getByRole('dialog')).toBeDefined();
+  expect(screen.queryByText('Another page')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
   wait(300);
   expect(screen.getByText('Another page')).toBeDefined();
   expect(server.doc.getMap('elements').size).toBe(0);
+});
+
+test('asks when sending the last edits takes too long', () => {
+  const { accept, server } = setup();
+  accept();
+  server.answers = false;
+  fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
+  fireEvent.keyDown(document.body, { key: 'Delete' });
+  fireEvent.click(screen.getByText('Leave'));
+  wait(999);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  wait(1);
+  expect(screen.getByRole('dialog', { name: 'Leave without saving?' })).toBeDefined();
+});
+
+/** Opens a new note and types, without leaving the editor. */
+function typeNote(container: HTMLElement, text: string) {
+  fireEvent.keyDown(document.body, { key: 's' });
+  const overlay = container.querySelectorAll('canvas')[1] as HTMLCanvasElement;
+  act(() => {
+    for (const type of ['pointerdown', 'pointerup'])
+      overlay.dispatchEvent(new PointerEvent(type, { clientX: 100, clientY: 100 }));
+  });
+  const field = screen.getByRole('textbox', { name: 'Note text' });
+  if (text) fireEvent.change(field, { target: { value: text } });
+}
+
+const notes = (server: ReturnType<typeof setup>['server']) =>
+  Object.values(server.doc.getMap('elements').toJSON()).flatMap(({ text }) => text ?? []);
+
+test('text being typed is unsent for the page and for the browser', () => {
+  const { accept, container, onUnsentChange } = setup();
+  accept();
+  const isWarned = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  typeNote(container, '');
+  expect(isWarned()).toBe(false);
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Long' } });
+  wait(1_500);
+  expect(isWarned()).toBe(true);
+  expect(onUnsentChange.mock.calls).toEqual([[true]]);
+  // Going from the editor to the document is not a moment without anything to lose.
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+  expect(isWarned()).toBe(true);
+  wait(300);
+  expect(isWarned()).toBe(false);
+  expect(onUnsentChange.mock.calls).toEqual([[true], [false]]);
+});
+
+test('Back finishes the text and sends it, without asking', async () => {
+  const { accept, container, router, server } = setup();
+  accept();
+  typeNote(container, 'Long');
+  await act(() => router.navigate('/other'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  wait(300);
+  expect(screen.getByText('Another page')).toBeDefined();
+  expect(notes(server)).toEqual(['Long']);
+});
+
+test('Back without a connection keeps the text and asks', async () => {
+  const { accept, container, router, server } = setup();
+  accept();
+  act(() => server.close(1006));
+  typeNote(container, 'Long');
+  await act(() => router.navigate('/other'));
+  expect(screen.getByRole('dialog', { name: 'Leave without saving?' })).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Stay on the board' }));
+  expect(screen.getByText('2 elements on the board')).toBeDefined();
 });
 
 test.each([
