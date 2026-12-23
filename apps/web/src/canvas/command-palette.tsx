@@ -1,7 +1,7 @@
 import { Combobox } from '@gabiliz/forge-react/combobox';
 import { Dialog, DialogContent, DialogTitle } from '@gabiliz/forge-react/dialog';
 import { useRef } from 'react';
-import { COMMANDS, shortcutLabel } from './commands.ts';
+import { COMMANDS, isEnabled, shortcutLabel } from './commands.ts';
 import type { CanvasEngine } from './engine.ts';
 
 interface CommandPaletteProps {
@@ -13,10 +13,10 @@ interface CommandPaletteProps {
 export function CommandPalette({ engine, open, onOpenChange }: CommandPaletteProps) {
   const input = useRef<HTMLInputElement>(null);
   const state = engine.store.getState();
-  const items = COMMANDS.map((command) => ({
+  const items = COMMANDS.filter(({ edits }) => !(edits && state.readOnly)).map((command) => ({
     value: command.id,
     label: `${command.label} (${shortcutLabel(command)})`,
-    disabled: !(command.isEnabled?.(state) ?? true),
+    disabled: !isEnabled(command, state),
   }));
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

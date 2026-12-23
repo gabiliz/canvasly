@@ -5,6 +5,7 @@ import { useStore } from 'zustand';
 import styles from './canvas-view.module.css';
 import {
   type BoardCommand,
+  isEnabled,
   PALETTE_LABEL,
   REDO,
   shortcutLabel,
@@ -25,20 +26,25 @@ interface ControlsProps {
 
 export function Toolbar({ engine, onOpenPalette }: ControlsProps & { onOpenPalette: () => void }) {
   const active = useStore(engine.store, (state) => state.tool);
+  const readOnly = useStore(engine.store, (state) => state.readOnly);
   return (
     <div className={`${styles.controls} ${styles.top}`}>
-      <fieldset className={styles.group} aria-label="Tools">
-        {TOOL_COMMANDS.map((command) => (
-          <CommandButton
-            key={command.id}
-            engine={engine}
-            command={command}
-            aria-pressed={command.tool === active}
-          >
-            <ToolIcon tool={command.tool} />
-          </CommandButton>
-        ))}
-      </fieldset>
+      {readOnly ? (
+        <p className={styles.readOnly}>View only</p>
+      ) : (
+        <fieldset className={styles.group} aria-label="Tools">
+          {TOOL_COMMANDS.map((command) => (
+            <CommandButton
+              key={command.id}
+              engine={engine}
+              command={command}
+              aria-pressed={command.tool === active}
+            >
+              <ToolIcon tool={command.tool} />
+            </CommandButton>
+          ))}
+        </fieldset>
+      )}
       <ControlButton onClick={onOpenPalette} aria-label="Commands" aria-haspopup="dialog">
         {PALETTE_LABEL}
       </ControlButton>
@@ -49,6 +55,7 @@ export function Toolbar({ engine, onOpenPalette }: ControlsProps & { onOpenPalet
 export function ViewControls({ engine }: ControlsProps) {
   const zoom = useStore(engine.store, (state) => state.camera.zoom);
   const grid = useStore(engine.store, (state) => state.grid);
+  const readOnly = useStore(engine.store, (state) => state.readOnly);
   const percentage = `${Math.round(zoom * 100)}%`;
   return (
     <div className={`${styles.controls} ${styles.bottom}`}>
@@ -74,14 +81,16 @@ export function ViewControls({ engine }: ControlsProps) {
       <CommandButton engine={engine} command={TOGGLE_GRID} aria-pressed={grid}>
         Grid
       </CommandButton>
-      <fieldset className={styles.group} aria-label="History">
-        <CommandButton engine={engine} command={UNDO}>
-          Undo
-        </CommandButton>
-        <CommandButton engine={engine} command={REDO}>
-          Redo
-        </CommandButton>
-      </fieldset>
+      {!readOnly && (
+        <fieldset className={styles.group} aria-label="History">
+          <CommandButton engine={engine} command={UNDO}>
+            Undo
+          </CommandButton>
+          <CommandButton engine={engine} command={REDO}>
+            Redo
+          </CommandButton>
+        </fieldset>
+      )}
     </div>
   );
 }
@@ -92,7 +101,7 @@ function CommandButton({
   children,
   ...props
 }: ControlsProps & ButtonProps & { command: BoardCommand; children: ReactNode }) {
-  const enabled = useStore(engine.store, (state) => command.isEnabled?.(state) ?? true);
+  const enabled = useStore(engine.store, (state) => isEnabled(command, state));
   return (
     <Tooltip content={`${command.label} (${shortcutLabel(command)})`}>
       <ControlButton

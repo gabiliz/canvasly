@@ -1,12 +1,13 @@
-import type { CanvasElement } from '@canvasly/shared';
+import type { CanvasElement, RectangleElement } from '@canvasly/shared';
 import { describe, expect, onTestFinished, test } from 'vitest';
+import * as Y from 'yjs';
 import { stubCanvas } from '../test-canvas.ts';
 import { rectangle, sticky } from '../test-elements.ts';
 import { screenToWorld } from './camera.ts';
 import { BoardDocument } from './document.ts';
 import { CanvasEngine } from './engine.ts';
 
-const square = (id: string, x: number): CanvasElement => ({
+const square = (id: string, x: number): RectangleElement => ({
   ...rectangle,
   id,
   x,
@@ -17,17 +18,15 @@ const square = (id: string, x: number): CanvasElement => ({
 /** At 100%, the middle square is in view from (350, 250) to (450, 350) and the others are not. */
 const SQUARES = [square('left', 0), square('middle', 5_000), square('right', 10_000)];
 
-function setup(elements: CanvasElement[] = SQUARES) {
+function setup(elements: CanvasElement[] = SQUARES, readOnly = false) {
   const context = stubCanvas({ width: 800, height: 600 });
   const root = document.createElement('div');
   const overlay = document.createElement('canvas');
   root.append(overlay);
-  const board = new BoardDocument(elements);
-  const engine = new CanvasEngine(board, {
-    root,
-    scene: document.createElement('canvas'),
-    overlay,
-  });
+  const doc = new Y.Doc();
+  const board = new BoardDocument(elements, doc);
+  const layers = { root, scene: document.createElement('canvas'), overlay };
+  const engine = new CanvasEngine(board, layers, { readOnly });
   onTestFinished(() => engine.destroy());
 
   const send = (type: string, x: number, y: number, init: PointerEventInit = {}) =>
@@ -41,7 +40,14 @@ function setup(elements: CanvasElement[] = SQUARES) {
   const camera = () => engine.store.getState().camera;
   const selection = () => [...engine.store.getState().selection];
   const last = () => [...board.elements.values()].at(-1);
-  return { board, camera, click, context, drag, engine, last, overlay, selection, send };
+  /** Changes the board as someone else, who has the same elements. */
+  const other = (change: (theirs: BoardDocument) => void) => {
+    const theirDoc = new Y.Doc();
+    Y.applyUpdate(theirDoc, Y.encodeStateAsUpdate(doc));
+    change(new BoardDocument([], theirDoc));
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(theirDoc), 'other');
+  };
+  return { board, camera, click, context, drag, engine, last, other, overlay, selection, send };
 }
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
@@ -222,4 +228,157 @@ test('duplicating and pasting add copies and select them', () => {
   engine.paste([sticky]);
   // The first note was centered on the screen, so this copy lands exactly on it.
   expect(board.elements.get(selection()[0] ?? '')).toMatchObject({ x: 0, y: 0, z: 2 });
+});
+
+describe('someone else changes the board', () => {
+  const middle = square('middle', 5_000);
+
+  test('during a drag, it keeps their color and my position, and undo reverts only mine', async () => {
+    const { board, context, engine, other, send } = setup();
+    send('pointerdown', 400, 300);
+    send('pointermove', 460, 320, { ctrlKey: true });
+    await nextFrame();
+    other((theirs) => theirs.change([{ ...middle, x: 7_000, fill: '#ff0000' }]));
+    context.rect.mockClear();
+    await nextFrame();
+    expect(context.rect).toHaveBeenCalledWith(5_060, 20, 100, 100);
+    send('pointerup', 460, 320, { ctrlKey: true });
+    expect(board.elements.get('middle')).toEqual({ ...middle, x: 5_060, y: 20, fill: '#ff0000' });
+    engine.undo();
+    expect(board.elements.get('middle')).toEqual({ ...middle, x: 7_000, fill: '#ff0000' });
+  });
+
+  test('deleting what I drag ends the drag, and the element stays deleted', async () => {
+    const { board, engine, other, selection, send } = setup();
+    send('pointerdown', 400, 300);
+    send('pointermove', 460, 320);
+    await nextFrame();
+    other((theirs) => theirs.change([], ['middle']));
+    send('pointermove', 470, 330);
+    await nextFrame();
+    send('pointerup', 470, 330);
+    expect(board.elements.has('middle')).toBe(false);
+    expect(selection()).toEqual([]);
+    expect(engine.store.getState().canUndo).toBe(false);
+  });
+
+  test('deleting one of several elements keeps the drag of the others', () => {
+    const { board, engine, other, selection, send } = setup();
+    engine.selectAll();
+    send('pointerdown', 400, 300);
+    send('pointermove', 460, 320, { ctrlKey: true });
+    other((theirs) => theirs.change([], ['left']));
+    send('pointerup', 460, 320, { ctrlKey: true });
+    expect(board.elements.has('left')).toBe(false);
+    expect(board.elements.get('right')).toMatchObject({ x: 10_060, y: 20 });
+    expect(selection()).toEqual(['middle', 'right']);
+  });
+
+  test('deleting an element between pressing and releasing the button does not select it', () => {
+    const { click, other, selection, send } = setup();
+    click(400, 300);
+    send('pointerdown', 400, 300);
+    other((theirs) => theirs.change([], ['middle']));
+    send('pointerup', 400, 300);
+    expect(selection()).toEqual([]);
+  });
+
+  test('deleting the note I am typing in closes the editor and drops the text', () => {
+    const { board, engine, other } = setup([sticky]);
+    engine.selectAll();
+    engine.editSelection();
+    engine.updateText('Mine');
+    other((theirs) => theirs.change([], ['sticky']));
+    expect(engine.store.getState()).toMatchObject({ editing: null, elementCount: 0 });
+    engine.finishEditing();
+    expect(board.elements.size).toBe(0);
+  });
+
+  test('a note that moves while I type keeps the new place and my text', () => {
+    const { board, engine, other } = setup([sticky]);
+    engine.selectAll();
+    engine.editSelection();
+    engine.updateText('Mine');
+    other((theirs) => theirs.change([{ ...sticky, x: 500, text: 'Theirs' }]));
+    expect(engine.store.getState().editing).toMatchObject({ x: 500, text: 'Mine' });
+    engine.finishEditing();
+    expect(board.elements.get('sticky')).toMatchObject({ x: 500, text: 'Mine' });
+  });
+
+  test('opening the editor without typing does not revert their text', () => {
+    const { board, engine, other } = setup([sticky]);
+    engine.selectAll();
+    engine.editSelection();
+    other((theirs) => theirs.change([{ ...sticky, text: 'Theirs' }]));
+    engine.finishEditing();
+    expect(board.elements.get('sticky')).toMatchObject({ text: 'Theirs' });
+    expect(board.canUndo).toBe(false);
+  });
+});
+
+describe('read-only', () => {
+  test('selects, pans and zooms', () => {
+    const { camera, click, drag, engine, selection } = setup(SQUARES, true);
+    click(400, 300);
+    expect(selection()).toEqual(['middle']);
+    engine.cancel();
+    drag([300, 200], [500, 400]);
+    expect(selection()).toEqual(['middle']);
+    drag([400, 300], [440, 290], { button: 1 });
+    engine.zoomBy(2);
+    expect(camera().zoom).toBe(2);
+    expect(engine.selectedElements).toHaveLength(1);
+  });
+
+  test('nothing changes the board, whoever asks for it', async () => {
+    const { board, click, context, drag, engine, send } = setup([...SQUARES, sticky], true);
+    const before = [...board.elements.values()];
+    const all = () => [...board.elements.values()];
+    engine.selectAll();
+    engine.deleteSelection();
+    engine.duplicateSelection();
+    engine.paste([sticky]);
+    engine.setTool('rectangle');
+    expect(engine.store.getState().tool).toBe('select');
+    drag([100, 100], [180, 160]);
+    engine.zoomToFit();
+    engine.selectAll();
+    engine.cancel();
+    engine.showView({ x: 5_050, y: 50, zoom: 1 });
+    // The middle square, and then its corner.
+    drag([400, 300], [460, 320]);
+    drag([450, 350], [480, 370]);
+    expect(all()).toEqual(before);
+
+    click(400, 300);
+    send('pointerdown', 400, 300);
+    send('pointermove', 460, 320);
+    context.rect.mockClear();
+    await nextFrame();
+    expect(context.rect).not.toHaveBeenCalledWith(5_060, 20, 100, 100);
+    send('pointerup', 460, 320);
+
+    engine.showView({ x: 50, y: 25, zoom: 1 });
+    send('dblclick', 400, 300);
+    engine.editSelection();
+    engine.updateText('Changed');
+    expect(engine.store.getState().editing).toBeNull();
+    engine.undo();
+    engine.redo();
+    expect(all()).toEqual(before);
+  });
+
+  test('cannot undo what was done on the document before', () => {
+    const { board, engine } = setup(SQUARES, true);
+    board.change([], ['middle']);
+    engine.undo();
+    expect(board.elements.has('middle')).toBe(false);
+  });
+});
+
+test('a view shown on another screen has the same middle', () => {
+  const { camera, engine } = setup();
+  engine.showView({ x: 100, y: 200, zoom: 2 });
+  expect(camera()).toEqual({ x: -100, y: 50, zoom: 2 });
+  expect(engine.view).toEqual({ x: 100, y: 200, zoom: 2 });
 });

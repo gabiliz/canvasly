@@ -99,6 +99,11 @@ export function isGesture(state: State): state is Gesture {
   return !['idle', 'panning', 'pressing', 'editing'].includes(state.type);
 }
 
+/** Whether the state is on its way to change an element. A marquee only selects. */
+export function isEditing(state: State): boolean {
+  return state.type === 'editing' || (isGesture(state) && state.type !== 'marquee');
+}
+
 export function transition(state: State, event: Event): Transition {
   if (event.type === 'cancel') return to(IDLE);
   switch (state.type) {
