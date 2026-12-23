@@ -14,7 +14,7 @@ export const MAX_MESSAGE_BYTES = 5 * 1024 * 1024;
 export const CLOSE_CODES = {
   /** No valid access token. Refresh the session and connect again. */
   unauthenticated: 4401,
-  /** The board does not exist or the user is not a member. Do not reconnect. */
+  /** The board does not exist or the user is not a member. Read it again, and leave if it is gone. */
   notFound: 4404,
   /** The role changed. Read it again and reconnect. */
   accessChanged: 4409,
