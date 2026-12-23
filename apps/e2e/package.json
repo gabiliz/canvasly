@@ -1,0 +1,23 @@
+{
+  "name": "@canvasly/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Tests of the whole application, with two API instances in Docker and real browsers.",
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test",
+    "latency": "playwright test --config latency.config.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@canvasly/config": "workspace:^",
+    "@canvasly/shared": "workspace:^",
+    "@canvasly/web": "workspace:^",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^24",
+    "lib0": "^0.2.121",
+    "typescript": "^7.1.2",
+    "y-protocols": "^1.0.7",
+    "yjs": "^13.6.33"
+  }
+}

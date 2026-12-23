@@ -17,6 +17,16 @@
       "dependsOn": ["^test", "generate"],
       "passThroughEnv": ["DOCKER_HOST", "TESTCONTAINERS_*"]
     },
+    "e2e": {
+      "cache": false,
+      "dependsOn": ["^build"],
+      "passThroughEnv": ["DOCKER_HOST"]
+    },
+    "latency": {
+      "cache": false,
+      "dependsOn": ["^build"],
+      "passThroughEnv": ["DOCKER_HOST"]
+    },
     "generate": {
       "outputs": ["generated/**"]
     }

@@ -52,3 +52,36 @@ It builds the app, opens the installed Google Chrome in a window for about 40 se
 ### What we learned
 
 - **`closePath` on a big path is slow.** Moving 5,000 selected elements ran at 25 FPS at first. A profile showed 35 of the 42 ms per frame inside `closePath`, because the outlines of the selection share one path and each call takes longer as the path grows. Ending each outline with `lineTo` instead brought it to 120 FPS (2026-12-23, same machine as above).
+
+## Sync latency between two people
+
+How long an edit takes to show up for someone else, when each person is connected to a different API instance.
+
+<!-- latency:start -->
+
+- **Date:** 2026-12-23
+- **Machine:** Apple M2 Pro (arm64), 16 GB of memory, macOS 26.6.2
+- **Browser:** Chromium 161.0.8219.4, headless
+- **API, Postgres and Redis:** in Docker (OrbStack 29.8.2, 10 CPUs)
+
+| Edits | p50 (ms) | p95 (ms) | Slowest (ms) |
+| ----: | -------: | -------: | -----------: |
+|   400 |      8.7 |     12.0 |         34.3 |
+
+<!-- latency:end -->
+
+### How to repeat it
+
+```bash
+pnpm bench:latency
+```
+
+It needs Docker and takes about a minute. It starts the same services as the end-to-end tests, measures and replaces the results above.
+
+### What it measures
+
+- The built app runs in two headless browser contexts, with two users. Each has its own web server (Vite), which passes everything on to its own API instance.
+- One person duplicates an element. The time starts with the key press, and ends when the other person's page has the new element in its document and its element count changed. Painting the next frame is not included.
+- The path is browser → web server → instance 1 → Redis → instance 2 → web server → browser.
+- The edits are 100 to 150 ms apart, so each one is sent at once. During a drag the app sends at most every 50 ms, which adds up to 50 ms of waiting that is not in these numbers.
+- Everything runs on one computer. A real network adds its own delay, and these numbers only show what the software adds.

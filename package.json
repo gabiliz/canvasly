@@ -15,7 +15,9 @@
     "lint:fix": "biome check --write .",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "e2e": "turbo run e2e",
     "bench": "pnpm --filter @canvasly/web bench",
+    "bench:latency": "turbo run latency",
     "prepare": "husky"
   },
   "devDependencies": {
