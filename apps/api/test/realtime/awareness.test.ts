@@ -88,7 +88,7 @@ test('spoofed awareness is dropped', async () => {
     { clientId: 2, clock: 1, state: { ...mine, user: { ...mine.user, name: owner.name } } },
     { clientId: 3, clock: 1, state: { ...mine, cursor: 'here' } },
     { clientId: 4, clock: 1, state: 'hello' },
-    // Taking or removing the cursor of another connection.
+    // Taking or removing the cursor of another user.
     { clientId: id, clock: 99, state: mine },
     { clientId: id, clock: 99, state: null },
   ];
@@ -108,6 +108,64 @@ test('spoofed awareness is dropped', async () => {
       [11, mine],
     ]),
   );
+});
+
+for (const where of ['the same instance', 'another instance'])
+  test(`a user who reconnects on ${where} takes over the client id`, async () => {
+    const boardId = await board();
+    const target = where === 'another instance' ? two : one;
+    const [old, fresh, attacker, ...watchers] = await Promise.all([
+      open(one, boardId, owner),
+      open(target, boardId, owner),
+      open(target, boardId, guest),
+      open(one, boardId, guest),
+      open(two, boardId, guest),
+    ]);
+    const send = (client: typeof old, clientId: number, clock: number, state: unknown) =>
+      client.send(awarenessMessage(encodeAwareness([{ clientId, clock, state }])));
+    const everyoneSees = (states: unknown[]) =>
+      eventually(() => {
+        for (const watcher of watchers) expect(watcher.others).toEqual(states);
+      });
+    send(old, 1, 1, stateOf(owner, 1));
+    await everyoneSees([stateOf(owner, 1)]);
+    send(fresh, 1, 2, stateOf(owner, 2));
+    await everyoneSees([stateOf(owner, 2)]);
+
+    const removed: number[] = [];
+    for (const watcher of watchers)
+      watcher.awareness.on('change', (change: { removed: number[] }) =>
+        removed.push(...change.removed),
+      );
+    send(attacker, 1, 9, stateOf(guest));
+    await old.close();
+    await wait(300);
+    expect(removed).toEqual([]);
+    await everyoneSees([stateOf(owner, 2)]);
+
+    // The new connection is the owner now, so its close is the one that counts.
+    await fresh.close();
+    await everyoneSees([]);
+  });
+
+test('a connection cannot take over more client ids than it may have', async () => {
+  const boardId = await board();
+  const [old, fresh, watcher] = await Promise.all([
+    open(one, boardId, owner),
+    open(one, boardId, owner),
+    open(one, boardId, guest),
+  ]);
+  const entries = (clock: number) =>
+    [1, 2, 3, 4, 5, 6].map((clientId) => ({ clientId, clock, state: stateOf(owner, clock) }));
+  // Two connections, because the limit also applies to the first one.
+  old.send(awarenessMessage(encodeAwareness(entries(1).slice(0, 5))));
+  await eventually(() => expect(watcher.others).toHaveLength(5));
+  const other = await open(one, boardId, owner);
+  other.send(awarenessMessage(encodeAwareness(entries(1).slice(5))));
+  await eventually(() => expect(watcher.others).toHaveLength(6));
+  fresh.send(awarenessMessage(encodeAwareness(entries(2))));
+  await eventually(() => expect(watcher.awareness.states.get(5)).toEqual(stateOf(owner, 2)));
+  expect(watcher.awareness.states.get(6)).toEqual(stateOf(owner, 1));
 });
 
 test('an instance that dies does not leave its cursors behind', async () => {

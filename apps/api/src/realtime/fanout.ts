@@ -51,7 +51,9 @@ export class Fanout {
     await this.#subscriber.subscribe(channelOf(boardId));
   }
 
-  unsubscribe(boardId: string): void {
+  /** Does nothing when a newer listener took the place of this one. */
+  unsubscribe(boardId: string, listener: InstanceListener): void {
+    if (this.#listeners.get(channelOf(boardId)) !== listener) return;
     this.#listeners.delete(channelOf(boardId));
     this.#subscriber.unsubscribe(channelOf(boardId)).catch((error: unknown) => {
       this.#log.warn({ err: error, boardId }, 'could not unsubscribe from a board');

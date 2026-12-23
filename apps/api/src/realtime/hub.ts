@@ -101,7 +101,8 @@ export class Hub {
     const open = this.#rooms.get(boardId);
     if (open) return open;
     const remove = () => {
-      this.#rooms.delete(boardId);
+      // A load can fail after its room was already removed as empty, when a newer one is in place.
+      if (this.#rooms.get(boardId) === room) this.#rooms.delete(boardId);
       room.destroy();
     };
     const { db } = this.#deps;
