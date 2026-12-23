@@ -112,6 +112,8 @@ test('a removed member loses the board, and keeps it when it is shared again at 
   await bruno.expectStatus('Connected');
   await bruno.draw({ x: 300, y: 300 });
   await ana.expectElements(1);
+  // Otherwise the board would stay open, to say that the edit may be lost.
+  await bruno.expectSent();
 
   await remove();
   await expect(bruno.page.getByRole('heading', { name: 'Board not found' })).toBeVisible();

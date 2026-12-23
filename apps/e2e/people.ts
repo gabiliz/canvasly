@@ -68,6 +68,17 @@ export class Person {
     await expect(this.page.getByText(`${count} elements on the board`)).toBeAttached();
   }
 
+  /** The server confirmed every edit, so closing the tab would not ask first. */
+  async expectSent(): Promise<void> {
+    await expect
+      .poll(() =>
+        this.page.evaluate(() =>
+          window.dispatchEvent(new Event('beforeunload', { cancelable: true })),
+        ),
+      )
+      .toBe(true);
+  }
+
   /** A new rectangle with its corner here. */
   async draw({ x, y }: Point): Promise<void> {
     await this.page.keyboard.press('r');

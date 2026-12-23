@@ -34,19 +34,19 @@ export function UnsentNotice({ session, email, onDiscard }: UnsentNoticeProps) {
   );
   const content: Record<Refusal, { text: string; action: ReactNode }> = {
     signedOut: {
-      text: `Your session ended, and your last changes were not sent. Sign in again as ${email}, and then come back to this tab to send them.`,
+      text: `Your session ended, and your last changes may not have been sent. Sign in again as ${email}, and then come back to this tab to send them.`,
       action: newTab('/login', 'Sign in in a new tab'),
     },
     otherAccount: {
-      text: `Another account is signed in now, so your last changes were not sent. Sign out there, sign in again as ${email}, and then come back to this tab to send them.`,
+      text: `Another account is signed in now, so your last changes are waiting. Sign out there, sign in again as ${email}, and then come back to this tab to send them.`,
       action: newTab('/', 'Open Canvasly in a new tab'),
     },
     noAccess: {
-      text: 'This board was deleted, or you no longer have access to it. Your last changes cannot be sent. You can still copy them from here.',
+      text: 'This board was deleted, or you no longer have access to it. Your last changes may not have been sent, and it is too late to send them. You can still copy them from here.',
       action: discard,
     },
     viewOnly: {
-      text: 'You can only view this board now. Your last changes cannot be sent. You can still copy them from here.',
+      text: 'You can only view this board now. Your last changes may not have been sent, and it is too late to send them. You can still copy them from here.',
       action: discard,
     },
   };
