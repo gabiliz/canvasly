@@ -19,6 +19,8 @@ export class BoardWriter {
   #timer: NodeJS.Timeout | undefined;
   #delay = BATCH_MS;
   #rows = 0;
+  /** The process is ending, so failures are not tried again. */
+  #stopped = false;
   /** Whether the snapshot may be missing something. */
   #stale = false;
   /** One task at a time. Tasks handle their own errors, so this never rejects. */
@@ -63,14 +65,20 @@ export class BoardWriter {
 
   /** Stores what is pending before the process ends, and gives up after `limit` milliseconds. */
   async drain(limit: number): Promise<void> {
-    const deadline = Date.now() + limit;
-    while (!(await this.#enqueue(() => this.#store()))) {
-      if (Date.now() > deadline) {
+    let expired = false;
+    // Races each attempt, because one may never end: Postgres can accept it and not answer.
+    const deadline = sleep(limit, false, { ref: false }).then(() => {
+      expired = true;
+      return false;
+    });
+    while (!(await Promise.race([this.#enqueue(() => this.#store()), deadline]))) {
+      if (expired) {
         this.#log.error({ boardId: this.#boardId }, 'closing with board updates not stored');
         break;
       }
       await sleep(BATCH_MS);
     }
+    this.#stopped = true;
     clearTimeout(this.#timer);
   }
 
@@ -81,6 +89,7 @@ export class BoardWriter {
   }
 
   #schedule(): void {
+    if (this.#stopped) return;
     this.#timer ??= setTimeout(() => {
       this.#timer = undefined;
       void this.#enqueue(() => this.#store());
