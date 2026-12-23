@@ -1,0 +1,38 @@
+.root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--forge-color-bg-canvas);
+}
+
+.layer {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.overlay {
+  /* The engine reads this as the hover outline color. */
+  color: var(--forge-color-accent-fg);
+  touch-action: none;
+}
+
+.controls {
+  position: absolute;
+  inset-block-end: var(--forge-space-4);
+  inset-inline-start: var(--forge-space-4);
+  display: flex;
+  margin: 0;
+  gap: var(--forge-space-1);
+  padding: var(--forge-space-1);
+  border: 1px solid var(--forge-color-border-default);
+  border-radius: var(--forge-radius-lg);
+  background: var(--forge-color-bg-surface);
+  box-shadow: var(--forge-shadow-md);
+}
+
+.level {
+  min-inline-size: 4.5rem;
+  font-variant-numeric: tabular-nums;
+}

@@ -15,6 +15,7 @@
     "lint:fix": "biome check --write .",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "bench": "pnpm --filter @canvasly/web bench",
     "prepare": "husky"
   },
   "devDependencies": {

@@ -2,7 +2,12 @@
 
 A real-time collaborative whiteboard: an infinite canvas with live cursors, offline editing and conflict-free merging.
 
-> Early stage: the project setup is ready and the canvas engine comes next. See [docs/SPEC.md](docs/SPEC.md) for the scope and milestones.
+> In progress: the canvas engine is ready and shows a demo scene. Selecting and creating elements come next. See [docs/SPEC.md](docs/SPEC.md) for the scope and milestones.
+
+## Moving around
+
+- **Pan:** scroll, or hold space and drag, or drag with the middle button.
+- **Zoom around the cursor:** pinch on a trackpad, or hold ctrl/⌘ and scroll.
 
 ## Getting started
 
@@ -27,6 +32,12 @@ pnpm typecheck
 pnpm test
 pnpm build
 ```
+
+`pnpm bench` measures rendering in Chrome. The latest numbers are in [docs/benchmarks.md](docs/benchmarks.md).
+
+## Decisions
+
+- [0001. Render the board with Canvas 2D](docs/adr/0001-canvas-2d-rendering.md)
 
 ## License
 
