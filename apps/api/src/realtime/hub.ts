@@ -21,6 +21,11 @@ export class Hub {
   readonly #log: FastifyBaseLogger;
   readonly #fanout: Fanout;
   readonly #rooms = new Map<string, Room>();
+  /**
+   * Rooms that broke and still have changes to store, by board. There is at most one for each,
+   * because the next room waits for it before it opens.
+   */
+  readonly #broken = new Map<string, { room: Room; stored: Promise<void> }>();
   /** The board each connection asked for. */
   readonly #connections = new Map<Connection, string>();
   readonly #timers: readonly NodeJS.Timeout[];
@@ -74,7 +79,9 @@ export class Hub {
     this.#closing = true;
     for (const timer of this.#timers) clearInterval(timer);
     for (const connection of this.#connections.keys()) connection.close(GOING_AWAY);
-    await Promise.all([...this.#rooms.values()].map((room) => room.shutdown(SHUTDOWN_LIMIT_MS)));
+    const broken = [...this.#broken.values()].map(({ room }) => room);
+    const rooms = [...this.#rooms.values(), ...broken];
+    await Promise.all(rooms.map((room) => room.shutdown(SHUTDOWN_LIMIT_MS)));
     this.#rooms.clear();
     this.#fanout.close();
   }
@@ -112,6 +119,14 @@ export class Hub {
       fanout: this.#fanout,
       log: this.#log,
       onEmpty: remove,
+      onBroken: (stored) => {
+        this.#log.error({ boardId }, 'an update broke a board, which has to be loaded again');
+        // The room destroys itself, after it says goodbye for its connections.
+        if (this.#rooms.get(boardId) === room) this.#rooms.delete(boardId);
+        this.#broken.set(boardId, { room, stored });
+        void stored.then(() => this.#broken.delete(boardId));
+      },
+      storedBefore: this.#broken.get(boardId)?.stored,
     });
     this.#rooms.set(boardId, room);
     // Whoever comes next gets a new room, and with it another try.

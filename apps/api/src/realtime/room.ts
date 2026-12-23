@@ -13,7 +13,7 @@ import {
 import * as Y from 'yjs';
 import type { Db } from '../db.ts';
 import { BoardWriter } from './board-writer.ts';
-import { Connection } from './connection.ts';
+import { Connection, INTERNAL_ERROR } from './connection.ts';
 import type { Fanout, InstanceMessage } from './fanout.ts';
 import {
   type AwarenessEntry,
@@ -33,7 +33,6 @@ const CLOSE_DELAY_MS = 10_000;
 const MAX_AWARENESS_CLIENTS = 5;
 
 /** Where a change comes from, when it is not from one of our connections. */
-const STORAGE = Symbol('storage');
 const OTHER_INSTANCE = Symbol('other instance');
 /** What `y-protocols` uses when a client was silent for 30 seconds. */
 const TIMEOUT = 'timeout';
@@ -51,6 +50,10 @@ export interface RoomOptions {
   readonly log: FastifyBaseLogger;
   /** Nobody is here and everything is stored, so the room can go. */
   readonly onEmpty: () => void;
+  /** The document broke, so the next connection needs a new room, when `stored` resolves. */
+  readonly onBroken: (stored: Promise<void>) => void;
+  /** What a broken room of the same board still has to store. */
+  readonly storedBefore: Promise<void> | undefined;
 }
 
 export class Room {
@@ -76,9 +79,6 @@ export class Room {
     // The server is not a participant.
     this.#awareness.setLocalState(null);
     this.#awareness.on('update', this.#onAwareness);
-    this.#doc.on('update', (update: Uint8Array, origin: unknown) => {
-      if (origin !== STORAGE) this.#distribute(update, origin);
-    });
     this.ready = this.#load();
   }
 
@@ -124,12 +124,14 @@ export class Room {
   }
 
   async #load(): Promise<void> {
-    const { boardId, db, fanout } = this.#options;
+    const { boardId, db, fanout, storedBefore } = this.#options;
+    await storedBefore;
+    if (this.#destroyed) return;
     // Subscribing first closes the gap: what is published while we read is applied too. Changes that
     // were already published but not stored yet come with the answers to `announce`.
     await fanout.subscribe(boardId, this.#receiveFromInstance);
     const { updates, rows } = await loadBoard(db, boardId);
-    for (const update of updates) Y.applyUpdate(this.#doc, update, STORAGE);
+    for (const update of updates) Y.applyUpdate(this.#doc, update);
     this.#writer.loaded(rows);
     this.announce();
   }
@@ -164,12 +166,14 @@ export class Room {
     else if (connection.access && canEdit(connection.access.role)) {
       // Yjs integrates an update while it reads it, so a truncated one would be half applied.
       Y.decodeUpdate(message.update);
-      this.#apply(message.update, connection);
+      const isComplete = this.#applyFromClient(message.update, connection);
+      // The answer has everything we miss. If even an answer is incomplete, asking again is no use.
+      if (!isComplete && message.type === 'update') connection.send(syncStep1Message(this.#doc));
     }
   }
 
   readonly #receiveFromInstance = ({ type, payload }: InstanceMessage, from: string): void => {
-    if (type === 'update') this.#apply(payload, OTHER_INSTANCE);
+    if (type === 'update') this.#applyFromInstance(payload);
     else if (type === 'awareness') applyAwarenessUpdate(this.#awareness, payload, OTHER_INSTANCE);
     else {
       this.#publish({ type: 'update', payload: Y.encodeStateAsUpdate(this.#doc, payload) }, from);
@@ -180,14 +184,59 @@ export class Room {
     }
   };
 
-  #apply(update: Uint8Array, origin: unknown): void {
+  /**
+   * Yjs keeps a change that depends on one it has not seen, and only finds out if it is valid when
+   * the other arrives. From a client we drop it, so that nothing unchecked is stored or relayed.
+   * Returns whether nothing was dropped.
+   */
+  #applyFromClient(update: Uint8Array, connection: Connection): boolean {
+    const { store } = this.#doc;
+    // Yjs changes the object in place.
+    const structs = store.pendingStructs && {
+      ...store.pendingStructs,
+      missing: new Map(store.pendingStructs.missing),
+    };
+    const deletions = store.pendingDs;
+    if (!this.#apply(update, connection)) return true;
+    store.pendingStructs = structs;
+    store.pendingDs = deletions;
+    return false;
+  }
+
+  #applyFromInstance(update: Uint8Array): void {
+    // The other instance has checked it, and our clients may already have what we are missing.
+    if (this.#apply(update, OTHER_INSTANCE)) this.#distribute(update, OTHER_INSTANCE);
+  }
+
+  /** Returns whether a part of it has to wait for another change. */
+  #apply(update: Uint8Array, origin: unknown): boolean {
     const before = pendingOf(this.#doc);
-    Y.applyUpdate(this.#doc, update, origin);
-    // Yjs keeps a change that depends on one it has not seen, and tells nobody. We must not: this
-    // may be the only copy, and the others may already have what is missing.
-    const after = pendingOf(this.#doc);
-    if (after.some((part, index) => part && !isSame(part, before[index])))
-      this.#distribute(update, origin);
+    // Yjs can also report a change that failed halfway, so nothing leaves until it returns.
+    const changes: Uint8Array[] = [];
+    const collect = (change: Uint8Array) => changes.push(change);
+    this.#doc.on('update', collect);
+    try {
+      Y.applyUpdate(this.#doc, update, origin);
+    } catch (error) {
+      this.#break(origin);
+      throw error;
+    } finally {
+      this.#doc.off('update', collect);
+    }
+    for (const change of changes) this.#distribute(change, origin);
+    return pendingOf(this.#doc).some((part, index) => part && !isSame(part, before[index]));
+  }
+
+  /**
+   * Yjs does not undo what it did before an error, and nothing works on such a document. Everyone
+   * else has to connect again. The sender is closed for its message, by who catches the error.
+   */
+  #break(sender: unknown): void {
+    this.#options.onBroken(this.#writer.abandon());
+    for (const member of this.#members)
+      if (member === sender) this.#leave(member);
+      else member.close(INTERNAL_ERROR);
+    this.destroy();
   }
 
   /** Only the instance that got a change from a client publishes and stores it. */

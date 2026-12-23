@@ -21,6 +21,8 @@ export class BoardWriter {
   #rows = 0;
   /** The process is ending, so failures are not tried again. */
   #stopped = false;
+  /** The document cannot be trusted any more, so it must not become a snapshot. */
+  #broken = false;
   /** Whether the snapshot may be missing something. */
   #stale = false;
   /** One task at a time. Tasks handle their own errors, so this never rejects. */
@@ -61,6 +63,12 @@ export class BoardWriter {
       if (stored && this.#stale) await this.#compact();
       return stored;
     });
+  }
+
+  /** The document broke. Resolves when what was pending from before is stored. */
+  async abandon(): Promise<void> {
+    this.#broken = true;
+    while (!(await this.#enqueue(() => this.#store())) && !this.#stopped) await sleep(this.#delay);
   }
 
   /** Stores what is pending before the process ends, and gives up after `limit` milliseconds. */
@@ -117,6 +125,7 @@ export class BoardWriter {
 
   /** A failure loses nothing, because the updates stay stored. The next batch tries again. */
   async #compact(): Promise<void> {
+    if (this.#broken) return;
     this.#stale = false;
     try {
       await compactBoard(this.#db, this.#boardId, Y.encodeStateAsUpdate(this.#doc));
