@@ -1,20 +1,25 @@
-import { Button, type ButtonProps } from '@gabiliz/forge-react/button';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useStore } from 'zustand';
 import styles from './canvas-view.module.css';
+import { parseElements, serializeElements } from './clipboard.ts';
+import { CommandPalette } from './command-palette.tsx';
+import { runShortcut } from './commands.ts';
+import { Toolbar, ViewControls } from './controls.tsx';
+import type { BoardDocument } from './document.ts';
 import { CanvasEngine } from './engine.ts';
-import type { Scene } from './scene.ts';
+import { TextEditor } from './text-editor.tsx';
 
-const ZOOM_STEP = 1.25;
-
-export function CanvasView({ scene }: { scene: Scene }) {
-  const sceneLayer = useRef<HTMLCanvasElement>(null);
+export function CanvasView({ document }: { document: BoardDocument }) {
+  const root = useRef<HTMLDivElement>(null);
+  const scene = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const [engine, setEngine] = useState<CanvasEngine | null>(null);
 
   useEffect(() => {
-    if (!sceneLayer.current || !overlay.current) return;
-    const created = new CanvasEngine(scene, {
-      scene: sceneLayer.current,
+    if (!root.current || !scene.current || !overlay.current) return;
+    const created = new CanvasEngine(document, {
+      root: root.current,
+      scene: scene.current,
       overlay: overlay.current,
     });
     setEngine(created);
@@ -22,51 +27,68 @@ export function CanvasView({ scene }: { scene: Scene }) {
       created.destroy();
       setEngine(null);
     };
-  }, [scene]);
+  }, [document]);
 
   return (
-    <div className={styles.root}>
-      <canvas
-        ref={sceneLayer}
-        className={styles.layer}
-        role="img"
-        aria-label={`Whiteboard with ${scene.elements.length} elements`}
-      />
+    <div ref={root} className={styles.root}>
+      <canvas ref={scene} className={styles.layer} role="img" aria-label="Whiteboard" />
       <canvas ref={overlay} className={`${styles.layer} ${styles.overlay}`} />
-      {engine && <ZoomControls engine={engine} />}
+      {engine && <Interface engine={engine} />}
     </div>
   );
 }
 
-function ZoomControls({ engine }: { engine: CanvasEngine }) {
-  const { zoom } = useSyncExternalStore(engine.subscribe, engine.getCamera);
+function Interface({ engine }: { engine: CanvasEngine }) {
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const count = useStore(engine.store, (state) => state.elementCount);
+
+  useEffect(() => {
+    if (paletteOpen) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    window.addEventListener(
+      'keydown',
+      (event) => {
+        if (isTextField(event.target)) return;
+        if (runShortcut(event, engine, () => setPaletteOpen(true))) event.preventDefault();
+      },
+      { signal },
+    );
+    // The browser's own events, which need no permission to read the clipboard.
+    const copy = (event: ClipboardEvent) => {
+      const elements = engine.selectedElements;
+      if (isTextField(event.target) || elements.length === 0) return;
+      event.clipboardData?.setData('text/plain', serializeElements(elements));
+      event.preventDefault();
+      if (event.type === 'cut') engine.deleteSelection();
+    };
+    window.addEventListener('copy', copy, { signal });
+    window.addEventListener('cut', copy, { signal });
+    window.addEventListener(
+      'paste',
+      (event) => {
+        if (isTextField(event.target)) return;
+        const elements = parseElements(event.clipboardData?.getData('text/plain') ?? '');
+        if (!elements) return;
+        event.preventDefault();
+        engine.paste(elements);
+      },
+      { signal },
+    );
+    return () => controller.abort();
+  }, [engine, paletteOpen]);
+
   return (
-    <fieldset className={styles.controls} aria-label="Zoom">
-      <ControlButton aria-label="Zoom out" onClick={() => engine.zoomBy(1 / ZOOM_STEP)}>
-        −
-      </ControlButton>
-      <ControlButton
-        className={styles.level}
-        aria-label={`Zoom ${formatZoom(zoom)}, reset to 100%`}
-        onClick={() => engine.resetZoom()}
-      >
-        {formatZoom(zoom)}
-      </ControlButton>
-      <ControlButton aria-label="Zoom in" onClick={() => engine.zoomBy(ZOOM_STEP)}>
-        +
-      </ControlButton>
-      <ControlButton onClick={() => engine.zoomToFit()}>Fit</ControlButton>
-    </fieldset>
+    <>
+      <TextEditor engine={engine} />
+      <Toolbar engine={engine} onOpenPalette={() => setPaletteOpen(true)} />
+      <ViewControls engine={engine} />
+      <p className="visually-hidden">{`${count} elements on the board`}</p>
+      <CommandPalette engine={engine} open={paletteOpen} onOpenChange={setPaletteOpen} />
+    </>
   );
 }
 
-/** A click does not move the focus here, so holding space still pans afterwards. */
-function ControlButton(props: ButtonProps) {
-  return (
-    <Button variant="ghost" size="sm" onMouseDown={(event) => event.preventDefault()} {...props} />
-  );
-}
-
-function formatZoom(zoom: number): string {
-  return `${Math.round(zoom * 100)}%`;
+function isTextField(target: EventTarget | null): boolean {
+  return target instanceof Element && target.matches('input, textarea, [contenteditable]');
 }

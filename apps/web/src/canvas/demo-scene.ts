@@ -1,4 +1,5 @@
-import type { CanvasElement } from './elements.ts';
+import type { CanvasElement } from '@canvasly/shared';
+import { ARROW_STROKE } from './gestures.ts';
 
 const PALETTE = [
   { fill: '#bfdbfe', stroke: '#2563eb' },
@@ -7,7 +8,6 @@ const PALETTE = [
   { fill: '#fecaca', stroke: '#dc2626' },
   { fill: '#ddd6fe', stroke: '#7c3aed' },
 ] as const;
-const ARROW_STROKE = '#8b93a1';
 const CELL = 180;
 
 /** The same `count` always gives the same scene, so benchmark runs are comparable. */
@@ -25,13 +25,17 @@ export function createDemoScene(count: number): CanvasElement[] {
     if (kind === 2)
       return {
         id,
+        z: index,
         type: 'arrow',
         start: { x, y },
         end: { x: x + width, y: y + (random() - 0.5) * 2 * height },
+        startBinding: null,
+        endBinding: null,
         stroke: ARROW_STROKE,
       };
     const colors = PALETTE[Math.floor(random() * PALETTE.length)] ?? PALETTE[0];
-    return { id, type: kind === 0 ? 'rectangle' : 'ellipse', x, y, width, height, ...colors };
+    const type = kind === 0 ? 'rectangle' : 'ellipse';
+    return { id, z: index, type, x, y, width, height, rotation: 0, ...colors };
   });
 }
 

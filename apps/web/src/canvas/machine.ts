@@ -1,0 +1,199 @@
+import type { StickyElement, TextElement } from '@canvasly/shared';
+import { distance, type Point } from './geometry.ts';
+import type { ResizeHandle } from './transform.ts';
+
+/**
+ * The interaction as a finite state machine: a pure function from a state and an event to the next
+ * state and some commands. It knows ids and positions, not elements, so it can be tested without a
+ * canvas. The engine runs the commands and shows the current gesture (ADR 0002).
+ */
+
+export type ShapeTool = 'rectangle' | 'ellipse' | 'sticky' | 'text' | 'arrow' | 'freehand';
+export type Tool = 'select' | ShapeTool;
+export type EditableElement = TextElement | StickyElement;
+
+export type Handle = ResizeHandle | 'rotate' | 'start' | 'end';
+
+export type Target =
+  | { readonly type: 'canvas' }
+  | { readonly type: 'element'; readonly id: string; readonly selected: boolean }
+  | { readonly type: 'handle'; readonly handle: Handle };
+
+export interface Pointer {
+  readonly screen: Point;
+  readonly world: Point;
+  readonly shift: boolean;
+  /** Ctrl or ⌘. Turns snapping and arrow attachment off. */
+  readonly mod: boolean;
+}
+
+interface Drag {
+  readonly start: Pointer;
+  readonly current: Pointer;
+}
+
+export type Gesture =
+  | (Drag & { readonly type: 'marquee' })
+  | (Drag & { readonly type: 'moving' })
+  | (Drag & { readonly type: 'resizing'; readonly handle: ResizeHandle })
+  | (Drag & { readonly type: 'rotating' })
+  | (Drag & { readonly type: 'connecting'; readonly end: 'start' | 'end' })
+  | (Drag & {
+      readonly type: 'drawing';
+      readonly tool: ShapeTool;
+      /** False until the pointer goes far enough, so a click can place a default size. */
+      readonly moved: boolean;
+      readonly path: readonly Point[];
+    });
+
+export type State =
+  | { readonly type: 'idle' }
+  | { readonly type: 'panning'; readonly last: Point }
+  /** The button is down, but it is not yet clear if this is a click or a drag. */
+  | { readonly type: 'pressing'; readonly start: Pointer; readonly target: Target }
+  | { readonly type: 'editing'; readonly element: EditableElement; readonly isNew: boolean }
+  | Gesture;
+
+export type Event =
+  | {
+      readonly type: 'down';
+      readonly pointer: Pointer;
+      readonly tool: Tool;
+      readonly target: Target;
+      readonly pan: boolean;
+    }
+  | {
+      readonly type: 'move';
+      readonly pointer: Pointer;
+      /** World points since the last event, for freehand. Browsers send one event per frame. */
+      readonly path: readonly Point[];
+    }
+  | { readonly type: 'up'; readonly pointer: Pointer }
+  | { readonly type: 'edit'; readonly element: EditableElement; readonly isNew: boolean }
+  | { readonly type: 'input'; readonly element: EditableElement }
+  | { readonly type: 'submit' }
+  | { readonly type: 'cancel' };
+
+export type Command =
+  | { readonly type: 'select'; readonly id: string; readonly additive: boolean }
+  | { readonly type: 'deselect'; readonly id: string }
+  | { readonly type: 'clearSelection' }
+  | { readonly type: 'pan'; readonly delta: Point }
+  | { readonly type: 'finishGesture'; readonly gesture: Gesture }
+  | {
+      readonly type: 'finishEditing';
+      readonly element: EditableElement;
+      readonly isNew: boolean;
+    };
+
+export interface Transition {
+  readonly state: State;
+  readonly commands: readonly Command[];
+}
+
+export const IDLE: State = { type: 'idle' };
+/** In screen pixels, so a shaky click does not move things. */
+const DRAG_THRESHOLD = 4;
+
+export function isGesture(state: State): state is Gesture {
+  return !['idle', 'panning', 'pressing', 'editing'].includes(state.type);
+}
+
+export function transition(state: State, event: Event): Transition {
+  if (event.type === 'cancel') return to(IDLE);
+  switch (state.type) {
+    case 'idle':
+      if (event.type === 'down') return press(event);
+      if (event.type === 'edit')
+        return to({ type: 'editing', element: event.element, isNew: event.isNew });
+      return to(state);
+
+    case 'panning':
+      if (event.type === 'up') return to(IDLE);
+      if (event.type === 'move') {
+        const { screen } = event.pointer;
+        const delta = { x: screen.x - state.last.x, y: screen.y - state.last.y };
+        return to({ type: 'panning', last: screen }, { type: 'pan', delta });
+      }
+      return to(state);
+
+    case 'editing':
+      if (event.type === 'input') return to({ ...state, element: event.element });
+      if (event.type === 'submit')
+        return to(IDLE, { type: 'finishEditing', element: state.element, isNew: state.isNew });
+      return to(state);
+
+    case 'pressing':
+      if (event.type === 'up') return to(IDLE, ...click(state));
+      if (event.type === 'move' && isDrag(state.start, event.pointer))
+        return to(startDrag(state, event.pointer));
+      return to(state);
+
+    default:
+      if (event.type === 'move') return to(continueDrag(state, event.pointer, event.path));
+      if (event.type === 'up')
+        return to(IDLE, {
+          type: 'finishGesture',
+          gesture: continueDrag(state, event.pointer, []),
+        });
+      return to(state);
+  }
+}
+
+function to(state: State, ...commands: Command[]): Transition {
+  return { state, commands };
+}
+
+function isDrag(start: Pointer, current: Pointer): boolean {
+  return distance(start.screen, current.screen) >= DRAG_THRESHOLD;
+}
+
+function press({ pointer, tool, target, pan }: Extract<Event, { type: 'down' }>): Transition {
+  if (pan) return to({ type: 'panning', last: pointer.screen });
+  if (tool !== 'select')
+    return to({
+      type: 'drawing',
+      tool,
+      start: pointer,
+      current: pointer,
+      moved: false,
+      path: [pointer.world],
+    });
+  const pressing: State = { type: 'pressing', start: pointer, target };
+  // Selecting now, and not on release, lets one drag select and move an element.
+  if (target.type === 'element' && !target.selected)
+    return to(pressing, { type: 'select', id: target.id, additive: pointer.shift });
+  return to(pressing);
+}
+
+function click({ start, target }: Extract<State, { type: 'pressing' }>): Command[] {
+  if (target.type === 'canvas') return start.shift ? [] : [{ type: 'clearSelection' }];
+  // An element that was not selected was handled when the button went down.
+  if (target.type !== 'element' || !target.selected) return [];
+  return start.shift
+    ? [{ type: 'deselect', id: target.id }]
+    : [{ type: 'select', id: target.id, additive: false }];
+}
+
+function startDrag(
+  { start, target }: Extract<State, { type: 'pressing' }>,
+  current: Pointer,
+): Gesture {
+  const drag = { start, current };
+  if (target.type === 'canvas') return { type: 'marquee', ...drag };
+  if (target.type === 'element') return { type: 'moving', ...drag };
+  const { handle } = target;
+  if (handle === 'rotate') return { type: 'rotating', ...drag };
+  if (handle === 'start' || handle === 'end') return { type: 'connecting', end: handle, ...drag };
+  return { type: 'resizing', handle, ...drag };
+}
+
+function continueDrag(gesture: Gesture, current: Pointer, path: readonly Point[]): Gesture {
+  if (gesture.type !== 'drawing') return { ...gesture, current };
+  return {
+    ...gesture,
+    current,
+    moved: gesture.moved || isDrag(gesture.start, current),
+    path: gesture.tool === 'freehand' ? [...gesture.path, ...path] : gesture.path,
+  };
+}
