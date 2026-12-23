@@ -1,0 +1,14 @@
+# The image installs and generates its own, and must never contain secrets.
+**/node_modules
+**/generated
+**/dist
+**/.turbo
+**/.env
+**/.env.*
+.git
+apps/web
+apps/e2e
+docs
+apps/api/test
+# Only for the type checker. Prisma reads it too, and it extends a development package.
+**/tsconfig.json
