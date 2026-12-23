@@ -2,8 +2,16 @@ import { z } from 'zod';
 
 const id = z.uuid();
 const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
-const name = z.string().trim().min(1).max(60);
-const title = z.string().trim().min(1).max(120);
+/** One line of text. Control characters are invisible, and Postgres refuses the null one. */
+const line = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .regex(/^\P{Cc}*$/u, 'Control characters are not allowed.');
+const name = line(60);
+const title = line(120);
 
 export const roleSchema = z.enum(['owner', 'editor', 'viewer']);
 export type Role = z.infer<typeof roleSchema>;

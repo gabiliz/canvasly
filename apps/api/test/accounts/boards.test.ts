@@ -240,3 +240,8 @@ describe('members', () => {
     expectError(await clients.owner.send('DELETE', url), 400, 'invalid_request');
   });
 });
+
+test('a title with a null character is refused before it reaches Postgres', async () => {
+  const response = await clients.owner.send('POST', '/api/boards', { title: 'Plans\u0000' });
+  expectError(response, 400, 'invalid_request');
+});
