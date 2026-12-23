@@ -56,7 +56,7 @@ Cursors, names and views take the same path as awareness messages, and are never
 | Someone's network                | They keep editing, and see that the changes will be sent later                              | On reconnecting, both sides exchange what the other is missing                     |
 | An instance stops (SIGTERM)      | "Reconnecting…" for a moment                                                                | It stores what is pending before it ends. The browsers connect again by themselves |
 | An instance is killed or crashes | The same                                                                                    | The browsers send again what the server is missing                                 |
-| Redis                            | People on different instances stop seeing each other. Boards that are not open may not load | The instances compare their copies when it is back                                 |
+| Redis                            | People on different instances stop seeing each other. Boards that are not open may not load. Removing someone or signing out works at once on the instance that did it, and within a minute on the others | The instances compare their copies when it is back                                 |
 | Postgres                         | Nothing on an open board. Everything else fails                                             | The instances keep the changes in memory, and try again until they are stored      |
 | Edits over 5 MB in one message   | A message says that they were not sent                                                      | Nothing. The changes stay in that tab, and are lost when it closes                 |
 

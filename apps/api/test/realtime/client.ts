@@ -8,6 +8,7 @@ import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protoc
 import { messageYjsSyncStep2, readSyncMessage, writeSyncStep1 } from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { ACCESS_COOKIE, type Identity, signAccessToken } from '../../src/access.ts';
+import type { Config } from '../../src/config.ts';
 import type { Deps } from '../../src/deps.ts';
 import { ORIGIN, type Stack } from '../stack.ts';
 
@@ -21,8 +22,8 @@ export interface Instance {
   readonly url: string;
 }
 
-export async function startInstance(stack: Stack): Promise<Instance> {
-  const { app, deps } = await stack.startApp();
+export async function startInstance(stack: Stack, changes?: Partial<Config>): Promise<Instance> {
+  const { app, deps } = await stack.startApp(changes);
   const address = await app.listen({ host: '127.0.0.1', port: 0 });
   return { app, deps, url: address.replace('http', 'ws') };
 }

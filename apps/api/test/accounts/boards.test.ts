@@ -156,7 +156,7 @@ describe('boards', () => {
     const url = `/api/boards/${board.id.toUpperCase()}`;
     expect((await clients.owner.send('DELETE', url)).statusCode).toBe(204);
     await changes.expectNext({ boardId: board.id }, undefined);
-    await changes.stop();
+    changes.stop();
     expectError(await clients.viewer.send('GET', url), 404, 'not_found');
   });
 
@@ -197,7 +197,7 @@ describe('members', () => {
 
     expect((await share(users.stranger.email, 'editor')).json()).toMatchObject({ role: 'editor' });
     await changes.expectNext({ boardId: board.id }, 'editor');
-    await changes.stop();
+    changes.stop();
   });
 
   test('simultaneous invitations of one person all succeed', async () => {
@@ -228,7 +228,7 @@ describe('members', () => {
     const url = `/api/boards/${board.id}/members/${users.editor.id}`;
     expect((await clients.owner.send('DELETE', url)).statusCode).toBe(204);
     await changes.expectNext({ boardId: board.id }, undefined);
-    await changes.stop();
+    changes.stop();
     const get = await clients.editor.send('GET', `/api/boards/${board.id}`);
     expectError(get, 404, 'not_found');
     // Two tabs of the owner may remove the same person.

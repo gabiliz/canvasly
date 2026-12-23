@@ -103,7 +103,7 @@ export function boardRoutes(deps: Deps): FastifyPluginAsync {
     app.delete<BoardParams>('/boards/:id', async (request, reply) => {
       const { boardId } = await openBoard(request, isOwner);
       await db.board.deleteMany({ where: { id: boardId } });
-      await publishAccessChange(deps, { boardId });
+      publishAccessChange(deps, { boardId }, request.log);
       return reply.code(204).send();
     });
 
@@ -132,7 +132,7 @@ export function boardRoutes(deps: Deps): FastifyPluginAsync {
           update: { role },
         })
         .catch(onDbError(FOREIGN_KEY_VIOLATION, boardNotFound()));
-      await publishAccessChange(deps, { boardId });
+      publishAccessChange(deps, { boardId }, request.log);
       return { user, role };
     });
 
@@ -141,7 +141,7 @@ export function boardRoutes(deps: Deps): FastifyPluginAsync {
       const userId = idSchema.parse(request.params.userId);
       if (userId === owner.id) throw ownerIsFixed();
       await db.boardMember.deleteMany({ where: { boardId, userId } });
-      await publishAccessChange(deps, { boardId });
+      publishAccessChange(deps, { boardId }, request.log);
       return reply.code(204).send();
     });
   };

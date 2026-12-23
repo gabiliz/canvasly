@@ -83,7 +83,7 @@ export function authRoutes(deps: Deps): FastifyPluginAsync {
     });
 
     app.post('/auth/refresh', limited('refresh'), async (request, reply): Promise<User> => {
-      const renewal = await renewSession(deps, request.cookies[REFRESH_COOKIE]);
+      const renewal = await renewSession(deps, request.cookies[REFRESH_COOKIE], request.log);
       if (!renewal) throw unauthenticated();
       await setCookies(reply, renewal.user, renewal);
       return renewal.user;
@@ -92,7 +92,7 @@ export function authRoutes(deps: Deps): FastifyPluginAsync {
     app.post('/auth/logout', async (request, reply) => {
       reply.clearCookie(ACCESS_COOKIE, accessCookie).clearCookie(REFRESH_COOKIE, refreshCookie);
       const sessionId = await findSessionId(deps, request, request.cookies[REFRESH_COOKIE]);
-      if (sessionId) await endSession(deps, sessionId);
+      if (sessionId) await endSession(deps, sessionId, request.log);
       return reply.code(204).send();
     });
 

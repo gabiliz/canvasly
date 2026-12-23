@@ -23,7 +23,7 @@ Use pub/sub, with one channel per board, and let Yjs repair what it loses.
 - **Postgres does not depend on Redis.** The instance that got an update from a client stores it, in batches of 200 ms. Compaction into the snapshot takes a Postgres advisory lock per board, and deletes only the rows it read.
 - Presence uses the same channel. A lost message is fixed by the next one, since clients renew their state every 15 seconds. States that nobody renews time out after 30 seconds, on each instance by itself, so an instance that dies leaves no ghost cursors.
 
-Access changes use a channel of their own. Losing one would leave a door open, so every connection is also checked again every 60 seconds.
+Access changes use a channel of their own. The instance that makes the change checks its own connections at once and answers the request without waiting for Redis. Losing a message would leave a door open on the others, so every connection is also checked again every 60 seconds.
 
 ## Consequences
 

@@ -5,7 +5,7 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { Redis } from 'ioredis';
 import { GenericContainer, Wait } from 'testcontainers';
 import { buildApp } from '../src/app.ts';
-import { loadConfig } from '../src/config.ts';
+import { type Config, loadConfig } from '../src/config.ts';
 import { createDb } from '../src/db.ts';
 import type { Deps } from '../src/deps.ts';
 
@@ -39,10 +39,11 @@ export async function startStack() {
   return {
     config,
     /** One API instance with its own connections. Call it twice to test that instances talk. */
-    async startApp() {
-      const db = createDb(config.DATABASE_URL);
-      const redis = new Redis(config.REDIS_URL);
-      const deps: Deps = { config, db, redis };
+    async startApp(changes: Partial<Config> = {}) {
+      const ownConfig = { ...config, ...changes };
+      const db = createDb(ownConfig.DATABASE_URL);
+      const redis = new Redis(ownConfig.REDIS_URL);
+      const deps: Deps = { config: ownConfig, db, redis };
       const app = await buildApp(deps);
       closers.push(async () => {
         await app.close();
