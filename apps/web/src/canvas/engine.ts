@@ -5,6 +5,8 @@ import {
   type Camera,
   centerOn,
   fitBounds,
+  MAX_ZOOM,
+  MIN_ZOOM,
   panBy,
   screenToWorld,
   visibleBounds,
@@ -30,6 +32,7 @@ import {
   type Event,
   type Gesture,
   IDLE,
+  isEditing,
   isGesture,
   type Pointer,
   type State,
@@ -37,6 +40,7 @@ import {
   type Tool,
   transition,
 } from './machine.ts';
+import { rebase } from './rebase.ts';
 import {
   drawOverlay,
   drawScene,
@@ -58,6 +62,10 @@ const DUPLICATE_OFFSET = { x: 20, y: 20 };
 /** What the interface around the canvas shows. */
 export interface BoardState {
   readonly camera: Camera;
+  /** Of the screen, in CSS pixels. */
+  readonly size: Size;
+  /** Viewers can look around, select and copy, and nothing else. */
+  readonly readOnly: boolean;
   readonly tool: Tool;
   readonly selection: ReadonlySet<string>;
   readonly editing: EditableElement | null;
@@ -65,6 +73,11 @@ export interface BoardState {
   readonly elementCount: number;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
+}
+
+/** Where someone is looking: the world point in the middle of their screen. */
+export interface View extends Point {
+  readonly zoom: number;
 }
 
 interface Layers {
@@ -78,8 +91,10 @@ interface Layers {
 
 /** A gesture in progress. Nothing is in the document until it finishes. */
 interface Session {
-  readonly context: GestureContext;
-  readonly selectionBefore: ReadonlySet<string>;
+  context: GestureContext;
+  selectionBefore: ReadonlySet<string>;
+  /** Elements of the gesture that someone else changed since it started. */
+  readonly theirs: Map<string, CanvasElement>;
   result: GestureResult | null;
 }
 
@@ -97,7 +112,7 @@ export class CanvasEngine {
   readonly #abort = new AbortController();
   readonly #resizeObserver: ResizeObserver;
   readonly #unsubscribe: () => void;
-  #size: Size = { width: 0, height: 0 };
+  readonly #pointerListeners = new Set<() => void>();
   #frame = 0;
   #sceneDirty = true;
   #state: State = IDLE;
@@ -105,10 +120,12 @@ export class CanvasEngine {
   /** Elements that the scene shows differently from the document. */
   #previewed: ReadonlySet<string> = new Set();
   #pointer: Pointer | null = null;
+  /** The text when the editor opened, to know if this user changed it. */
+  #originalText = '';
   #activePointer: number | null = null;
   #spaceHeld = false;
 
-  constructor(document: BoardDocument, layers: Layers) {
+  constructor(document: BoardDocument, layers: Layers, { readOnly = false } = {}) {
     this.#document = document;
     this.#layers = layers;
     this.#scene = new Scene(document.elements.values());
@@ -116,6 +133,8 @@ export class CanvasEngine {
     this.#measure = createMeasureText(this.fontFamily);
     this.store = createStore<BoardState>(() => ({
       camera: { x: 0, y: 0, zoom: 1 },
+      size: { width: 0, height: 0 },
+      readOnly,
       tool: 'select',
       selection: new Set(),
       editing: null,
@@ -154,6 +173,26 @@ export class CanvasEngine {
     if (bounds) this.#setCamera(fitBounds(bounds, this.#size, FIT_PADDING));
   }
 
+  get view(): View {
+    return { ...screenToWorld(this.#camera, this.#center()), zoom: this.#camera.zoom };
+  }
+
+  showView({ x, y, zoom }: View): void {
+    const point = { minX: x, minY: y, maxX: x, maxY: y };
+    this.#setCamera(centerOn(point, this.#size, clamp(zoom, MIN_ZOOM, MAX_ZOOM)));
+  }
+
+  /** The pointer in world coordinates, or `null` when it is not on the board. */
+  get pointer(): Point | null {
+    return this.#pointer?.world ?? null;
+  }
+
+  /** Not in the store, because it changes all the time and no component shows it. */
+  onPointerMove(listener: () => void): () => void {
+    this.#pointerListeners.add(listener);
+    return () => this.#pointerListeners.delete(listener);
+  }
+
   toggleGrid(): void {
     this.store.setState(({ grid }) => ({ grid: !grid }));
     this.#invalidateScene();
@@ -162,6 +201,7 @@ export class CanvasEngine {
   // Editing
 
   setTool(tool: Tool): void {
+    if (this.store.getState().readOnly && tool !== 'select') return;
     this.#settle();
     this.store.setState({ tool });
     this.#requestFrame();
@@ -203,7 +243,7 @@ export class CanvasEngine {
       );
       if (lost) released.push(releaseBindings(this.#scene.get(element.id) ?? element, kept));
     }
-    this.#document.change(released, selection);
+    this.#write((document) => document.change(released, selection));
   }
 
   duplicateSelection(): void {
@@ -226,12 +266,12 @@ export class CanvasEngine {
 
   undo(): void {
     this.#settle();
-    this.#document.undo();
+    this.#write((document) => document.undo());
   }
 
   redo(): void {
     this.#settle();
-    this.#document.redo();
+    this.#write((document) => document.redo());
   }
 
   /** Opens the text editor when one text or note is selected. */
@@ -255,20 +295,41 @@ export class CanvasEngine {
     return this.store.getState().camera;
   }
 
+  get #size(): Size {
+    return this.store.getState().size;
+  }
+
   #center(): Point {
     return { x: this.#size.width / 2, y: this.#size.height / 2 };
   }
 
   #setCamera(camera: Camera): void {
-    this.store.setState({ camera });
     if (this.#pointer)
       this.#pointer = { ...this.#pointer, world: screenToWorld(camera, this.#pointer.screen) };
+    this.store.setState({ camera });
     this.#invalidateScene();
   }
 
+  #setPointer(pointer: Pointer | null): void {
+    this.#pointer = pointer;
+    for (const listener of this.#pointerListeners) listener();
+  }
+
+  /** Someone else may have deleted an element between pressing and releasing the button. */
   #select(ids: Iterable<string>): void {
-    this.store.setState({ selection: new Set(ids) });
+    const { elements } = this.#document;
+    this.store.setState({ selection: new Set([...ids].filter((id) => elements.has(id))) });
     this.#requestFrame();
+  }
+
+  /**
+   * The only way to the document. Together with the check in `#send`, which keeps gestures and the
+   * text editor from starting, it stops viewers however they ask: mouse, keyboard or palette.
+   */
+  #write(change: (document: BoardDocument) => void): boolean {
+    if (this.store.getState().readOnly) return false;
+    change(this.#document);
+    return true;
   }
 
   /** Ends what is in progress before another action: text is kept and a drag is dropped. */
@@ -280,18 +341,20 @@ export class CanvasEngine {
   #insert(elements: readonly CanvasElement[], offset: Point): void {
     if (elements.length === 0) return;
     const copies = cloneElements(elements, offset, this.#scene.topZ);
-    this.#document.change(copies);
+    if (!this.#write((document) => document.change(copies))) return;
     this.#select(copies.map((element) => element.id));
   }
 
   #edit(element: CanvasElement, isNew = false): void {
     if (element.type !== 'text' && element.type !== 'sticky') return;
+    this.#originalText = element.text;
     this.#send({ type: 'edit', element, isNew });
   }
 
   #send(event: Event): void {
     const before = this.#state;
     const { state, commands } = transition(before, event);
+    if (this.store.getState().readOnly && isEditing(state)) return;
     this.#state = state;
     if (isGesture(state) && !isGesture(before)) this.#beginGesture(state);
     for (const command of commands) this.#run(command);
@@ -340,6 +403,7 @@ export class CanvasEngine {
     const view = visibleBounds(this.#camera, this.#size);
     this.#session = {
       selectionBefore,
+      theirs: new Map(),
       result: null,
       context: {
         elements,
@@ -359,6 +423,7 @@ export class CanvasEngine {
   /** Shows the gesture at its current point, without touching the document. */
   #updateGesture(gesture: Gesture): void {
     if (!this.#session) return;
+    const { context, theirs } = this.#session;
     if (gesture.type === 'marquee') {
       const area = marqueeBounds(gesture);
       const inside = this.#scene
@@ -369,7 +434,15 @@ export class CanvasEngine {
       this.store.setState({ selection: new Set([...kept, ...inside]) });
       return;
     }
-    const result = runGesture(gesture, this.#session.context);
+    let result = runGesture(gesture, context);
+    if (theirs.size > 0) {
+      const elements = result.elements.map((element) => {
+        const before = context.elements.find(({ id }) => id === element.id);
+        const changed = theirs.get(element.id);
+        return before && changed ? rebase(before, element, changed) : element;
+      });
+      result = { ...result, elements };
+    }
     this.#session.result = result;
     this.#preview(result.elements);
   }
@@ -415,7 +488,7 @@ export class CanvasEngine {
       return;
     }
     this.#previewed = new Set();
-    this.#document.change(elements);
+    this.#write((document) => document.change(elements));
     if (drawn && gesture.tool !== 'freehand' && first) this.#select([first.id]);
   }
 
@@ -431,7 +504,7 @@ export class CanvasEngine {
       this.#invalidateScene();
       return;
     }
-    this.#document.change([element]);
+    this.#write((document) => document.change([element]));
     this.#select([element.id]);
   }
 
@@ -477,6 +550,41 @@ export class CanvasEngine {
       }),
     });
     if (changed.length > 0 || removed.length > 0) this.#invalidateScene();
+    this.#adaptGesture(changed, new Set(removed));
+    this.#adaptText(changed, new Set(removed));
+  }
+
+  /**
+   * This user's own changes come after the gesture, so one in the middle is from someone else. The
+   * gesture wins over what it changes and keeps the rest, and a deletion wins over the gesture.
+   */
+  #adaptGesture(changed: readonly CanvasElement[], removed: ReadonlySet<string>): void {
+    const session = this.#session;
+    if (!session) return;
+    const { context, selectionBefore, theirs } = session;
+    const ids = new Set(context.elements.map((element) => element.id));
+    for (const element of changed) if (ids.has(element.id)) theirs.set(element.id, element);
+    if (removed.size === 0) return;
+    session.selectionBefore = new Set([...selectionBefore].filter((id) => !removed.has(id)));
+    const elements = context.elements.filter((element) => !removed.has(element.id));
+    if (elements.length === context.elements.length) return;
+    session.context = { ...context, elements };
+    if (elements.length === 0 && this.#state.type !== 'marquee') this.#send({ type: 'cancel' });
+  }
+
+  /** The same for the text editor: what was typed wins, and the rest follows the other person. */
+  #adaptText(changed: readonly CanvasElement[], removed: ReadonlySet<string>): void {
+    if (this.#state.type !== 'editing') return;
+    const { id, text } = this.#state.element;
+    const theirs = changed.find((element) => element.id === id);
+    if (!theirs && !removed.has(id)) return;
+    if (theirs?.type !== 'text' && theirs?.type !== 'sticky') {
+      this.#send({ type: 'cancel' });
+      return;
+    }
+    const typed = text !== this.#originalText;
+    if (!typed) this.#originalText = theirs.text;
+    this.#send({ type: 'input', element: typed ? withText(theirs, text, this.#measure) : theirs });
   }
 
   // Drawing
@@ -484,7 +592,7 @@ export class CanvasEngine {
   #resize(): void {
     const { clientWidth: width, clientHeight: height } = this.#layers.overlay;
     const first = this.#size.width === 0 || this.#size.height === 0;
-    this.#size = { width, height };
+    this.store.setState({ size: { width, height } });
     // The first measured size decides the starting view. Later ones keep the camera where it is.
     const { bounds } = this.#scene;
     if (first && bounds) this.#setCamera(centerOn(bounds, this.#size, 1));
@@ -572,7 +680,8 @@ export class CanvasEngine {
   }
 
   #handles(selected: readonly CanvasElement[]): HandlePosition[] {
-    const { tool } = this.store.getState();
+    const { readOnly, tool } = this.store.getState();
+    if (readOnly) return [];
     const resting = this.#state.type === 'idle' || this.#state.type === 'pressing';
     return resting && tool === 'select' ? selectionHandles(selected, this.#camera) : [];
   }
@@ -613,7 +722,8 @@ export class CanvasEngine {
       'pointermove',
       (event) => {
         if (this.#activePointer !== null && this.#activePointer !== event.pointerId) return;
-        this.#pointer = this.#toPointer(event);
+        const pointer = this.#toPointer(event);
+        this.#setPointer(pointer);
         if (this.#activePointer === null) {
           this.#requestFrame();
           return;
@@ -622,7 +732,7 @@ export class CanvasEngine {
         const path = (coalesced.length > 0 ? coalesced : [event]).map(
           (each) => this.#toPointer(each).world,
         );
-        this.#send({ type: 'move', pointer: this.#pointer, path });
+        this.#send({ type: 'move', pointer, path });
       },
       { signal },
     );
@@ -648,7 +758,7 @@ export class CanvasEngine {
     overlay.addEventListener(
       'pointerleave',
       () => {
-        this.#pointer = null;
+        this.#setPointer(null);
         this.#requestFrame();
       },
       { signal },
@@ -697,7 +807,7 @@ export class CanvasEngine {
     this.#activePointer = event.pointerId;
     this.#layers.overlay.setPointerCapture(event.pointerId);
     const pointer = this.#toPointer(event);
-    this.#pointer = pointer;
+    this.#setPointer(pointer);
     this.#send({
       type: 'down',
       pointer,

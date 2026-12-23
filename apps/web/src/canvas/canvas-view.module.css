@@ -64,6 +64,14 @@
   border: 0;
 }
 
+.readOnly {
+  margin: 0;
+  padding-inline: var(--forge-space-2);
+  align-self: center;
+  font-size: var(--forge-font-size-sm);
+  color: var(--forge-color-fg-muted);
+}
+
 .level {
   min-inline-size: 4.5rem;
   font-variant-numeric: tabular-nums;

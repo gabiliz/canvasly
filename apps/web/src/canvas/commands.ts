@@ -17,6 +17,12 @@ export interface BoardCommand {
   readonly shortcuts: readonly Shortcut[];
   readonly run: (engine: CanvasEngine) => void;
   readonly isEnabled?: (state: BoardState) => boolean;
+  /** Changes the board, so viewers do not see it. The engine is what stops them. */
+  readonly edits?: boolean;
+}
+
+export function isEnabled({ edits, isEnabled }: BoardCommand, state: BoardState): boolean {
+  return !(edits && state.readOnly) && (isEnabled?.(state) ?? true);
 }
 
 const ZOOM_STEP = 1.25;
@@ -27,6 +33,7 @@ const tool = (value: Tool, label: string, key: string): BoardCommand & { tool: T
   label,
   shortcuts: [{ key }],
   run: (engine) => engine.setTool(value),
+  edits: value !== 'select',
   tool: value,
 });
 
@@ -45,6 +52,7 @@ export const UNDO: BoardCommand = {
   label: 'Undo',
   shortcuts: [{ key: 'z', mod: true }],
   run: (engine) => engine.undo(),
+  edits: true,
   isEnabled: ({ canUndo }) => canUndo,
 };
 
@@ -56,6 +64,7 @@ export const REDO: BoardCommand = {
     { key: 'y', mod: true },
   ],
   run: (engine) => engine.redo(),
+  edits: true,
   isEnabled: ({ canRedo }) => canRedo,
 };
 
@@ -109,6 +118,7 @@ export const COMMANDS: readonly BoardCommand[] = [
     label: 'Duplicate',
     shortcuts: [{ key: 'd', mod: true }],
     run: (engine) => engine.duplicateSelection(),
+    edits: true,
     isEnabled: hasSelection,
   },
   {
@@ -116,6 +126,7 @@ export const COMMANDS: readonly BoardCommand[] = [
     label: 'Delete',
     shortcuts: [{ key: 'delete' }, { key: 'backspace' }],
     run: (engine) => engine.deleteSelection(),
+    edits: true,
     isEnabled: hasSelection,
   },
   {
@@ -123,6 +134,7 @@ export const COMMANDS: readonly BoardCommand[] = [
     label: 'Edit text',
     shortcuts: [{ key: 'enter' }],
     run: (engine) => engine.editSelection(),
+    edits: true,
     isEnabled: ({ selection }) => selection.size === 1,
   },
   ZOOM_IN,
@@ -154,7 +166,7 @@ export function runShortcut(
     shortcuts.some((shortcut) => matches(event, shortcut)),
   );
   if (!command) return false;
-  if (command.isEnabled?.(engine.store.getState()) ?? true) command.run(engine);
+  if (isEnabled(command, engine.store.getState())) command.run(engine);
   return true;
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import styles from './canvas-view.module.css';
 import { parseElements, serializeElements } from './clipboard.ts';
@@ -9,7 +9,14 @@ import type { BoardDocument } from './document.ts';
 import { CanvasEngine } from './engine.ts';
 import { TextEditor } from './text-editor.tsx';
 
-export function CanvasView({ document }: { document: BoardDocument }) {
+interface CanvasViewProps {
+  document: BoardDocument;
+  readOnly?: boolean;
+  /** More interface on top of the board. */
+  children?: (engine: CanvasEngine) => ReactNode;
+}
+
+export function CanvasView({ document, readOnly = false, children }: CanvasViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const scene = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
@@ -17,22 +24,20 @@ export function CanvasView({ document }: { document: BoardDocument }) {
 
   useEffect(() => {
     if (!root.current || !scene.current || !overlay.current) return;
-    const created = new CanvasEngine(document, {
-      root: root.current,
-      scene: scene.current,
-      overlay: overlay.current,
-    });
+    const layers = { root: root.current, scene: scene.current, overlay: overlay.current };
+    const created = new CanvasEngine(document, layers, { readOnly });
     setEngine(created);
     return () => {
       created.destroy();
       setEngine(null);
     };
-  }, [document]);
+  }, [document, readOnly]);
 
   return (
     <div ref={root} className={styles.root}>
       <canvas ref={scene} className={styles.layer} role="img" aria-label="Whiteboard" />
       <canvas ref={overlay} className={`${styles.layer} ${styles.overlay}`} />
+      {engine && children?.(engine)}
       {engine && <Interface engine={engine} />}
     </div>
   );
@@ -89,6 +94,6 @@ function Interface({ engine }: { engine: CanvasEngine }) {
   );
 }
 
-function isTextField(target: EventTarget | null): boolean {
+export function isTextField(target: EventTarget | null): boolean {
   return target instanceof Element && target.matches('input, textarea, [contenteditable]');
 }

@@ -1,4 +1,4 @@
-import type { CanvasElement } from '@canvasly/shared';
+import { type CanvasElement, ELEMENTS_MAP, elementSchema } from '@canvasly/shared';
 import * as Y from 'yjs';
 
 export interface DocumentChange {
@@ -14,19 +14,27 @@ const LOCAL = Symbol('local');
  * people can change different properties of the same element and keep both changes.
  */
 export class BoardDocument {
-  readonly #doc = new Y.Doc();
-  readonly #map = this.#doc.getMap<Y.Map<unknown>>('elements');
+  readonly #doc: Y.Doc;
+  /** Other people write here too, so an entry can be anything. */
+  readonly #map: Y.Map<unknown>;
   readonly #elements = new Map<string, CanvasElement>();
   readonly #listeners = new Set<(change: DocumentChange) => void>();
   // No merging by time: one transaction is one gesture, and one gesture is one step.
-  readonly #history = new Y.UndoManager(this.#map, {
-    trackedOrigins: new Set([LOCAL]),
-    captureTimeout: 0,
-  });
+  readonly #history: Y.UndoManager;
 
-  /** `initial` is the starting point, so undo does not go past it. */
-  constructor(initial: Iterable<CanvasElement> = []) {
-    this.#map.observeDeep((events) => this.#onChange(events));
+  /**
+   * `initial` is the starting point, so undo does not go past it. A given `doc` can already have
+   * elements, and can keep receiving changes from other people.
+   */
+  constructor(initial: Iterable<CanvasElement> = [], doc = new Y.Doc()) {
+    this.#doc = doc;
+    this.#map = doc.getMap(ELEMENTS_MAP);
+    this.#history = new Y.UndoManager(this.#map, {
+      trackedOrigins: new Set([LOCAL]),
+      captureTimeout: 0,
+    });
+    this.#read(this.#map.keys(), false);
+    this.#map.observeDeep((events, { origin }) => this.#onChange(events, origin === LOCAL));
     this.#doc.transact(() => {
       for (const element of initial) this.#write(element);
     });
@@ -57,10 +65,13 @@ export class BoardDocument {
 
   undo(): void {
     this.#history.undo();
+    // Steps that others made impossible, such as moving what they deleted, go without an event.
+    this.#notify({ changed: [], removed: [] });
   }
 
   redo(): void {
     this.#history.redo();
+    this.#notify({ changed: [], removed: [] });
   }
 
   subscribe(listener: (change: DocumentChange) => void): () => void {
@@ -70,7 +81,7 @@ export class BoardDocument {
 
   #write(element: CanvasElement): void {
     const existing = this.#map.get(element.id);
-    if (!existing) {
+    if (!(existing instanceof Y.Map)) {
       this.#map.set(element.id, new Y.Map(Object.entries(element)));
       return;
     }
@@ -81,27 +92,31 @@ export class BoardDocument {
   }
 
   // biome-ignore lint/suspicious/noExplicitAny: Yjs types its deep events this way.
-  #onChange(events: Y.YEvent<any>[]): void {
+  #onChange(events: Y.YEvent<any>[], trusted: boolean): void {
     const ids = new Set<string>();
     for (const event of events) {
       if (event.target === this.#map) for (const id of event.changes.keys.keys()) ids.add(id);
       else ids.add(String(event.path[0]));
     }
+    const change = this.#read(ids, trusted);
+    if (change.changed.length > 0 || change.removed.length > 0) this.#notify(change);
+  }
+
+  /** What is not a valid element is treated as if it were not there. */
+  #read(ids: Iterable<string>, trusted: boolean): DocumentChange {
     const changed: CanvasElement[] = [];
     const removed: string[] = [];
     for (const id of ids) {
-      const map = this.#map.get(id);
-      if (map) {
-        // Only this class writes to the map, and it takes typed elements.
-        const element = map.toJSON() as CanvasElement;
+      const value = this.#map.get(id);
+      const element = value instanceof Y.Map ? toElement(id, value, trusted) : null;
+      if (element) {
         this.#elements.set(id, element);
         changed.push(element);
-      } else {
-        this.#elements.delete(id);
+      } else if (this.#elements.delete(id)) {
         removed.push(id);
       }
     }
-    this.#notify({ changed, removed });
+    return { changed, removed };
   }
 
   #notify(change: DocumentChange): void {
@@ -109,7 +124,15 @@ export class BoardDocument {
   }
 }
 
+/** What this user just did is typed and does not need the schema, which is slow for big gestures. */
+function toElement(id: string, map: Y.Map<unknown>, trusted: boolean): CanvasElement | null {
+  const value: unknown = map.toJSON();
+  if (trusted) return value as CanvasElement;
+  const { success, data } = elementSchema.safeParse(value);
+  return success && data.id === id ? data : null;
+}
+
 /** Properties are plain JSON: numbers, strings, points and lists of points. */
-function isSame(a: unknown, b: unknown): boolean {
+export function isSame(a: unknown, b: unknown): boolean {
   return Object.is(a, b) || (typeof b === 'object' && JSON.stringify(a) === JSON.stringify(b));
 }
