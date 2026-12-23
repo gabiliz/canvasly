@@ -49,7 +49,7 @@ The owner cannot change or remove themselves (400 `invalid_request`). After a me
 Binary messages. The first varint is `MESSAGE_SYNC` or `MESSAGE_AWARENESS`, and the rest is what `y-protocols` writes, as in `y-websocket`.
 
 1. The client connects with its cookies. Without access, the server closes with a code from `CLOSE_CODES` before sending anything.
-2. Both sides send sync step 1, and answer the other's with step 2. The server also sends the current awareness states.
+2. Both sides send sync step 1, and answer the other's with step 2. Either side can send step 1 again at any time, to ask for what it is missing. The server also sends the current awareness states.
 3. Then updates and awareness flow both ways. The server relays to the other clients of the board, on every instance.
 
 Rules:

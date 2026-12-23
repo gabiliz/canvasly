@@ -62,6 +62,8 @@ Cursors, names and views take the same path as awareness messages, and are never
 
 **What a kill can lose.** Changes that an instance has received but not stored exist only in its memory, in the browsers that have the board open, and in the other instances that do. Normally these are the last 200 ms. While Postgres is down, they are everything since it stopped. Any browser or instance that still has them gives them back, so they are lost only when nobody else has the board open and the person who made them closes the tab before connecting again. That person gets no warning in this case, because the server had already confirmed that it received the changes.
 
+**When the session ends or access is removed** while there are unsent edits, the board stays open and says why they were not sent. Before connecting again, the page checks that the same person is signed in, so edits never go out in someone else's name.
+
 A normal stop waits up to 8 seconds for Postgres. After that, what is not stored has the same risk as in a kill.
 
 The end-to-end tests in `apps/e2e` cause each failure in this table and check what happens to the edits. They do not check that a board may not open without Redis, or that everything else fails without Postgres. How access changes work without Redis is checked by the API tests.
