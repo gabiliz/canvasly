@@ -1,0 +1,92 @@
+generator client {
+  provider               = "prisma-client"
+  output                 = "../generated/prisma"
+  importFileExtension    = "ts"
+  generatedFileExtension = "ts"
+  moduleFormat           = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String        @id @default(uuid()) @db.Uuid
+  /// Always in lower case.
+  email        String        @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  sessions     Session[]
+  memberships  BoardMember[]
+  ownedBoards  Board[]
+}
+
+/// One sign-in on one browser. Deleting it signs that browser out.
+model Session {
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String    @db.Uuid
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// SHA-256 of the refresh token. It changes on every refresh.
+  tokenHash         String
+  /// Still accepted for a moment, because two tabs can refresh at the same time.
+  previousTokenHash String?
+  rotatedAt         DateTime? @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt         DateTime  @db.Timestamptz(3)
+
+  @@index([userId])
+}
+
+model Board {
+  id        String         @id @default(uuid()) @db.Uuid
+  title     String
+  ownerId   String         @db.Uuid
+  owner     User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime       @default(now()) @updatedAt @db.Timestamptz(3)
+  members   BoardMember[]
+  snapshot  BoardSnapshot?
+  updates   BoardUpdate[]
+
+  @@index([ownerId])
+}
+
+enum Role {
+  owner
+  editor
+  viewer
+}
+
+/// The owner has a row too, so one query answers who can open a board.
+model BoardMember {
+  boardId String @db.Uuid
+  board   Board  @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  userId  String @db.Uuid
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role    Role
+
+  @@id([boardId, userId])
+  @@index([userId])
+}
+
+/// The Yjs state up to some point. Together with the board's updates, it is the whole board.
+model BoardSnapshot {
+  boardId   String   @id @db.Uuid
+  board     Board    @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  state     Bytes
+  /// Goes up by one each time the updates are folded into the state.
+  version   Int      @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+/// Yjs updates that are not in the snapshot yet, so a crash does not lose them.
+model BoardUpdate {
+  id        BigInt   @id @default(autoincrement())
+  boardId   String   @db.Uuid
+  board     Board    @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  data      Bytes
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([boardId, id])
+}
