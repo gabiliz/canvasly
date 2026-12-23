@@ -47,7 +47,7 @@ export type ConnectionStatus =
   | 'reconnecting'
   /** The same, and the browser says there is no network. */
   | 'offline'
-  /** It will not try again. The page has to do something. */
+  /** The board was left, and this will not connect again. */
   | 'closed';
 
 export interface ConnectionState {
@@ -214,10 +214,6 @@ export class Provider {
 
   #onClose(code: number): void {
     switch (code) {
-      case CLOSE_CODES.notFound:
-        this.#stop();
-        this.#options.onAccessChanged();
-        return;
       case CLOSE_CODES.unauthenticated:
         void this.#refresh();
         return;
@@ -226,33 +222,30 @@ export class Provider {
         break;
     }
     this.#reconnectLater();
-    // Still reconnects, because the page may find the same role as before and change nothing.
-    if (code === CLOSE_CODES.accessChanged) this.#options.onAccessChanged();
+    // Still reconnects, because the page may find the same role as before and change nothing: access
+    // can be removed and given back before it looks. When it is really gone, the page closes this.
+    if (code === CLOSE_CODES.accessChanged || code === CLOSE_CODES.notFound)
+      this.#options.onAccessChanged();
   }
 
-  /** Once per connection: a new token that is also refused will not get better by repeating. */
+  /** Once per connection. If the new token is refused too, the page has to find out why. */
   async #refresh(): Promise<void> {
     this.#disconnect();
     this.#showLost();
-    let signedIn = false;
-    if (!this.#refreshed) {
+    let refused = this.#refreshed;
+    if (!refused) {
       this.#refreshed = true;
       try {
-        signedIn = await this.#options.refreshSession();
+        refused = !(await this.#options.refreshSession());
       } catch {
         // No answer does not mean signed out, so try all of it again.
-        signedIn = true;
         this.#refreshed = false;
       }
     }
     // Something else happened meanwhile: destroyed, or already connecting again.
     if (this.#socket || this.store.getState().status === 'closed') return;
-    if (signedIn) {
-      this.#reconnectLater();
-    } else {
-      this.#stop();
-      this.#options.onAccessChanged();
-    }
+    this.#reconnectLater();
+    if (refused) this.#options.onAccessChanged();
   }
 
   /** Asks when it has been quiet, and gives up when nothing answers. */

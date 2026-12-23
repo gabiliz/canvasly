@@ -238,25 +238,28 @@ describe('close codes', () => {
     expect(refreshSession).toHaveBeenCalledTimes(2);
   });
 
-  test('unauthenticated again with the new token stops', async () => {
+  test('unauthenticated again with the new token tells the page and keeps trying', async () => {
     const { onAccessChanged, refreshSession, server, state } = setup({ connected: false });
     server.close(CLOSE_CODES.unauthenticated);
     await vi.advanceTimersByTimeAsync(500);
     server.close(CLOSE_CODES.unauthenticated);
-    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(0);
     expect(refreshSession).toHaveBeenCalledTimes(1);
     expect(onAccessChanged).toHaveBeenCalledTimes(1);
-    expect(state().status).toBe('closed');
-    expect(server.sockets).toHaveLength(2);
+    expect(timeToReconnect(server.sockets)).toBe(1_000);
+    server.accept();
+    expect(state().status).toBe('connected');
   });
 
-  test('stops when the user is signed out', async () => {
-    const { onAccessChanged, refreshSession, server, state } = setup();
+  test('tells the page when the user is signed out', async () => {
+    const { onAccessChanged, provider, refreshSession, server } = setup();
     refreshSession.mockResolvedValue(false);
     server.close(CLOSE_CODES.unauthenticated);
-    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(0);
     expect(onAccessChanged).toHaveBeenCalledTimes(1);
-    expect(state().status).toBe('closed');
+    // The page leaves the board.
+    provider.destroy();
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(server.sockets).toHaveLength(1);
   });
 
@@ -282,23 +285,20 @@ describe('close codes', () => {
     expect(server.sockets).toHaveLength(1);
   });
 
-  test('notFound stops', () => {
-    const { edit, onAccessChanged, server, state } = setup();
-    server.close(CLOSE_CODES.notFound);
-    edit('late');
-    window.dispatchEvent(new Event('online'));
-    vi.advanceTimersByTime(60_000);
-    expect(onAccessChanged).toHaveBeenCalledTimes(1);
-    expect(state()).toMatchObject({ status: 'closed', unsaved: false });
-    expect(server.sockets).toHaveLength(1);
-  });
-
-  test('accessChanged tells the page and connects again', () => {
-    const { onAccessChanged, server } = setup();
-    server.close(CLOSE_CODES.accessChanged);
-    expect(onAccessChanged).toHaveBeenCalledTimes(1);
-    expect(timeToReconnect(server.sockets)).toBe(500);
-  });
+  test.each(['accessChanged', 'notFound'] as const)(
+    '%s tells the page and connects again, waiting longer each time',
+    (reason) => {
+      const { edit, onAccessChanged, saved, server } = setup();
+      server.close(CLOSE_CODES[reason]);
+      expect(onAccessChanged).toHaveBeenCalledTimes(1);
+      expect(timeToReconnect(server.sockets)).toBe(500);
+      server.close(CLOSE_CODES[reason]);
+      edit('meanwhile');
+      expect(timeToReconnect(server.sockets)).toBe(1_000);
+      server.accept();
+      expect(saved()).toEqual(['meanwhile']);
+    },
+  );
 
   test('rateLimited waits longer', () => {
     const { onAccessChanged, server } = setup();
