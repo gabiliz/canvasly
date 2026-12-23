@@ -51,20 +51,20 @@ Cursors, names and views take the same path as awareness messages, and are never
 
 ## When something fails
 
-| What fails                       | What people notice                                                                          | What brings it back                                                                |
-| -------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Someone's network                | They keep editing, and see that the changes will be sent later                              | On reconnecting, both sides exchange what the other is missing                     |
-| An instance stops (SIGTERM)      | "Reconnecting…" for a moment                                                                | It stores what is pending before it ends. The browsers connect again by themselves |
-| An instance is killed or crashes | The same                                                                                    | The browsers send again what the server is missing                                 |
+| What fails                       | What people notice                                                                                                                                                                                        | What brings it back                                                                |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Someone's network                | They keep editing, and see that the changes will be sent later                                                                                                                                            | On reconnecting, both sides exchange what the other is missing                     |
+| An instance stops (SIGTERM)      | "Reconnecting…" for a moment                                                                                                                                                                              | It stores what is pending before it ends. The browsers connect again by themselves |
+| An instance is killed or crashes | The same                                                                                                                                                                                                  | The browsers send again what the server is missing                                 |
 | Redis                            | People on different instances stop seeing each other. Boards that are not open may not load. Removing someone or signing out works at once on the instance that did it, and within a minute on the others | The instances compare their copies when it is back                                 |
-| Postgres                         | Nothing on an open board. Everything else fails                                             | The instances keep the changes in memory, and try again until they are stored      |
-| Edits over 5 MB in one message   | A message says that they were not sent                                                      | Nothing. The changes stay in that tab, and are lost when it closes                 |
+| Postgres                         | Nothing on an open board. Everything else fails                                                                                                                                                           | The instances keep the changes in memory, and try again until they are stored      |
+| Edits over 5 MB in one message   | A message says that they were not sent                                                                                                                                                                    | Nothing. The changes stay in that tab, and are lost when it closes                 |
 
 **What a kill can lose.** Changes that an instance has received but not stored exist only in its memory, in the browsers that have the board open, and in the other instances that do. Normally these are the last 200 ms. While Postgres is down, they are everything since it stopped. Any browser or instance that still has them gives them back, so they are lost only when nobody else has the board open and the person who made them closes the tab before connecting again. That person gets no warning in this case, because the server had already confirmed that it received the changes.
 
 A normal stop waits up to 8 seconds for Postgres. After that, what is not stored has the same risk as in a kill.
 
-The end-to-end tests in `apps/e2e` cover every row of this table.
+The end-to-end tests in `apps/e2e` cause each failure in this table and check what happens to the edits. They do not check that a board may not open without Redis, or that everything else fails without Postgres. How access changes work without Redis is checked by the API tests.
 
 ## Access
 
