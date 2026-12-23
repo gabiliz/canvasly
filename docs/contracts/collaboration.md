@@ -55,7 +55,7 @@ Binary messages. The first varint is `MESSAGE_SYNC` or `MESSAGE_AWARENESS`, and 
 Rules:
 
 - The server never applies or relays document changes from a viewer: not step 2, not updates. It answers their step 1. Viewers do send awareness.
-- An awareness state must match `awarenessStateSchema`, its `user` must be the connection's user and its client id must not belong to another connection. Anything else is dropped, so nobody can pretend to be someone else.
+- An awareness state must match `awarenessStateSchema`, its `user` must be the connection's user and its client id must not belong to another user. The same user can take over a client id from a new connection, because after a network failure the server may still have the old one. Anything else is dropped, so nobody can pretend to be someone else.
 - When access changes, the server checks its open connections again: 4401 when the session ended, 4404 when access was removed, 4409 when the role changed.
 - When a connection closes, the server removes its awareness states for everyone.
 - The server does not look inside document updates. Clients must ignore elements that do not match `elementSchema`.
