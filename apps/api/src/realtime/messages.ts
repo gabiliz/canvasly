@@ -12,10 +12,10 @@ import {
 } from 'y-protocols/sync';
 import type { Doc } from 'yjs';
 
-/** Sync step 2 and updates carry the same thing, so the server treats them the same way. */
 export type ClientMessage =
   | { readonly type: 'syncStep1'; readonly stateVector: Uint8Array }
-  | { readonly type: 'update'; readonly update: Uint8Array }
+  /** Sync step 2 carries the same as an update. It is the answer to our step 1. */
+  | { readonly type: 'syncStep2' | 'update'; readonly update: Uint8Array }
   | { readonly type: 'awareness'; readonly update: Uint8Array };
 
 /** Throws when the message is malformed. */
@@ -30,7 +30,8 @@ export function parseMessage(data: Uint8Array): ClientMessage {
     return { type: 'syncStep1', stateVector: decoding.readVarUint8Array(decoder) };
   if (step !== messageYjsSyncStep2 && step !== messageYjsUpdate)
     throw new Error('Unknown sync message type');
-  return { type: 'update', update: decoding.readVarUint8Array(decoder) };
+  const update = decoding.readVarUint8Array(decoder);
+  return { type: step === messageYjsSyncStep2 ? 'syncStep2' : 'update', update };
 }
 
 export const syncStep1Message = (doc: Doc) =>

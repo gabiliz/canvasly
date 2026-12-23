@@ -16,9 +16,7 @@ export function realtimeRoutes(deps: Deps): FastifyPluginAsync {
     // hook, which would close the connections without a code.
     app.addHook('preClose', async () => {
       await hub.close();
-      await unsubscribe().catch((error: unknown) => {
-        app.log.warn({ err: error }, 'could not unsubscribe from access changes');
-      });
+      unsubscribe();
     });
 
     await app.register(fastifyWebsocket, {

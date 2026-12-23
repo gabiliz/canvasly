@@ -3,6 +3,7 @@ import { ELEMENTS_MAP } from '@canvasly/shared';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import type { Deps } from '../../src/deps.ts';
+import { Fanout } from '../../src/realtime/fanout.ts';
 import { compactBoard, loadBoard } from '../../src/realtime/storage.ts';
 import { type Stack, startStack } from '../stack.ts';
 import {
@@ -13,6 +14,8 @@ import {
   type Instance,
   open,
   startInstance,
+  stateOf,
+  type TestClient,
   type TestUser,
   wait,
 } from './client.ts';
@@ -165,26 +168,160 @@ test('opening a board does not count as a change', async () => {
   expect(await read()).toEqual(before);
 });
 
-test('a change that depends on one the server has not seen is kept', async () => {
+test('a client that sends a change without what it depends on is asked for the rest', async () => {
   const boardId = await createBoard(one.deps, user);
   const [a, b] = await Promise.all([open(one, boardId, user), open(two, boardId, user)]);
+  // Only the second change is sent, but the client has both.
+  Y.applyUpdate(a.doc, updateWith('first'), a);
+  a.elements.set('second', a.elements.get('first'));
+  a.elements.delete('first');
+  a.elements.set('first', 'again');
+  const expected = { first: 'again', second: true };
+  await eventually(() => expect(b.elements.toJSON()).toEqual(expected));
+  await eventually(async () => {
+    expect(await storedElements(one.deps, boardId)).toEqual(expected);
+  });
+});
+
+test('a change that comes early from another instance waits for the rest', async () => {
+  const boardId = await createBoard(one.deps, user);
+  const client = await open(one, boardId, user);
   const updates: Uint8Array[] = [];
   const doc = new Y.Doc();
   doc.on('update', (update) => updates.push(update));
   doc.getMap(ELEMENTS_MAP).set('first', 1);
   doc.getMap(ELEMENTS_MAP).set('second', 2);
-  const [first, second] = updates as [Uint8Array, Uint8Array];
+  const other = new Fanout(two.deps.redis, two.app.log, () => {});
+  for (const payload of updates.reverse()) {
+    other.publish(boardId, { type: 'update', payload });
+    await wait(50);
+  }
+  other.close();
+  await eventually(() => expect(client.elements.toJSON()).toEqual({ first: 1, second: 2 }));
+});
 
-  a.sendUpdate(second);
-  await wait(400);
-  b.sendUpdate(first);
-  const expected = { first: 1, second: 2 };
-  // A third client, because the first two never put their own raw message in their document.
-  const c = await open(one, boardId, user);
-  await eventually(() => expect(c.elements.toJSON()).toEqual(expected));
+/** Yjs can read these updates, but fails while it applies them. */
+const BREAKING = {
+  'at once':
+    '01040500270108656c656d656e74730161012800050009696401770161280005000178017d01280005000170017501760101787d0500',
+  // It reports a change before the error, and the broken document can still be encoded.
+  halfway:
+    '01060500280108656c656d656e74730161017d01270108656c656d656e7473016201280005010178017d01280005060179017600270108656c656d656e747301630128000501017a017d0300',
+};
+const fromHex = (hex: string) => new Uint8Array(Buffer.from(hex, 'hex'));
+
+/** While it runs, boards can be read but no update can be stored. */
+async function withoutStoring(run: () => Promise<void>) {
+  let unlock = () => {};
+  const done = new Promise<void>((resolve) => {
+    unlock = resolve;
+  });
+  let locked = () => {};
+  const ready = new Promise<void>((resolve) => {
+    locked = resolve;
+  });
+  const lock = two.deps.db.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`LOCK TABLE "BoardUpdate" IN EXCLUSIVE MODE`;
+      locked();
+      await done;
+    },
+    { timeout: 30_000 },
+  );
+  await ready;
+  try {
+    await run();
+  } finally {
+    unlock();
+    await lock;
+  }
+}
+
+for (const [when, hex] of Object.entries(BREAKING))
+  test(`an update that breaks the document ${when} costs nobody their edits`, async () => {
+    const boardId = await createBoard(one.deps, user);
+    // One less than what makes a snapshot, which must not come from the broken document.
+    await one.deps.db.boardUpdate.createMany({
+      data: Array.from({ length: 199 }, () => ({ boardId, data: updateWith('old') })),
+    });
+    const [owner, attacker, elsewhere] = await Promise.all([
+      open(one, boardId, user),
+      open(one, boardId, user),
+      open(two, boardId, user),
+    ]);
+    owner.awareness.setLocalState(stateOf(user));
+    attacker.awareness.setLocalState(stateOf(user));
+    await eventually(() => expect(elsewhere.others).toHaveLength(2));
+
+    let next: Promise<TestClient> | undefined;
+    await withoutStoring(async () => {
+      owner.elements.set('before', 1);
+      await eventually(() => expect(elsewhere.elements.get('before')).toBe(1));
+      attacker.sendUpdate(fromHex(hex));
+      expect(await attacker.closed).toBe(1007);
+      expect(await owner.closed).toBe(1011);
+      await eventually(() => expect(elsewhere.others).toEqual([]));
+      // It must wait for the edit from before, which is not stored yet.
+      next = open(one, boardId, user);
+      await wait(300);
+    });
+    const reopened = await next;
+    if (!reopened) throw new Error('Nobody came back');
+    const before = { old: true, before: 1 };
+    expect(reopened.elements.toJSON()).toEqual(before);
+    expect(await one.deps.db.boardSnapshot.count({ where: { boardId } })).toBe(0);
+    expect(await storedElements(one.deps, boardId)).toEqual(before);
+
+    reopened.elements.set('after', 1);
+    const after = { ...before, after: 1 };
+    await eventually(() => expect(elsewhere.elements.toJSON()).toEqual(after));
+    await eventually(async () => {
+      expect(await storedElements(one.deps, boardId)).toEqual(after);
+    });
+    expect(elsewhere.socket.readyState).toBe(elsewhere.socket.OPEN);
+  });
+
+test('an update from another instance that breaks the document replaces the room', async () => {
+  const boardId = await createBoard(one.deps, user);
+  const [client, watcher] = await Promise.all([open(one, boardId, user), open(one, boardId, user)]);
+  client.elements.set('before', 1);
+  await eventually(() => expect(watcher.elements.size).toBe(1));
+  const other = new Fanout(two.deps.redis, two.app.log, () => {});
+  other.publish(boardId, { type: 'update', payload: fromHex(BREAKING.halfway) });
+  other.close();
+  expect(await client.closed).toBe(1011);
+  const reopened = await open(one, boardId, user);
+  expect(reopened.elements.toJSON()).toEqual({ before: 1 });
+  reopened.elements.set('after', 1);
+  await eventually(async () => {
+    expect(await storedElements(one.deps, boardId)).toEqual({ before: 1, after: 1 });
+  });
+});
+
+test('an unchecked change that waits for another is not stored or relayed', async () => {
+  const boardId = await createBoard(one.deps, user);
+  const [attacker, owner, elsewhere] = await Promise.all([
+    open(one, boardId, user),
+    open(one, boardId, user),
+    open(two, boardId, user),
+  ]);
+  // The same as `BREAKING.halfway`, but starting one change later, so Yjs puts it aside.
+  const early = fromHex(BREAKING.halfway);
+  early[3] = 1;
+  attacker.sendUpdate(early);
+  const missing = new Y.Doc();
+  missing.clientID = 5;
+  missing.getMap(ELEMENTS_MAP).set('first', 1);
+  attacker.sendUpdate(Y.encodeStateAsUpdate(missing));
+  await eventually(() => expect(owner.elements.toJSON()).toEqual({ first: 1 }));
+  owner.elements.set('after', 1);
+  const expected = { first: 1, after: 1 };
+  await eventually(() => expect(elsewhere.elements.toJSON()).toEqual(expected));
   await eventually(async () => {
     expect(await storedElements(one.deps, boardId)).toEqual(expected);
   });
+  expect(owner.doc.store.pendingStructs).toBeNull();
+  expect((await open(one, boardId, user)).elements.toJSON()).toEqual(expected);
 });
 
 test('a burst of updates is stored in a few rows', async () => {

@@ -19,6 +19,10 @@ export class BoardWriter {
   #timer: NodeJS.Timeout | undefined;
   #delay = BATCH_MS;
   #rows = 0;
+  /** The process is ending, so failures are not tried again. */
+  #stopped = false;
+  /** The document cannot be trusted any more, so it must not become a snapshot. */
+  #broken = false;
   /** Whether the snapshot may be missing something. */
   #stale = false;
   /** One task at a time. Tasks handle their own errors, so this never rejects. */
@@ -61,16 +65,28 @@ export class BoardWriter {
     });
   }
 
+  /** The document broke. Resolves when what was pending from before is stored. */
+  async abandon(): Promise<void> {
+    this.#broken = true;
+    while (!(await this.#enqueue(() => this.#store())) && !this.#stopped) await sleep(this.#delay);
+  }
+
   /** Stores what is pending before the process ends, and gives up after `limit` milliseconds. */
   async drain(limit: number): Promise<void> {
-    const deadline = Date.now() + limit;
-    while (!(await this.#enqueue(() => this.#store()))) {
-      if (Date.now() > deadline) {
+    let expired = false;
+    // Races each attempt, because one may never end: Postgres can accept it and not answer.
+    const deadline = sleep(limit, false, { ref: false }).then(() => {
+      expired = true;
+      return false;
+    });
+    while (!(await Promise.race([this.#enqueue(() => this.#store()), deadline]))) {
+      if (expired) {
         this.#log.error({ boardId: this.#boardId }, 'closing with board updates not stored');
         break;
       }
       await sleep(BATCH_MS);
     }
+    this.#stopped = true;
     clearTimeout(this.#timer);
   }
 
@@ -81,6 +97,7 @@ export class BoardWriter {
   }
 
   #schedule(): void {
+    if (this.#stopped) return;
     this.#timer ??= setTimeout(() => {
       this.#timer = undefined;
       void this.#enqueue(() => this.#store());
@@ -108,6 +125,7 @@ export class BoardWriter {
 
   /** A failure loses nothing, because the updates stay stored. The next batch tries again. */
   async #compact(): Promise<void> {
+    if (this.#broken) return;
     this.#stale = false;
     try {
       await compactBoard(this.#db, this.#boardId, Y.encodeStateAsUpdate(this.#doc));

@@ -1,6 +1,6 @@
 /** Who may do what. Shared by the REST routes and the WebSocket, so they cannot disagree. */
 import type { Role } from '@canvasly/shared';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyBaseLogger, FastifyRequest } from 'fastify';
 import { jwtVerify, SignJWT } from 'jose';
 import { z } from 'zod';
 import type { Deps } from './deps.ts';
@@ -59,9 +59,27 @@ export async function findRole(
 
 const ACCESS_CHANGED = 'canvasly:access-changed';
 
-/** Tells every instance to check its open connections again. Call it after the change is saved. */
-export async function publishAccessChange({ redis }: Deps, change: AccessChange): Promise<void> {
-  await redis.publish(ACCESS_CHANGED, JSON.stringify(change));
+type AccessListener = (change: AccessChange) => void;
+
+/** The listeners of this instance, by its `Deps` because tests run several in one process. */
+const localListeners = new WeakMap<Deps, Set<AccessListener>>();
+
+/**
+ * Tells every instance to check its open connections again. Call it after the change is saved.
+ *
+ * This instance hears it at once, and again from Redis, which only means one more check. The caller
+ * does not wait for Redis: the change is already saved, and an instance that misses the message
+ * finds out by itself within a minute.
+ */
+export function publishAccessChange(
+  deps: Deps,
+  change: AccessChange,
+  log: FastifyBaseLogger,
+): void {
+  for (const listener of localListeners.get(deps) ?? []) listener(change);
+  deps.redis.publish(ACCESS_CHANGED, JSON.stringify(change)).catch((error: unknown) => {
+    log.error({ err: error }, 'could not publish an access change');
+  });
 }
 
 /** Members or roles of a board changed, the board was deleted, or a session ended. */
@@ -74,15 +92,19 @@ const accessChangeSchema = z.union([
 
 /** Returns a function that stops listening. */
 export async function subscribeToAccessChanges(
-  { redis }: Deps,
-  listener: (change: AccessChange) => void,
-): Promise<() => Promise<void>> {
-  const subscriber = redis.duplicate();
+  deps: Deps,
+  listener: AccessListener,
+): Promise<() => void> {
+  const subscriber = deps.redis.duplicate();
   subscriber.on('message', (_channel, message) => {
     listener(accessChangeSchema.parse(JSON.parse(message)));
   });
   await subscriber.subscribe(ACCESS_CHANGED);
-  return async () => {
-    await subscriber.quit();
+  const local = localListeners.get(deps) ?? new Set();
+  localListeners.set(deps, local.add(listener));
+  return () => {
+    local.delete(listener);
+    // Not `quit`, which would wait for Redis when it is down.
+    subscriber.disconnect();
   };
 }

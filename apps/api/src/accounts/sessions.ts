@@ -1,7 +1,7 @@
 /** Sign-ins and their refresh tokens. See docs/adr/0004-sessions-and-cookies.md. */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { User } from '@canvasly/shared';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyBaseLogger, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { publishAccessChange, readIdentity } from '../access.ts';
 import type { Deps } from '../deps.ts';
@@ -46,7 +46,11 @@ export interface Renewal {
 }
 
 /** Replaces the refresh token. `null` means the token is not good and the session, if any, ended. */
-export async function renewSession(deps: Deps, token: string | undefined): Promise<Renewal | null> {
+export async function renewSession(
+  deps: Deps,
+  token: string | undefined,
+  log: FastifyBaseLogger,
+): Promise<Renewal | null> {
   const presented = parseToken(token);
   if (!presented) return null;
   const { sessionId, tokenHash } = presented;
@@ -80,13 +84,17 @@ export async function renewSession(deps: Deps, token: string | undefined): Promi
   if (inGrace) return { user, sessionId, refreshToken: null };
 
   // Expired, or a token that was already replaced: someone may have stolen it.
-  await endSession(deps, sessionId);
+  await endSession(deps, sessionId, log);
   return null;
 }
 
-export async function endSession(deps: Deps, sessionId: string): Promise<void> {
+export async function endSession(
+  deps: Deps,
+  sessionId: string,
+  log: FastifyBaseLogger,
+): Promise<void> {
   await deps.db.session.deleteMany({ where: { id: sessionId } });
-  await publishAccessChange(deps, { sessionId });
+  publishAccessChange(deps, { sessionId }, log);
 }
 
 /** The session to end on sign-out. The access token may have expired, so it is the second choice. */

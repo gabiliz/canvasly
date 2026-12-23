@@ -33,7 +33,7 @@ test('access changes reach the other instances', async () => {
   const change = { boardId: 'board' };
   const received = new Promise((resolve) => {
     void subscribeToAccessChanges(two.deps, resolve).then(() =>
-      publishAccessChange(one.deps, change),
+      publishAccessChange(one.deps, change, one.app.log),
     );
   });
   expect(await received).toEqual(change);

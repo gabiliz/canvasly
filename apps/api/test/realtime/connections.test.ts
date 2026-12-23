@@ -4,9 +4,10 @@ import * as encoding from 'lib0/encoding';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { writeSyncStep1 } from 'y-protocols/sync';
 import * as Y from 'yjs';
-import { publishAccessChange } from '../../src/access.ts';
+import { ACCESS_COOKIE, publishAccessChange, signAccessToken } from '../../src/access.ts';
 import { Fanout } from '../../src/realtime/fanout.ts';
-import { type Stack, startStack } from '../stack.ts';
+import { startProxy } from '../proxy.ts';
+import { ORIGIN, type Stack, startStack } from '../stack.ts';
 import {
   awarenessMessage,
   connect,
@@ -115,24 +116,63 @@ test('access changes close the right connections, on every instance', async () =
   const member = { boardId_userId: { boardId, userId: guest.userId } };
 
   await one.deps.db.boardMember.update({ where: member, data: { role: 'viewer' } });
-  await publishAccessChange(one.deps, { boardId });
+  publishAccessChange(one.deps, { boardId }, one.app.log);
   expect(await guestOne.closed).toBe(CLOSE_CODES.accessChanged);
   expect(await guestTwo.closed).toBe(CLOSE_CODES.accessChanged);
 
   const asViewer = await open(two, boardId, guest);
   await one.deps.db.boardMember.delete({ where: member });
-  await publishAccessChange(one.deps, { boardId });
+  publishAccessChange(one.deps, { boardId }, one.app.log);
   expect(await asViewer.closed).toBe(CLOSE_CODES.notFound);
 
   await one.deps.db.session.delete({ where: { id: guest.sessionId } });
-  await publishAccessChange(one.deps, { sessionId: guest.sessionId });
+  publishAccessChange(one.deps, { sessionId: guest.sessionId }, one.app.log);
   expect(await elsewhere.closed).toBe(CLOSE_CODES.unauthenticated);
   expect(ownerClient.socket.readyState).toBe(ownerClient.socket.OPEN);
 
   await one.deps.db.board.delete({ where: { id: boardId } });
-  await publishAccessChange(two.deps, { boardId });
+  publishAccessChange(two.deps, { boardId }, two.app.log);
   expect(await ownerClient.closed).toBe(CLOSE_CODES.notFound);
   guest = await createUser(one.deps, 'Bia');
+});
+
+test('without Redis, access changes answer at once and apply on their own instance', async () => {
+  const proxy = await startProxy(stack.config.REDIS_URL);
+  const instance = await startInstance(stack, { REDIS_URL: proxy.url });
+  const removed = await createUser(one.deps);
+  const leaving = await createUser(one.deps);
+  const boardId = await createBoard(one.deps, owner, [
+    [removed, 'editor'],
+    [leaving, 'editor'],
+  ]);
+  const [ownerClient, removedClient, leavingClient] = await Promise.all([
+    open(instance, boardId, owner),
+    open(instance, boardId, removed),
+    open(instance, boardId, leaving),
+  ]);
+  const send = async (user: TestUser, method: 'DELETE' | 'POST', url: string) => {
+    const cookies = { [ACCESS_COOKIE]: await signAccessToken(instance.deps, user) };
+    const response = await instance.app.inject({
+      method,
+      url,
+      headers: { origin: ORIGIN },
+      cookies,
+    });
+    return response.statusCode;
+  };
+  proxy.cut();
+  try {
+    await eventually(() => expect(instance.deps.redis.status).not.toBe('ready'));
+    expect(await send(owner, 'DELETE', `/api/boards/${boardId}/members/${removed.userId}`)).toBe(
+      204,
+    );
+    expect(await removedClient.closed).toBe(CLOSE_CODES.notFound);
+    expect(await send(leaving, 'POST', '/api/auth/logout')).toBe(204);
+    expect(await leavingClient.closed).toBe(CLOSE_CODES.unauthenticated);
+    expect(ownerClient.socket.readyState).toBe(ownerClient.socket.OPEN);
+  } finally {
+    await proxy.restore();
+  }
 });
 
 test('a check every minute finds the access changes that nobody announced', async () => {
