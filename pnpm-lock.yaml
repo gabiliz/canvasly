@@ -106,6 +106,36 @@ importers:
         specifier: ^8.23.4
         version: 8.23.4
 
+  apps/e2e:
+    devDependencies:
+      '@canvasly/config':
+        specifier: workspace:^
+        version: link:../../packages/config
+      '@canvasly/shared':
+        specifier: workspace:^
+        version: link:../../packages/shared
+      '@canvasly/web':
+        specifier: workspace:^
+        version: link:../web
+      '@playwright/test':
+        specifier: ^1.66.1
+        version: 1.66.1
+      '@types/node':
+        specifier: ^24
+        version: 24.19.5
+      lib0:
+        specifier: ^0.2.121
+        version: 0.2.121
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      y-protocols:
+        specifier: ^1.0.7
+        version: 1.0.7(yjs@13.6.33)
+      yjs:
+        specifier: ^13.6.33
+        version: 13.6.33
+
   apps/web:
     dependencies:
       '@canvasly/shared':
@@ -507,6 +537,11 @@ packages:
 
   '@pinojs/redact@0.4.0':
     resolution: {integrity: sha512-k2ENnmBugE/rzQfEcdWHcCY+/FM3VLzH9cYEsbdsoqrvzAKRhUZeRNhAZvB8OitQJ1TBed3yqWtdjzS6wJKBwg==}
+
+  '@playwright/test@1.66.1':
+    resolution: {integrity: sha512-JDVkFvGJAOGyod8pCw6ts/Xz/IWaL0zo9VFLMRwZhrHocq2jEohmLJo1urZBTISHj2OGodaJX9y+O5Jpi85TgA==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   '@prisma/adapter-pg@7.10.1':
     resolution: {integrity: sha512-EP9ruPYHjKP80WZlb5qVaEXKgZjJieBFjAxcBtQnDAHD6+16UN4keVmBh6L/RUpuDQT2FQRbvKNgq5d4Ix+IkQ==}
@@ -2028,6 +2063,11 @@ packages:
     engines: {node: '>=20'}
     hasBin: true
 
+  playwright@1.66.1:
+    resolution: {integrity: sha512-dc9JMi1mUPTn0lNKkxLZQBFbFV3pU2xJjjCKx6mNi20ipII36WjWGsf+Yh/J7HrL5dxl4QtR3G892K/FLabMPw==}
+    engines: {node: '>=20'}
+    hasBin: true
+
   postcss@8.5.35:
     resolution: {integrity: sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA==}
     engines: {node: ^10 || ^12 || >=14}
@@ -2929,6 +2969,10 @@ snapshots:
   '@phc/format@1.0.0': {}
 
   '@pinojs/redact@0.4.0': {}
+
+  '@playwright/test@1.66.1':
+    dependencies:
+      playwright: 1.66.1
 
   '@prisma/adapter-pg@7.10.1':
     dependencies:
@@ -4316,6 +4360,10 @@ snapshots:
       pathe: 2.0.3
 
   playwright-core@1.66.1: {}
+
+  playwright@1.66.1:
+    dependencies:
+      playwright-core: 1.66.1
 
   postcss@8.5.35:
     dependencies:

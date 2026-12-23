@@ -8,6 +8,7 @@ import { ConnectionStatus, STATUS_LABELS } from './connection-status.tsx';
 import { showCursors } from './cursors.ts';
 import { Following } from './following.ts';
 import { FollowingBanner } from './following-banner.tsx';
+import { LeaveDialog } from './leave-dialog.tsx';
 import { PeopleList } from './people-list.tsx';
 import { openSession, type Session } from './session.ts';
 
@@ -96,6 +97,7 @@ function Collaboration({ engine, session }: { engine: CanvasEngine; session: Ses
         <ConnectionStatus connection={connection} />
         {following && <PeopleList presence={presence} following={following} />}
       </div>
+      <LeaveDialog connection={connection} />
     </>
   );
 }

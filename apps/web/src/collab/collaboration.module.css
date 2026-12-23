@@ -64,6 +64,7 @@
 
 .status {
   position: relative;
+  max-inline-size: 18rem;
   padding-inline: var(--forge-space-6) var(--forge-space-2);
   color: var(--forge-color-fg-muted);
   font-size: var(--forge-font-size-sm);

@@ -11,7 +11,7 @@ import {
 import { Select } from '@gabiliz/forge-react/select';
 import { TextField } from '@gabiliz/forge-react/text-field';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type SyntheticEvent, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { removeMember, shareBoard } from '../api/endpoints.ts';
 import { membersQuery } from '../api/queries.ts';
 import { ErrorMessage, SubmitButton, useForm } from './form.tsx';
@@ -19,19 +19,11 @@ import { Loading, useFocusAfterRemoval } from './page.tsx';
 import styles from './pages.module.css';
 import { ROLE_LABELS, SHARED_ROLES } from './roles.ts';
 
-/** The board behind listens to the whole window, and would take letters and Delete for itself. */
-const keepFromBoard = (event: SyntheticEvent) => event.stopPropagation();
-
 export function ShareDialog({ boardId }: { boardId: string }) {
   return (
     <Dialog>
       <DialogTrigger size="sm">Share</DialogTrigger>
-      <DialogContent
-        onKeyDown={keepFromBoard}
-        onCopy={keepFromBoard}
-        onCut={keepFromBoard}
-        onPaste={keepFromBoard}
-      >
+      <DialogContent>
         <Sharing boardId={boardId} />
       </DialogContent>
     </Dialog>

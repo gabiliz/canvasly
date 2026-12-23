@@ -15,12 +15,7 @@ export function BoardBar({ title, back, children }: BoardBarProps) {
   return (
     <header className={styles.bar}>
       <Button asChild variant="ghost" size="sm">
-        <Link
-          to="/"
-          aria-label={back}
-          // With something selected, the board uses Enter to edit it and the link would do nothing.
-          onKeyDown={(event) => event.key === 'Enter' && event.stopPropagation()}
-        >
+        <Link to="/" aria-label={back}>
           <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
             <path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.5" />
           </svg>

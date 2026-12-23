@@ -1,0 +1,8 @@
+{
+  "extends": "@canvasly/config/tsconfig/node.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2024", "DOM", "DOM.Iterable"]
+  },
+  "include": ["**/*.ts"]
+}

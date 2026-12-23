@@ -1,6 +1,9 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
+/** Another address runs the app against another API instance. */
+const api = process.env.API_URL ?? 'http://127.0.0.1:4100';
+
 export default defineConfig({
   plugins: [react()],
   server: {
@@ -8,8 +11,8 @@ export default defineConfig({
     strictPort: true,
     // One origin for the web app and the API, as in production, so cookies need no exceptions.
     proxy: {
-      '/api': 'http://127.0.0.1:4100',
-      '/ws': { target: 'ws://127.0.0.1:4100', ws: true },
+      '/api': api,
+      '/ws': { target: api, ws: true },
     },
   },
   build: {

@@ -37,6 +37,8 @@ const SEND_INTERVAL = 50;
 const CONFIRM_DELAY = 250;
 /** Browsers can take minutes to notice a dead connection, and show no pings to JavaScript. */
 const SILENCE_LIMIT = 30_000;
+/** What `ws` closes with when a message is over `MAX_MESSAGE_BYTES`. */
+const MESSAGE_TOO_BIG = 1009;
 /** Leaves room for the headers around the updates. */
 const MAX_BATCH_BYTES = MAX_MESSAGE_BYTES - 1_024;
 
@@ -47,7 +49,9 @@ export type ConnectionStatus =
   | 'reconnecting'
   /** The same, and the browser says there is no network. */
   | 'offline'
-  /** It will not try again. The page has to do something. */
+  /** The server refuses the edits for their size, and would do it again. It stopped trying. */
+  | 'tooBig'
+  /** The board was left, and this will not connect again. */
   | 'closed';
 
 export interface ConnectionState {
@@ -111,14 +115,16 @@ export class Provider {
     options.awareness.on('update', this.#onAwarenessUpdate);
     const { signal } = this.#abort;
     window.addEventListener('online', () => this.#onOnline(), { signal });
-    window.addEventListener('offline', () => this.#lose(), { signal });
+    window.addEventListener('offline', () => this.#onOffline(), { signal });
     // Not right now, because React's strict mode mounts everything twice.
     this.#reconnectTimer = setTimeout(() => this.#connect());
   }
 
   destroy(): void {
     this.#send();
-    this.#stop();
+    clearTimeout(this.#reconnectTimer);
+    this.#disconnect();
+    this.store.setState({ status: 'closed', unsaved: false });
     this.#abort.abort();
     this.#options.doc.off('update', this.#onDocUpdate);
     this.#options.awareness.off('update', this.#onAwarenessUpdate);
@@ -193,30 +199,28 @@ export class Provider {
     });
   }
 
-  /** The connection is gone, whatever the browser thinks. */
-  #lose(): void {
-    if (this.store.getState().status !== 'closed') this.#reconnectLater();
+  get #stopped(): boolean {
+    const { status } = this.store.getState();
+    return status === 'closed' || status === 'tooBig';
+  }
+
+  #onOffline(): void {
+    if (!this.#stopped) this.#reconnectLater();
   }
 
   #onOnline(): void {
-    if (this.store.getState().status === 'closed') return;
+    if (this.#stopped) return;
     this.#attempt = 0;
     this.#connect();
     this.#showLost();
   }
 
-  #stop(): void {
-    clearTimeout(this.#reconnectTimer);
-    this.#disconnect();
-    // The edits cannot be sent anymore, so there is nothing to wait for.
-    this.store.setState({ status: 'closed', unsaved: false });
-  }
-
   #onClose(code: number): void {
     switch (code) {
-      case CLOSE_CODES.notFound:
-        this.#stop();
-        this.#options.onAccessChanged();
+      case MESSAGE_TOO_BIG:
+        // Connecting again would send the same edits in one message.
+        this.#disconnect();
+        this.store.setState({ status: 'tooBig', unsaved: true });
         return;
       case CLOSE_CODES.unauthenticated:
         void this.#refresh();
@@ -226,33 +230,30 @@ export class Provider {
         break;
     }
     this.#reconnectLater();
-    // Still reconnects, because the page may find the same role as before and change nothing.
-    if (code === CLOSE_CODES.accessChanged) this.#options.onAccessChanged();
+    // Still reconnects, because the page may find the same role as before and change nothing: access
+    // can be removed and given back before it looks. When it is really gone, the page closes this.
+    if (code === CLOSE_CODES.accessChanged || code === CLOSE_CODES.notFound)
+      this.#options.onAccessChanged();
   }
 
-  /** Once per connection: a new token that is also refused will not get better by repeating. */
+  /** Once per connection. If the new token is refused too, the page has to find out why. */
   async #refresh(): Promise<void> {
     this.#disconnect();
     this.#showLost();
-    let signedIn = false;
-    if (!this.#refreshed) {
+    let refused = this.#refreshed;
+    if (!refused) {
       this.#refreshed = true;
       try {
-        signedIn = await this.#options.refreshSession();
+        refused = !(await this.#options.refreshSession());
       } catch {
         // No answer does not mean signed out, so try all of it again.
-        signedIn = true;
         this.#refreshed = false;
       }
     }
     // Something else happened meanwhile: destroyed, or already connecting again.
-    if (this.#socket || this.store.getState().status === 'closed') return;
-    if (signedIn) {
-      this.#reconnectLater();
-    } else {
-      this.#stop();
-      this.#options.onAccessChanged();
-    }
+    if (this.#socket || this.#stopped) return;
+    this.#reconnectLater();
+    if (refused) this.#options.onAccessChanged();
   }
 
   /** Asks when it has been quiet, and gives up when nothing answers. */
@@ -260,7 +261,7 @@ export class Provider {
     clearTimeout(this.#silenceTimer);
     this.#silenceTimer = setTimeout(() => {
       if (this.store.getState().status !== 'connected' || this.#questions.length > 0) {
-        this.#lose();
+        this.#reconnectLater();
         return;
       }
       this.#ask();
@@ -325,7 +326,6 @@ export class Provider {
 
   readonly #onDocUpdate = (update: Uint8Array, origin: unknown): void => {
     if (origin === this || !this.#options.canEdit) return;
-    if (this.store.getState().status === 'closed') return;
     this.#edits++;
     this.store.setState({ unsaved: true });
     if (!this.#caughtUp) return;
