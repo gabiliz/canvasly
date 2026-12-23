@@ -107,6 +107,21 @@ test('short interruptions are shown but not announced', () => {
   expect(announced()).toBe('Connected');
 });
 
+test('says in plain words that the edits are too big to send', async () => {
+  const { accept, announced, container, server } = setup();
+  accept();
+  fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
+  fireEvent.keyDown(document.body, { key: 'd', ctrlKey: true });
+  act(() => server.close(1009));
+  expect(screen.getByText('Changes not sent')).toBeDefined();
+  expect(screen.getByText(/^Your last changes are too big to send/)).toBeDefined();
+  // The work is still there, to copy what is worth keeping.
+  expect(screen.getByText('2 elements on the board')).toBeDefined();
+  wait(2_000);
+  expect(announced()).toContain('too big to send');
+  await expectNoViolations(container);
+});
+
 test('follows someone from the list, and Escape stops', async () => {
   const { accept, announced, container, server } = setup();
   accept();

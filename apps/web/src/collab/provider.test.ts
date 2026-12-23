@@ -300,6 +300,19 @@ describe('close codes', () => {
     },
   );
 
+  test('stops when the edits are too big, and they stay unsaved', () => {
+    const { edit, onAccessChanged, server, state } = setup();
+    edit('big');
+    server.close(1009);
+    edit('more');
+    goOffline(true);
+    goOffline(false);
+    vi.advanceTimersByTime(60_000);
+    expect(state()).toEqual({ status: 'tooBig', loaded: true, unsaved: true });
+    expect(server.sockets).toHaveLength(1);
+    expect(onAccessChanged).not.toHaveBeenCalled();
+  });
+
   test('rateLimited waits longer', () => {
     const { onAccessChanged, server } = setup();
     server.close(CLOSE_CODES.rateLimited);
