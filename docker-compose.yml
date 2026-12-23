@@ -1,0 +1,31 @@
+# Development services. The host ports avoid the defaults, which other local projects use.
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: canvasly
+      POSTGRES_PASSWORD: canvasly
+      POSTGRES_DB: canvasly
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: while it creates the database, Postgres only answers on its Unix socket.
+      test: ["CMD-SHELL", "pg_isready -U canvasly -h 127.0.0.1"]
+      interval: 1s
+      retries: 30
+
+  # Pub/sub only, so nothing is persisted.
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+      retries: 30
+
+volumes:
+  postgres:

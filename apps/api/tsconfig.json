@@ -1,0 +1,7 @@
+{
+  "extends": "@canvasly/config/tsconfig/node.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true
+  },
+  "include": ["src", "test"]
+}
