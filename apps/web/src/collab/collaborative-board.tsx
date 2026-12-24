@@ -10,12 +10,14 @@ import { Following } from './following.ts';
 import { FollowingBanner } from './following-banner.tsx';
 import { LeaveDialog } from './leave-dialog.tsx';
 import { PeopleList } from './people-list.tsx';
-import type { Access } from './provider.ts';
+import type { Access, Refusal } from './provider.ts';
 import { openSession, type Session } from './session.ts';
 import { UnsentNotice } from './unsent-notice.tsx';
 
 export interface CollaborativeBoardProps {
   readonly boardId: string;
+  /** To name the board when it can no longer be loaded. */
+  readonly title: string;
   readonly role: Role;
   readonly user: User;
   /**
@@ -23,7 +25,12 @@ export interface CollaborativeBoardProps {
    * can still do the same on the board. Rejects when there is no answer.
    */
   readonly checkAccess: () => Promise<Access>;
-  /** While it is true, removing this component or changing its props loses edits. */
+  /** Why the edits on this device cannot be sent, when that is the reason to open the board. */
+  readonly refusal: Refusal | null;
+  /**
+   * While it is true, the person has to know why their edits are not sent before anything else
+   * replaces this board.
+   */
   readonly onUnsentChange: (unsent: boolean) => void;
   /** The person gave up on edits that cannot be sent. */
   readonly onDiscard: () => void;
@@ -32,15 +39,19 @@ export interface CollaborativeBoardProps {
 /** The board, synchronized with everyone else on it. See docs/contracts/collaboration.md. */
 export function CollaborativeBoard({
   boardId,
+  title,
   role,
   user: { id, name, email },
   checkAccess,
+  refusal,
   onUnsentChange,
   onDiscard,
 }: CollaborativeBoardProps) {
   const [session, setSession] = useState<Session | null>(null);
   const check = useEffectEvent(checkAccess);
   const unsentChange = useEffectEvent(onUnsentChange);
+  const currentTitle = useEffectEvent(() => title);
+  const firstRefusal = useEffectEvent(() => refusal);
 
   // A new role starts over, because the server refused what a former editor did meanwhile.
   useEffect(() => {
@@ -48,7 +59,9 @@ export function CollaborativeBoard({
       boardId,
       role,
       user: { id, name },
+      title: () => currentTitle(),
       checkAccess: () => check(),
+      refusal: firstRefusal(),
     });
     opened.unsent.subscribe((unsent) => unsentChange(unsent));
     setSession(opened);
@@ -67,33 +80,38 @@ export function CollaborativeBoard({
 
 interface BoardProps {
   readonly session: Session;
+  readonly readOnly: boolean;
   readonly email: string;
   readonly onDiscard: () => void;
 }
 
-function Board({ session, readOnly, ...props }: BoardProps & { readonly readOnly: boolean }) {
+function Board({ session, readOnly, email, onDiscard }: BoardProps) {
   const loaded = useStore(session.connection, (state) => state.loaded);
   const status = useStore(session.connection, (state) => state.status);
+  const refused = useStore(session.connection, (state) => state.refusal !== null);
   // An empty board would look as if everything on it was lost.
   if (!loaded)
     return (
       <p role="status" className={styles.loading}>
-        {status === 'connecting' ? 'Loading the board…' : STATUS_LABELS[status]}
+        {refused
+          ? 'This board could not be loaded.'
+          : status === 'connecting'
+            ? 'Loading the board…'
+            : STATUS_LABELS[status]}
       </p>
     );
   return (
-    <CanvasView document={session.document} readOnly={readOnly}>
-      {(engine) => <Collaboration engine={engine} session={session} {...props} />}
+    <CanvasView
+      document={session.document}
+      readOnly={readOnly}
+      notices={<UnsentNotice session={session} email={email} onDiscard={onDiscard} />}
+    >
+      {(engine) => <Collaboration engine={engine} session={session} />}
     </CanvasView>
   );
 }
 
-function Collaboration({
-  engine,
-  session,
-  email,
-  onDiscard,
-}: BoardProps & { readonly engine: CanvasEngine }) {
+function Collaboration({ engine, session }: { engine: CanvasEngine; session: Session }) {
   const { connection, presence } = session;
   const cursors = useRef<HTMLDivElement>(null);
   const [following, setFollowing] = useState<Following | null>(null);
@@ -119,10 +137,9 @@ function Collaboration({
       <div ref={cursors} className={styles.cursors} aria-hidden="true" />
       {following && <FollowingBanner following={following} />}
       <div className={styles.panel}>
-        <ConnectionStatus connection={connection} />
+        <ConnectionStatus connection={connection} copy={session.copy} />
         {following && <PeopleList presence={presence} following={following} />}
       </div>
-      <UnsentNotice session={session} email={email} onDiscard={onDiscard} />
       <LeaveDialog engine={engine} session={session} />
     </>
   );

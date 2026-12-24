@@ -1,0 +1,15 @@
+/* Looks like the notice about unsent changes. */
+.notice {
+  display: grid;
+  gap: var(--forge-space-3);
+  justify-items: start;
+  padding: var(--forge-space-4);
+  border: 2px solid var(--forge-color-danger-fg);
+  border-radius: var(--forge-radius-lg);
+  background: var(--forge-color-bg-surface);
+  box-shadow: var(--forge-shadow-md);
+}
+
+.notice p {
+  margin: 0;
+}

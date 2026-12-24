@@ -1,4 +1,4 @@
-import type { CanvasElement } from '@canvasly/shared';
+import type { ArrowElement, CanvasElement } from '@canvasly/shared';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { canBind, releaseBindings } from './bindings.ts';
 import {
@@ -14,7 +14,7 @@ import {
 } from './camera.ts';
 import { cloneElements } from './clipboard.ts';
 import type { BoardDocument, DocumentChange } from './document.ts';
-import { shapeBounds } from './elements.ts';
+import { boxCenter, isBox, shapeBounds } from './elements.ts';
 import {
   type Bounds,
   boundsOfPoints,
@@ -24,7 +24,13 @@ import {
   type Size,
   unionBounds,
 } from './geometry.ts';
-import { type GestureContext, type GestureResult, isSnapTarget, runGesture } from './gestures.ts';
+import {
+  ARROW_STROKE,
+  type GestureContext,
+  type GestureResult,
+  isSnapTarget,
+  runGesture,
+} from './gestures.ts';
 import { type HandlePosition, handleAt, selectionHandles } from './handles.ts';
 import {
   type Command,
@@ -34,6 +40,7 @@ import {
   IDLE,
   isEditing,
   isGesture,
+  isMovingByKeys,
   type Pointer,
   type State,
   type Target,
@@ -50,6 +57,10 @@ import { canPaintInWorker, WorkerPainter } from './worker-painter.ts';
 
 const HIT_TOLERANCE = 4;
 const FIT_PADDING = 40;
+/** Space around an element brought into view, in screen pixels. The controls are inside of it. */
+const REVEAL_PADDING = 80;
+const NEW_ARROW_LENGTH = 140;
+const NEW_ELEMENT_OFFSET = 20;
 const WHEEL_LINE_HEIGHT = 16;
 /** Mouse wheels send about 100 per notch and trackpad pinches less than 10. This evens them out. */
 const MAX_ZOOM_DELTA = 25;
@@ -74,6 +85,11 @@ export interface BoardState {
   readonly canUndo: boolean;
   readonly canRedo: boolean;
 }
+
+/** What a change to the document came from. `move` is the arrow keys. */
+export type ChangeCause = 'edit' | 'move' | 'undo' | 'redo' | 'someoneElse';
+
+export type ChangeListener = (change: DocumentChange, cause: ChangeCause) => void;
 
 /** Where someone is looking: the world point in the middle of their screen. */
 export interface View extends Point {
@@ -123,6 +139,11 @@ export class CanvasEngine {
   readonly #resizeObserver: ResizeObserver;
   readonly #unsubscribe: () => void;
   readonly #pointerListeners = new Set<() => void>();
+  readonly #changeListeners = new Set<ChangeListener>();
+  /** The document reports a change while it is made, so the rest is from someone else. */
+  #cause: ChangeCause = 'someoneElse';
+  /** The element that the keyboard is on in the list for screen readers. */
+  #focused: string | null = null;
   #frame = 0;
   #sceneDirty = true;
   #state: State = IDLE;
@@ -224,6 +245,41 @@ export class CanvasEngine {
     this.#invalidateScene();
   }
 
+  /** Outlines the element that the keyboard is on in the list of elements. */
+  focusElement(id: string | null): void {
+    this.#focused = id;
+    this.#requestFrame();
+  }
+
+  /**
+   * Also brings it into view. Without animation, so there is nothing to reduce for people who ask
+   * for less motion.
+   */
+  goToElement(id: string): void {
+    this.#reveal(id);
+    this.focusElement(id);
+  }
+
+  /** As the document has them, without the preview of a gesture. */
+  get savedElements(): ReadonlyMap<string, CanvasElement> {
+    return this.#document.elements;
+  }
+
+  /** As it is on screen: with the ends of an attached arrow where its elements are now. */
+  elementOnScreen(id: string): CanvasElement | undefined {
+    return this.#scene.get(id);
+  }
+
+  get elementsInView(): CanvasElement[] {
+    return this.#scene.query(visibleBounds(this.#camera, this.#size));
+  }
+
+  /** Not in the store, because every edit of someone else would copy all the elements. */
+  onElementsChange(listener: ChangeListener): () => void {
+    this.#changeListeners.add(listener);
+    return () => this.#changeListeners.delete(listener);
+  }
+
   // Editing
 
   setTool(tool: Tool): void {
@@ -243,6 +299,50 @@ export class CanvasEngine {
   selectAll(): void {
     this.setTool('select');
     this.#select(this.#document.elements.keys());
+  }
+
+  /** Everything on the board as it looks now, with what is being typed or dragged, in paint order. */
+  get elements(): CanvasElement[] {
+    const { bounds } = this.#scene;
+    return bounds ? this.#scene.query(bounds) : [];
+  }
+
+  select(ids: Iterable<string>): void {
+    this.#settle();
+    this.#select(ids);
+  }
+
+  /**
+   * Moves the selection with the arrow keys. Like a drag, it is a preview until `finishNudge`, so
+   * holding a key down is one step to undo. Returns whether there was something to move.
+   */
+  nudge(delta: Point): boolean {
+    if (this.store.getState().selection.size === 0) return false;
+    this.#send({ type: 'nudge', delta });
+    return isMovingByKeys(this.#state);
+  }
+
+  finishNudge(): void {
+    if (isMovingByKeys(this.#state)) this.#send({ type: 'submit' });
+  }
+
+  /**
+   * What a click with the current tool does, in the middle of the screen, for people who do not use
+   * a pointer. An arrow connects the two selected elements, if there are two.
+   */
+  addInMiddle(): void {
+    const { tool } = this.store.getState();
+    if (tool === 'select' || tool === 'freehand' || this.#activePointer !== null) return;
+    this.#settle();
+    if (tool === 'arrow') {
+      this.#addArrow();
+      return;
+    }
+    const screen = this.#center();
+    const world = this.#freePlace(screenToWorld(this.#camera, screen));
+    const pointer = { screen, world, shift: false, mod: false };
+    this.#send({ type: 'down', pointer, tool, target: { type: 'canvas' }, pan: false });
+    this.#send({ type: 'up', pointer });
   }
 
   get selectedElements(): CanvasElement[] {
@@ -292,12 +392,12 @@ export class CanvasEngine {
 
   undo(): void {
     this.#settle();
-    this.#write((document) => document.undo());
+    this.#write((document) => document.undo(), 'undo');
   }
 
   redo(): void {
     this.#settle();
-    this.#write((document) => document.redo());
+    this.#write((document) => document.redo(), 'redo');
   }
 
   /** Opens the text editor when one text or note is selected. */
@@ -352,16 +452,62 @@ export class CanvasEngine {
    * The only way to the document. Together with the check in `#send`, which keeps gestures and the
    * text editor from starting, it stops viewers however they ask: mouse, keyboard or palette.
    */
-  #write(change: (document: BoardDocument) => void): boolean {
+  #write(change: (document: BoardDocument) => void, cause: ChangeCause = 'edit'): boolean {
     if (this.store.getState().readOnly) return false;
-    change(this.#document);
+    this.#cause = cause;
+    try {
+      change(this.#document);
+    } finally {
+      this.#cause = 'someoneElse';
+    }
     return true;
   }
 
-  /** Ends what is in progress before another action: text is kept and a drag is dropped. */
+  /**
+   * Ends what is in progress before another action: text and moves with the arrow keys are kept, and
+   * a drag is dropped.
+   */
   #settle(): void {
     this.finishEditing();
+    this.finishNudge();
     if (this.#state.type !== 'idle') this.#send({ type: 'cancel' });
+  }
+
+  #addArrow(): void {
+    const [from, to, ...others] = this.selectedElements;
+    const connects = from && to && others.length === 0 && canBind(from) && canBind(to);
+    const { x, y } = this.#freePlace(screenToWorld(this.#camera, this.#center()));
+    const arrow: ArrowElement = {
+      id: crypto.randomUUID(),
+      type: 'arrow',
+      z: this.#scene.topZ + 1,
+      start: connects ? boxCenter(from) : { x: x - NEW_ARROW_LENGTH / 2, y },
+      end: connects ? boxCenter(to) : { x: x + NEW_ARROW_LENGTH / 2, y },
+      startBinding: connects ? from.id : null,
+      endBinding: connects ? to.id : null,
+      stroke: ARROW_STROKE,
+    };
+    this.store.setState({ tool: 'select' });
+    if (this.#write((document) => document.change([arrow]))) this.#select([arrow.id]);
+  }
+
+  /** Several elements added in a row would hide each other in the same place. */
+  #freePlace({ x, y }: Point): Point {
+    const middles = this.elementsInView.map((element) =>
+      isBox(element)
+        ? boxCenter(element)
+        : { x: (element.start.x + element.end.x) / 2, y: (element.start.y + element.end.y) / 2 },
+    );
+    let place = { x, y };
+    // The grid moves an element by less than the offset.
+    const isTaken = (middle: Point) =>
+      Math.abs(middle.x - place.x) < NEW_ELEMENT_OFFSET &&
+      Math.abs(middle.y - place.y) < NEW_ELEMENT_OFFSET;
+    // Each element takes at most two of these places, so one of them is free. The limit is for
+    // coordinates so large that adding the offset does not change them.
+    for (let tries = 0; tries < 2 * middles.length && middles.some(isTaken); tries++)
+      place = { x: place.x + NEW_ELEMENT_OFFSET, y: place.y + NEW_ELEMENT_OFFSET };
+    return place;
   }
 
   #insert(elements: readonly CanvasElement[], offset: Point): void {
@@ -517,7 +663,10 @@ export class CanvasEngine {
       return;
     }
     this.#previewed = new Set();
-    this.#write((document) => document.change(elements));
+    const cause = isMovingByKeys(gesture) ? 'move' : 'edit';
+    this.#write((document) => document.change(elements), cause);
+    // A short press can end before a frame was drawn.
+    if (cause === 'move' && this.#focused !== null) this.#reveal(this.#focused);
     if (drawn && gesture.tool !== 'freehand' && first) this.#select([first.id]);
   }
 
@@ -586,6 +735,8 @@ export class CanvasEngine {
     if (changed.length > 0 || removed.length > 0) this.#invalidateScene();
     this.#adaptGesture(changed, new Set(removed));
     this.#adaptText(changed, new Set(removed));
+    if (changed.length === 0 && removed.length === 0) return;
+    for (const listener of this.#changeListeners) listener({ changed, removed }, this.#cause);
   }
 
   /**
@@ -623,6 +774,29 @@ export class CanvasEngine {
 
   // Drawing
 
+  /** Moves the camera as little as possible, and not at all when the element is already in view. */
+  #reveal(id: string): void {
+    const element = this.#scene.get(id);
+    if (!element) return;
+    const { width, height } = this.#size;
+    const { zoom } = this.#camera;
+    const bounds = shapeBounds(element);
+    const view = visibleBounds(this.#camera, this.#size);
+    const paddingX = Math.min(REVEAL_PADDING, width / 4) / zoom;
+    const paddingY = Math.min(REVEAL_PADDING, height / 4) / zoom;
+    const [left, right] = [view.minX + paddingX, view.maxX - paddingX];
+    const [top, bottom] = [view.minY + paddingY, view.maxY - paddingY];
+    if (bounds.maxX - bounds.minX > right - left || bounds.maxY - bounds.minY > bottom - top) {
+      if (!containsBounds(view, bounds))
+        this.#setCamera(fitBounds(bounds, this.#size, FIT_PADDING));
+      return;
+    }
+    const x = Math.min(bounds.minX - left, 0) || Math.max(bounds.maxX - right, 0);
+    const y = Math.min(bounds.minY - top, 0) || Math.max(bounds.maxY - bottom, 0);
+    if (x !== 0 || y !== 0)
+      this.#setCamera({ ...this.#camera, x: this.#camera.x + x, y: this.#camera.y + y });
+  }
+
   #resize(): void {
     const { clientWidth: width, clientHeight: height } = this.#layers.overlay;
     const first = this.#size.width === 0 || this.#size.height === 0;
@@ -649,6 +823,7 @@ export class CanvasEngine {
 
   #draw(): void {
     if (isGesture(this.#state)) this.#updateGesture(this.#state);
+    if (isMovingByKeys(this.#state) && this.#focused !== null) this.#reveal(this.#focused);
     // The gesture may have asked for another frame, and this one already covers it.
     cancelAnimationFrame(this.#frame);
     this.#frame = 0;
@@ -676,7 +851,10 @@ export class CanvasEngine {
           }
         : null,
       overlay: {
-        highlighted: result?.bindTarget ?? (hoveredHandle ? null : (this.#hovered()?.id ?? null)),
+        highlighted:
+          result?.bindTarget ??
+          this.#focused ??
+          (hoveredHandle ? null : (this.#hovered()?.id ?? null)),
         selected: editing ? NOTHING : selection,
         frame: selectionFrame(selected),
         handles,
@@ -797,6 +975,7 @@ export class CanvasEngine {
       'keyup',
       (event) => {
         if (event.code === 'Space') this.#setSpaceHeld(false);
+        if (event.key.startsWith('Arrow')) this.finishNudge();
       },
       { signal },
     );
@@ -804,8 +983,15 @@ export class CanvasEngine {
     window
       .matchMedia('(prefers-color-scheme: dark)')
       .addEventListener('change', () => this.#invalidateScene(), { signal });
-    // The keyup goes to another window if the user switches while holding space.
-    window.addEventListener('blur', () => this.#setSpaceHeld(false), { signal });
+    // The keyup goes to another window if the user switches while holding a key.
+    window.addEventListener(
+      'blur',
+      () => {
+        this.#setSpaceHeld(false);
+        this.finishNudge();
+      },
+      { signal },
+    );
   }
 
   #onPointerDown(event: PointerEvent): void {
@@ -814,6 +1000,7 @@ export class CanvasEngine {
     // Stops the autoscroll of the middle button on Windows.
     if (pan) event.preventDefault();
     this.finishEditing();
+    this.finishNudge();
     this.#activePointer = event.pointerId;
     this.#layers.overlay.setPointerCapture(event.pointerId);
     const pointer = this.#toPointer(event);

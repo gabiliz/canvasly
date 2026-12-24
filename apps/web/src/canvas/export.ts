@@ -1,0 +1,165 @@
+import type { CanvasElement } from '@canvasly/shared';
+import { createStore } from 'zustand/vanilla';
+import { releaseBindings } from './bindings.ts';
+import { MIN_ZOOM } from './camera.ts';
+import { elementBounds } from './elements.ts';
+import type { CanvasEngine } from './engine.ts';
+import { toSvg } from './export-svg.ts';
+import { type Bounds, expandBounds, unionBounds } from './geometry.ts';
+import { drawScene } from './renderer.ts';
+import { comparePaintOrder, Scene } from './scene.ts';
+import { baselineOffset, createMeasureText, type MeasureText, withText } from './text.ts';
+
+export type ExportFormat = 'png' | 'svg';
+
+const MARGIN = 20;
+const BACKGROUND = '#ffffff';
+/** `--forge-color-fg-default` of the light theme, which may not be the one on screen. */
+const TEXT_COLOR = '#181b21';
+
+const PNG_SCALE = 2;
+/** The smallest limits among current browsers, which are Safari's. */
+const MAX_CANVAS_SIDE = 16_384;
+const MAX_CANVAS_AREA = 8_192 * 8_192;
+
+const URL_LIFETIME = 60_000;
+
+const TOO_LARGE = {
+  png: 'This is too large for a PNG. Select a smaller part, or export it as SVG.',
+  svg: 'This is too large to export. Select a smaller part and try again.',
+};
+
+/** Why the last export gave no file, for `ExportNotice`. */
+export const exportFailure = createStore<string | null>(() => null);
+
+/** Its message is for the person. */
+class ExportError extends Error {}
+
+/** Downloads the selection, or the whole board when nothing is selected. */
+export async function exportBoard(engine: CanvasEngine, format: ExportFormat): Promise<void> {
+  exportFailure.setState(null, true);
+  try {
+    const selected = engine.selectedElements;
+    const elements = selected.length > 0 ? selected.sort(comparePaintOrder) : engine.elements;
+    if (elements.length === 0) return;
+    // The title can change while the file is made.
+    const name = fileName(document.title, format);
+    download(await createFile(elements, engine.fontFamily, format), name);
+  } catch (error) {
+    const reason =
+      error instanceof ExportError
+        ? error.message
+        : 'Something went wrong in the browser. Try again, or select a smaller part.';
+    exportFailure.setState(`Could not export the board. ${reason}`, true);
+  }
+}
+
+async function createFile(
+  elements: readonly CanvasElement[],
+  fontFamily: string,
+  format: ExportFormat,
+): Promise<Blob> {
+  const measure = createMeasureText(fontFamily);
+  const bounds = exportBounds(elements, measure);
+  // Coordinates can be any number, and the distance between two of them can be infinite.
+  if (!Number.isFinite(bounds.maxX - bounds.minX) || !Number.isFinite(bounds.maxY - bounds.minY))
+    throw new ExportError(TOO_LARGE[format]);
+  if (format === 'png') return toPng(elements, bounds, fontFamily, measure);
+
+  const context = document.createElement('canvas').getContext('2d');
+  if (!context) throw new Error('No 2D context');
+  const baseline = (fontSize: number) => {
+    context.font = `${fontSize}px ${fontFamily}`;
+    return baselineOffset(context, fontSize);
+  };
+  const style = { fontFamily, textColor: TEXT_COLOR, background: BACKGROUND, measure, baseline };
+  return new Blob([toSvg(elements, bounds, style)], { type: 'image/svg+xml' });
+}
+
+function exportBounds(elements: readonly CanvasElement[], measure: MeasureText): Bounds {
+  const painted = elements.map((element) =>
+    // Its size comes from the fonts of whoever wrote it, and it is drawn with the ones here.
+    elementBounds(element.type === 'text' ? withText(element, element.text, measure) : element),
+  );
+  // There is at least one element.
+  return expandBounds(unionBounds(painted) as Bounds, MARGIN);
+}
+
+/** At twice the size, or as large as the browser can make it. */
+async function toPng(
+  elements: readonly CanvasElement[],
+  bounds: Bounds,
+  fontFamily: string,
+  measure: MeasureText,
+): Promise<Blob> {
+  // The arrows are already resolved, and what they point at may not be in the selection.
+  const scene = new Scene(elements.map((element) => releaseBindings(element, new Set())));
+  const style = { fontFamily, textColor: TEXT_COLOR, gridColor: '', measure };
+  // Browsers do not say what their limit is, and it can also depend on the memory that is left.
+  for (let scale = pngScale(bounds); scale >= MIN_ZOOM; scale /= 2) {
+    const canvas = drawAt(scale, scene, bounds, style);
+    const blob = canvas && (await new Promise<Blob | null>((done) => canvas.toBlob(done)));
+    if (blob) return blob;
+  }
+  // Smaller than the board can be on screen, so nothing would be recognizable.
+  throw new ExportError(TOO_LARGE.png);
+}
+
+/** The scale of the PNG that fits in the canvas of any current browser. */
+export function pngScale({ minX, minY, maxX, maxY }: Bounds): number {
+  const width = maxX - minX;
+  const height = maxY - minY;
+  return Math.min(
+    PNG_SCALE,
+    MAX_CANVAS_SIDE / Math.max(width, height),
+    // Two roots, because the area of a huge board can be infinite.
+    Math.sqrt(MAX_CANVAS_AREA / width) / Math.sqrt(height),
+  );
+}
+
+/** Returns `null` when the canvas is too large for the browser. */
+function drawAt(
+  scale: number,
+  scene: Scene,
+  { minX, minY, maxX, maxY }: Bounds,
+  style: Parameters<typeof drawScene>[3],
+): HTMLCanvasElement | null {
+  const size = { width: maxX - minX, height: maxY - minY };
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.floor(size.width * scale));
+  canvas.height = Math.max(1, Math.floor(size.height * scale));
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  drawScene({ context, size, pixelRatio: scale }, scene, { x: minX, y: minY, zoom: 1 }, style);
+  // Behind what is there, because `drawScene` starts by clearing everything.
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.globalCompositeOperation = 'destination-over';
+  context.fillStyle = BACKGROUND;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  // Some browsers draw nothing on a canvas that is too large, and do not say so.
+  const [, , , alpha] = context.getImageData(canvas.width - 1, canvas.height - 1, 1, 1).data;
+  return alpha === 255 ? canvas : null;
+}
+
+const MAX_NAME_LENGTH = 60;
+
+/** Without what file systems forbid, or what could hide the real extension. */
+export function fileName(title: string, format: ExportFormat): string {
+  const safe = title
+    .replace(/[\p{Cc}\p{Cs}\p{Bidi_Control}]/gu, '')
+    .replace(/[\\/:*?"<>|]/g, '-')
+    // Leading dots hide a file, and Windows drops the ones at the end.
+    .replace(/^[\s.]+/, '');
+  const short = [...safe].slice(0, MAX_NAME_LENGTH).join('');
+  return `${short.replace(/[\s.]+$/, '') || 'board'}.${format}`;
+}
+
+function download(file: Blob, name: string): void {
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  // The browser reads it after the click, and does not say when it has finished.
+  setTimeout(() => URL.revokeObjectURL(url), URL_LIFETIME);
+}

@@ -8,6 +8,7 @@ import { type Access, Provider } from './provider.ts';
 import { createPeer, stubServer } from './test-server.ts';
 
 const ANA = { id: '5b1f8a52-6c1e-4b8e-9d4c-2f1f3f0e7a11', name: 'Ana' };
+const EMPTY = { loaded: false, unsaved: false, refusal: null };
 const STATE = { user: ANA, cursor: null, view: { x: 0, y: 0, zoom: 1 } };
 
 beforeEach(() => {
@@ -20,7 +21,7 @@ beforeEach(() => {
   };
 });
 
-function setup({ canEdit = true, connected = true } = {}) {
+async function setup({ canEdit = true, connected = true } = {}) {
   const server = stubServer();
   const doc = new Y.Doc();
   const awareness = new Awareness(doc);
@@ -35,11 +36,14 @@ function setup({ canEdit = true, connected = true } = {}) {
     canEdit,
     checkAccess,
   });
+  provider.start(EMPTY);
   onTestFinished(() => {
     provider.destroy();
     doc.destroy();
   });
-  vi.advanceTimersByTime(0);
+  await vi.advanceTimersByTimeAsync(0);
+  // Of the first connection.
+  checkAccess.mockClear();
   if (connected) server.accept();
   const state = () => provider.store.getState();
   const edit = (key: string) => doc.getMap('elements').set(key, key);
@@ -64,8 +68,8 @@ const goOffline = (offline: boolean) => {
 };
 
 describe('sync', () => {
-  test('loads the board, sends edits and receives those of others', () => {
-    const { doc, edit, saved, server, state } = setup({ connected: false });
+  test('loads the board, sends edits and receives those of others', async () => {
+    const { doc, edit, saved, server, state } = await setup({ connected: false });
     server.doc.getMap('elements').set('before', 1);
     expect(state()).toEqual({ status: 'connecting', loaded: false, unsaved: false, refusal: null });
     server.accept();
@@ -83,7 +87,7 @@ describe('sync', () => {
   });
 
   test('edits made while disconnected are sent after reconnecting', async () => {
-    const { edit, saved, server, state } = setup();
+    const { edit, saved, server, state } = await setup();
     server.close(1006);
     expect(state().status).toBe('reconnecting');
     edit('one');
@@ -99,7 +103,7 @@ describe('sync', () => {
   });
 
   test('an edit is unsaved until the server answers after it, also when it was lost on the way', async () => {
-    const { edit, saved, server, state } = setup();
+    const { edit, saved, server, state } = await setup();
     server.answers = false;
     edit('lost');
     vi.advanceTimersByTime(1_000);
@@ -114,17 +118,17 @@ describe('sync', () => {
     expect(saved()).toEqual(['lost']);
   });
 
-  test('a viewer sends no document changes', () => {
-    const { server, edit, state } = setup({ canEdit: false });
+  test('a viewer sends no document changes', async () => {
+    const { server, edit, state } = await setup({ canEdit: false });
     edit('mine');
     vi.advanceTimersByTime(1_000);
     expect(server.received.map(({ kind }) => kind)).toEqual(['step 1']);
     expect(state()).toEqual({ status: 'connected', loaded: true, unsaved: false, refusal: null });
   });
 
-  test('a message that cannot be read is ignored', () => {
+  test('a message that cannot be read is ignored', async () => {
     const warn = vi.spyOn(console, 'warn').mockReturnValue();
-    const { server, state } = setup();
+    const { server, state } = await setup();
     server.send(new Uint8Array([1, 200]));
     server.send(new Uint8Array([0, 9]));
     server.send(new Uint8Array());
@@ -135,7 +139,7 @@ describe('sync', () => {
 
 describe('reconnecting', () => {
   test('waits longer each time, up to a limit', async () => {
-    const { server } = setup({ connected: false });
+    const { server } = await setup({ connected: false });
     const waits: number[] = [];
     while (waits.length < 9) {
       server.close(1006);
@@ -145,14 +149,14 @@ describe('reconnecting', () => {
   });
 
   test('the jitter takes away up to half of the wait', async () => {
-    const { server } = setup();
+    const { server } = await setup();
     vi.spyOn(Math, 'random').mockReturnValue(0);
     server.close(1006);
     expect(await timeToReconnect(server.sockets)).toBe(250);
   });
 
   test('only a stable connection makes the waits short again', async () => {
-    const { server } = setup();
+    const { server } = await setup();
     const waitAfter = async (connected: number) => {
       vi.advanceTimersByTime(connected);
       server.close(1006);
@@ -166,7 +170,7 @@ describe('reconnecting', () => {
   });
 
   test('going offline drops the connection, and going online connects at once', async () => {
-    const { server, state } = setup();
+    const { server, state } = await setup();
     goOffline(true);
     expect(state().status).toBe('offline');
     expect(server.socket.readyState).toBe(3);
@@ -181,7 +185,7 @@ describe('reconnecting', () => {
   });
 
   test('gives up on a connection that stopped answering', async () => {
-    const { server, state } = setup();
+    const { server, state } = await setup();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(state().status).toBe('connected');
     server.answers = false;
@@ -192,7 +196,7 @@ describe('reconnecting', () => {
   });
 
   test('destroying it closes the connection for good, after sending the last edit', async () => {
-    const { edit, provider, saved, server } = setup();
+    const { edit, provider, saved, server } = await setup();
     edit('one');
     edit('two');
     provider.destroy();
@@ -203,8 +207,8 @@ describe('reconnecting', () => {
     expect(server.sockets).toHaveLength(1);
   });
 
-  test('mounting twice, as React does in strict mode, opens one connection', () => {
-    const { provider, server } = setup();
+  test('mounting twice, as React does in strict mode, opens one connection', async () => {
+    const { provider, server } = await setup();
     expect(server.sockets).toHaveLength(1);
     const again = new Provider({
       url: '',
@@ -213,6 +217,7 @@ describe('reconnecting', () => {
       canEdit: true,
       checkAccess: async () => 'granted',
     });
+    again.start(EMPTY);
     again.destroy();
     vi.advanceTimersByTime(60_000);
     expect(server.sockets).toHaveLength(1);
@@ -224,7 +229,7 @@ describe('close codes', () => {
   test.each(['unauthenticated', 'accessChanged', 'notFound'] as const)(
     '%s checks the access and connects again, waiting longer each time',
     async (reason) => {
-      const { checkAccess, edit, saved, server, state } = setup();
+      const { checkAccess, edit, saved, server, state } = await setup();
       server.close(CLOSE_CODES[reason]);
       edit('meanwhile');
       expect(await timeToReconnect(server.sockets)).toBe(500);
@@ -238,7 +243,7 @@ describe('close codes', () => {
   );
 
   test('stops when the edits are too big, and they stay unsaved', async () => {
-    const { edit, server, state } = setup();
+    const { edit, server, state } = await setup();
     edit('big');
     server.close(1009);
     edit('more');
@@ -250,7 +255,7 @@ describe('close codes', () => {
   });
 
   test('rateLimited waits longer', async () => {
-    const { server } = setup();
+    const { server } = await setup();
     server.close(CLOSE_CODES.rateLimited);
     expect(await timeToReconnect(server.sockets)).toBe(4_000);
   });
@@ -260,7 +265,7 @@ describe('checking the access', () => {
   test.each(['signedOut', 'otherAccount', 'noAccess', 'viewOnly'] as const)(
     '%s keeps the edits here, and coming back to the tab checks at once',
     async (refusal) => {
-      const { checkAccess, edit, saved, server, state } = setup();
+      const { checkAccess, edit, saved, server, state } = await setup();
       checkAccess.mockResolvedValue(refusal);
       // As after any problem: the cookies can belong to someone else by now.
       server.close(1006);
@@ -281,14 +286,14 @@ describe('checking the access', () => {
   );
 
   test('finds out by itself, without the tab being used', async () => {
-    const { checkAccess, server } = setup();
+    const { checkAccess, server } = await setup();
     checkAccess.mockResolvedValueOnce('signedOut');
     server.close(CLOSE_CODES.unauthenticated);
     expect(await timeToReconnect(server.sockets)).toBe(1_500);
   });
 
   test('no answer is not a refusal, and does not connect either', async () => {
-    const { checkAccess, server, state } = setup();
+    const { checkAccess, server, state } = await setup();
     checkAccess.mockRejectedValueOnce(new Error('Network'));
     server.close(CLOSE_CODES.unauthenticated);
     await vi.advanceTimersByTimeAsync(500);
@@ -298,7 +303,7 @@ describe('checking the access', () => {
   });
 
   test('only the last check counts, and none after leaving the board', async () => {
-    const { checkAccess, provider, server } = setup();
+    const { checkAccess, provider, server } = await setup();
     const answers: ((access: Access) => void)[] = [];
     checkAccess.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
     server.close(1006);
@@ -317,8 +322,8 @@ describe('checking the access', () => {
 });
 
 describe('awareness', () => {
-  test('is throttled, with document edits, and the last state arrives', () => {
-    const { awareness, edit, server } = setup();
+  test('is throttled, with document edits, and the last state arrives', async () => {
+    const { awareness, edit, server } = await setup();
     server.received.length = 0;
     for (let i = 1; i <= 400; i++) {
       awareness.setLocalState({ ...STATE, cursor: { x: i, y: 0 } });
@@ -339,15 +344,15 @@ describe('awareness', () => {
     expect(server.clientStates).toMatchObject([{ cursor: { x: 400 } }]);
   });
 
-  test('nothing is sent before there is a state', () => {
-    const { server } = setup({ connected: false });
+  test('nothing is sent before there is a state', async () => {
+    const { server } = await setup({ connected: false });
     server.accept();
     vi.advanceTimersByTime(1_000);
     expect(server.count('awareness')).toBe(0);
   });
 
   test('after reconnecting, both sides see each other again without anyone moving', async () => {
-    const { awareness, server } = setup();
+    const { awareness, server } = await setup();
     awareness.setLocalState(STATE);
     vi.advanceTimersByTime(50);
     const bruno = createPeer(server, { ...ANA, name: 'Bruno' });
@@ -365,8 +370,8 @@ describe('awareness', () => {
   });
 });
 
-test('warns before leaving only while there are unsaved edits', () => {
-  const { edit, provider } = setup();
+test('warns before leaving only while there are unsaved edits', async () => {
+  const { edit, provider } = await setup();
   const unsent = createStore(() => false);
   provider.store.subscribe(({ unsaved }) => unsent.setState(unsaved, true));
   onTestFinished(warnBeforeLeaving(unsent));

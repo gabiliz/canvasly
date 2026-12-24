@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { loginSchema, registerSchema, type User } from '@canvasly/shared';
-import { hash, verify } from 'argon2';
+import { hash, needsRehash, verify } from 'argon2';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { ACCESS_COOKIE, ACCESS_TOKEN_SECONDS, signAccessToken } from '../access.ts';
 import type { Deps } from '../deps.ts';
@@ -18,6 +18,9 @@ import {
 } from './sessions.ts';
 
 export const REFRESH_COOKIE = 'canvasly_refresh';
+
+/** The minimum that OWASP recommends for argon2id, in KiB. See docs/adr/0009-password-hashing-cost.md. */
+const HASH_COST = { memoryCost: 19_456, timeCost: 2, parallelism: 1 } as const;
 
 /** Requests per minute from one address, which a whole office or school can share. */
 const RATE_LIMITS = { register: 10, login: 20, refresh: 60 } as const;
@@ -51,12 +54,15 @@ export function authRoutes(deps: Deps): FastifyPluginAsync {
 
   return async (app) => {
     // Checked when the email is unknown, so that the answer takes as long as for a wrong password.
-    const unknownUserHash = await hash(randomBytes(32));
+    const unknownUserHash = await hash(randomBytes(32), HASH_COST);
 
     app.post('/auth/register', limited('register'), async (request, reply): Promise<User> => {
       const { email, name, password } = registerSchema.parse(request.body);
       const user = await db.user
-        .create({ data: { email, name, passwordHash: await hash(password) }, select: publicUser })
+        .create({
+          data: { email, name, passwordHash: await hash(password, HASH_COST) },
+          select: publicUser,
+        })
         .catch(
           onDbError(
             UNIQUE_VIOLATION,
@@ -77,7 +83,18 @@ export function authRoutes(deps: Deps): FastifyPluginAsync {
       const matches = await verify(found?.passwordHash ?? unknownUserHash, password);
       if (!found || !matches)
         throw new HttpError(401, 'invalid_credentials', 'The email or the password is wrong.');
-      const { passwordHash: _, ...user } = found;
+      const { passwordHash, ...user } = found;
+      if (needsRehash(passwordHash, HASH_COST)) {
+        // Only if it is still the same, so that this never undoes a newer password.
+        await db.user
+          .updateMany({
+            where: { id: user.id, passwordHash },
+            data: { passwordHash: await hash(password, HASH_COST) },
+          })
+          .catch((error: unknown) => {
+            request.log.error({ err: error }, 'could not update a password hash');
+          });
+      }
       await setCookies(reply, user, await startSession(deps, user.id));
       return user;
     });

@@ -11,7 +11,16 @@ import { stubCanvas } from '../test-canvas.ts';
 import { rectangle } from '../test-elements.ts';
 import { CollaborativeBoard } from './collaborative-board.tsx';
 import type { Access } from './provider.ts';
-import { createPeer, stubServer } from './test-server.ts';
+import { stubDisk } from './test-disk.ts';
+import { createPeer, type FakeServer, stubServer } from './test-server.ts';
+
+vi.mock('./disk.ts', async (original) => ({
+  ...(await original<typeof import('./disk.ts')>()),
+  getDisk: (await import('./test-disk.ts')).getFakeDisk,
+}));
+vi.mock('./attached-copy.ts', async () => ({
+  attachCopy: (await import('./test-disk.ts')).attachFakeCopy,
+}));
 
 const ANA = { id: '5b1f8a52-6c1e-4b8e-9d4c-2f1f3f0e7a11', name: 'Ana', email: 'ana@example.com' };
 const BRUNO = { id: 'c0a1b2c3-1111-4222-8333-444455556666', name: 'Bruno' };
@@ -38,6 +47,8 @@ function Page({ roles, ...props }: PageProps) {
       <Link to="/other">Leave</Link>
       <CollaborativeBoard
         boardId="a board"
+        title="Plans"
+        refusal={null}
         role={useStore(roles)}
         user={ANA}
         onDiscard={() => {}}
@@ -47,7 +58,7 @@ function Page({ roles, ...props }: PageProps) {
   );
 }
 
-function setup(role: Role = 'editor') {
+async function setup(role: Role = 'editor') {
   stubCanvas({ width: 800, height: 600 });
   const server = stubServer();
   server.doc.getMap('elements').set('rectangle', new Y.Map(Object.entries(rectangle)));
@@ -63,7 +74,8 @@ function setup(role: Role = 'editor') {
       <RouterProvider router={router} />
     </StrictMode>,
   );
-  wait(0);
+  // The page checks who is signed in before it connects.
+  await act(() => vi.advanceTimersByTimeAsync(0));
   return {
     checkAccess,
     container,
@@ -88,21 +100,21 @@ async function expectNoViolations(container: HTMLElement) {
 }
 
 test('opens one connection and shows the board once it is loaded', async () => {
-  const { accept, container, server } = setup();
+  const { accept, container, server } = await setup();
   expect(server.sockets.map(({ url }) => url)).toEqual([
     `ws://${window.location.host}/ws/boards/a%20board`,
   ]);
   expect(screen.getByRole('status').textContent).toBe('Loading the board…');
   expect(container.querySelector('canvas')).toBeNull();
   accept();
-  expect(screen.getByText('1 elements on the board')).toBeDefined();
+  expect(screen.getByText('1 element on the board')).toBeDefined();
   expect(screen.getByText('Connected')).toBeDefined();
   expect(screen.getByRole('button', { name: '1 person here' })).toBeDefined();
   await expectNoViolations(container);
 });
 
-test('draws on the board of everyone', () => {
-  const { accept, container, server } = setup();
+test('draws on the board of everyone', async () => {
+  const { accept, container, server } = await setup();
   accept();
   fireEvent.keyDown(document.body, { key: 'r' });
   const overlay = container.querySelectorAll('canvas')[1] as HTMLCanvasElement;
@@ -116,7 +128,7 @@ test('draws on the board of everyone', () => {
 });
 
 test('short interruptions are shown but not announced', async () => {
-  const { accept, announced, server } = setup();
+  const { accept, announced, server } = await setup();
   accept();
   act(() => server.close(1006));
   expect(screen.getByText('Reconnecting…')).toBeDefined();
@@ -134,7 +146,7 @@ test('short interruptions are shown but not announced', async () => {
 });
 
 test('asks before leaving with edits that were not sent', async () => {
-  const { accept, server } = setup();
+  const { accept, server } = await setup();
   accept();
   const leave = () => fireEvent.click(screen.getByText('Leave'));
   act(() => server.close(1006));
@@ -152,8 +164,83 @@ test('asks before leaving with edits that were not sent', async () => {
   expect(screen.getByText('Another page')).toBeDefined();
 });
 
-test('waits for the last edits to be sent, without asking', () => {
-  const { accept, server } = setup();
+test('leaves without asking when the edits are on disk, and says that they are', async () => {
+  const disk = stubDisk();
+  const { accept, container, server } = await setup();
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  accept();
+  act(() => server.close(1006));
+  const finish = disk.pauseWrites();
+  fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
+  fireEvent.keyDown(document.body, { key: 'd', ctrlKey: true });
+  expect(screen.getByText(/^Changes are saved on this device/)).toBeDefined();
+  await expectNoViolations(container);
+  vi.useFakeTimers();
+  fireEvent.click(screen.getByText('Leave'));
+  // It takes a moment, which is not worth a question.
+  expect(screen.queryByText('Another page')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await act(finish);
+  expect(screen.getByText('Another page')).toBeDefined();
+});
+
+test('asks before leaving when the disk takes too long', async () => {
+  const disk = stubDisk();
+  const { accept, server } = await setup();
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  accept();
+  act(() => server.close(1006));
+  disk.pauseWrites();
+  fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
+  fireEvent.keyDown(document.body, { key: 'd', ctrlKey: true });
+  fireEvent.click(screen.getByText('Leave'));
+  wait(1_000);
+  expect(screen.getByRole('dialog', { name: 'Leave without saving?' })).toBeDefined();
+});
+
+test('Back without a connection saves the text on this device', async () => {
+  const disk = stubDisk();
+  const { accept, container, router, server } = await setup();
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  accept();
+  act(() => server.close(1006));
+  typeNote(container, 'Long');
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
+  await act(() => router.navigate('/other'));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(screen.getByText('Another page')).toBeDefined();
+  expect(disk.marks({ userId: ANA.id, boardId: 'a board' })).toHaveLength(1);
+});
+
+test('waits for the last edits to be sent also when they are on disk', async () => {
+  stubDisk();
+  const { accept, server } = await setup();
+  accept();
+  fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
+  fireEvent.keyDown(document.body, { key: 'Delete' });
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  fireEvent.click(screen.getByText('Leave'));
+  expect(screen.queryByText('Another page')).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(300));
+  expect(screen.getByText('Another page')).toBeDefined();
+  expect(server.doc.getMap('elements').size).toBe(0);
+});
+
+test('Back keeps a move with an arrow key that was not released', async () => {
+  const { accept, router, server } = await setup();
+  accept();
+  const x = () => (server.doc.getMap('elements').get('rectangle') as Y.Map<unknown>).get('x');
+  const before = Number(x());
+  fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
+  fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+  await act(() => router.navigate('/other'));
+  await act(() => vi.advanceTimersByTimeAsync(300));
+  expect(screen.getByText('Another page')).toBeDefined();
+  expect(x()).toBe(before + 5);
+});
+
+test('waits for the last edits to be sent, without asking', async () => {
+  const { accept, server } = await setup();
   accept();
   fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
   fireEvent.keyDown(document.body, { key: 'Delete' });
@@ -165,8 +252,8 @@ test('waits for the last edits to be sent, without asking', () => {
   expect(server.doc.getMap('elements').size).toBe(0);
 });
 
-test('asks when sending the last edits takes too long', () => {
-  const { accept, server } = setup();
+test('asks when sending the last edits takes too long', async () => {
+  const { accept, server } = await setup();
   accept();
   server.answers = false;
   fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
@@ -190,11 +277,11 @@ function typeNote(container: HTMLElement, text: string) {
   if (text) fireEvent.change(field, { target: { value: text } });
 }
 
-const notes = (server: ReturnType<typeof setup>['server']) =>
+const notes = (server: FakeServer) =>
   Object.values(server.doc.getMap('elements').toJSON()).flatMap(({ text }) => text ?? []);
 
-test('text being typed is unsent for the page and for the browser', () => {
-  const { accept, container, onUnsentChange } = setup();
+test('text being typed is unsent for the page and for the browser', async () => {
+  const { accept, container, onUnsentChange } = await setup();
   accept();
   const isWarned = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
   typeNote(container, '');
@@ -212,7 +299,7 @@ test('text being typed is unsent for the page and for the browser', () => {
 });
 
 test('Back finishes the text and sends it, without asking', async () => {
-  const { accept, container, router, server } = setup();
+  const { accept, container, router, server } = await setup();
   accept();
   typeNote(container, 'Long');
   await act(() => router.navigate('/other'));
@@ -223,7 +310,7 @@ test('Back finishes the text and sends it, without asking', async () => {
 });
 
 test('Back without a connection keeps the text and asks', async () => {
-  const { accept, container, router, server } = setup();
+  const { accept, container, router, server } = await setup();
   accept();
   act(() => server.close(1006));
   typeNote(container, 'Long');
@@ -239,7 +326,7 @@ test.each([
   ['noAccess', /^This board was deleted/, 'button', 'Discard my last changes'],
   ['viewOnly', /^You can only view this board now/, 'button', 'Discard my last changes'],
 ] as const)('%s: says why the edits are still here', async (refusal, text, role, name) => {
-  const { accept, checkAccess, container, server } = setup();
+  const { accept, checkAccess, container, server } = await setup();
   accept();
   checkAccess.mockResolvedValue(refusal);
   act(() => server.close(1006));
@@ -257,22 +344,21 @@ test.each([
 });
 
 test('says in plain words that the edits are too big to send', async () => {
-  const { accept, announced, container, server } = setup();
+  const { accept, container, server } = await setup();
   accept();
   fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
   fireEvent.keyDown(document.body, { key: 'd', ctrlKey: true });
   act(() => server.close(1009));
   expect(screen.getByText('Changes not sent')).toBeDefined();
-  expect(screen.getByText(/^Your last changes are too big to send/)).toBeDefined();
+  expect(screen.getByRole('alert').textContent).toMatch(/too big to send.*lost if you leave/);
+  expect(screen.getByRole('button', { name: 'Discard my last changes' })).toBeDefined();
   // The work is still there, to copy what is worth keeping.
   expect(screen.getByText('2 elements on the board')).toBeDefined();
-  wait(2_000);
-  expect(announced()).toContain('too big to send');
   await expectNoViolations(container);
 });
 
 test('follows someone from the list, and Escape stops', async () => {
-  const { accept, announced, container, server } = setup();
+  const { accept, announced, container, server } = await setup();
   accept();
   const bruno = createPeer(server, BRUNO);
   act(() => bruno.move({ view: { x: 1_000, y: 0, zoom: 2 } }));
@@ -298,8 +384,8 @@ test('follows someone from the list, and Escape stops', async () => {
   await expectNoViolations(container);
 });
 
-test('keys and copies inside a dialog are not for the board', () => {
-  const { accept } = setup();
+test('keys and copies inside a dialog are not for the board', async () => {
+  const { accept } = await setup();
   accept();
   fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
   fireEvent.click(screen.getByRole('button', { name: '1 person here' }));
@@ -308,13 +394,13 @@ test('keys and copies inside a dialog are not for the board', () => {
   const setData = vi.fn();
   fireEvent.cut(dialog, { clipboardData: { setData } });
   expect(setData).not.toHaveBeenCalled();
-  expect(screen.getByText('1 elements on the board')).toBeDefined();
+  expect(screen.getByText('1 element on the board')).toBeDefined();
   fireEvent.keyDown(document.body, { key: 'Delete' });
   expect(screen.getByText('0 elements on the board')).toBeDefined();
 });
 
 test('a viewer has no way to edit in the interface', async () => {
-  const { accept, container, server } = setup('viewer');
+  const { accept, container, server } = await setup('viewer');
   accept();
   expect(screen.getByText('View only')).toBeDefined();
   expect(screen.queryByRole('group', { name: 'Tools' })).toBeNull();
@@ -322,7 +408,7 @@ test('a viewer has no way to edit in the interface', async () => {
   fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
   fireEvent.keyDown(document.body, { key: 'Delete' });
   fireEvent.keyDown(document.body, { key: 'd', ctrlKey: true });
-  expect(screen.getByText('1 elements on the board')).toBeDefined();
+  expect(screen.getByText('1 element on the board')).toBeDefined();
   const setData = vi.fn();
   fireEvent.copy(document.body, { clipboardData: { setData } });
   expect(setData).toHaveBeenCalledOnce();
@@ -336,16 +422,16 @@ test('a viewer has no way to edit in the interface', async () => {
   await expectNoViolations(container);
 });
 
-test('a new role starts over without what the server refused', () => {
-  const { accept, server, setRole } = setup();
+test('a new role starts over without what the server refused', async () => {
+  const { accept, server, setRole } = await setup();
   accept();
   act(() => server.close(CLOSE_CODES.accessChanged));
   fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
   fireEvent.keyDown(document.body, { key: 'Delete' });
   expect(screen.getByText('0 elements on the board')).toBeDefined();
   setRole('viewer');
-  wait(0);
+  await act(() => vi.advanceTimersByTimeAsync(0));
   accept();
-  expect(screen.getByText('1 elements on the board')).toBeDefined();
+  expect(screen.getByText('1 element on the board')).toBeDefined();
   expect(screen.getByText('View only')).toBeDefined();
 });

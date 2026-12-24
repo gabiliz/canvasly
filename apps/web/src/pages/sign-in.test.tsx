@@ -27,7 +27,7 @@ test('signing in goes back to the page that asked for it', async () => {
   });
   const { address } = renderApp(`/boards/${board.id}`);
   await screen.findByRole('heading', { name: 'Sign in' });
-  expect(document.title).toBe('Sign in – Canvasly');
+  await waitFor(() => expect(document.title).toBe('Sign in – Canvasly'));
   await expectNoViolations();
   type(/Email/, 'ana@example.com');
   type(/Password/, 'a long password');

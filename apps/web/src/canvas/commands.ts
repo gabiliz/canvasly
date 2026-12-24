@@ -1,5 +1,8 @@
 import type { BoardState, CanvasEngine } from './engine.ts';
+import { exportBoard } from './export.ts';
+import type { Point } from './geometry.ts';
 import type { Tool } from './machine.ts';
+import { GRID_SIZE } from './snapping.ts';
 
 interface Shortcut {
   /** As in `KeyboardEvent.key`, in lower case. */
@@ -13,7 +16,7 @@ interface Shortcut {
 export interface BoardCommand {
   readonly id: string;
   readonly label: string;
-  /** The first one is shown. The others are common alternatives. */
+  /** The first one is shown, if any. The others are common alternatives. */
   readonly shortcuts: readonly Shortcut[];
   readonly run: (engine: CanvasEngine) => void;
   readonly isEnabled?: (state: BoardState) => boolean;
@@ -26,6 +29,7 @@ export function isEnabled({ edits, isEnabled }: BoardCommand, state: BoardState)
 }
 
 const ZOOM_STEP = 1.25;
+const hasElements = ({ elementCount }: BoardState) => elementCount > 0;
 const hasSelection = ({ selection }: BoardState) => selection.size > 0;
 
 const tool = (value: Tool, label: string, key: string): BoardCommand & { tool: Tool } => ({
@@ -46,6 +50,19 @@ export const TOOL_COMMANDS = [
   tool('text', 'Text', 't'),
   tool('sticky', 'Sticky note', 's'),
 ];
+
+/** Whether the current tool can work without a pointer. A freehand stroke cannot. */
+export const canAddInMiddle = ({ tool }: BoardState): boolean =>
+  tool !== 'select' && tool !== 'freehand';
+
+export const ADD_IN_MIDDLE: BoardCommand = {
+  id: 'add-in-middle',
+  label: 'Add to the middle of the screen',
+  shortcuts: [{ key: 'enter' }],
+  run: (engine) => engine.addInMiddle(),
+  edits: true,
+  isEnabled: canAddInMiddle,
+};
 
 export const UNDO: BoardCommand = {
   id: 'undo',
@@ -105,6 +122,7 @@ export const TOGGLE_GRID: BoardCommand = {
 
 export const COMMANDS: readonly BoardCommand[] = [
   ...TOOL_COMMANDS,
+  ADD_IN_MIDDLE,
   UNDO,
   REDO,
   {
@@ -135,13 +153,28 @@ export const COMMANDS: readonly BoardCommand[] = [
     shortcuts: [{ key: 'enter' }],
     run: (engine) => engine.editSelection(),
     edits: true,
-    isEnabled: ({ selection }) => selection.size === 1,
+    // With another tool, Enter adds an element.
+    isEnabled: ({ selection, tool }) => selection.size === 1 && tool === 'select',
   },
   ZOOM_IN,
   ZOOM_OUT,
   ZOOM_RESET,
   ZOOM_FIT,
   TOGGLE_GRID,
+  {
+    id: 'export-png',
+    label: 'Export as PNG',
+    shortcuts: [],
+    run: (engine) => void exportBoard(engine, 'png'),
+    isEnabled: hasElements,
+  },
+  {
+    id: 'export-svg',
+    label: 'Export as SVG',
+    shortcuts: [],
+    run: (engine) => void exportBoard(engine, 'svg'),
+    isEnabled: hasElements,
+  },
 ];
 
 const PALETTE_SHORTCUT: Shortcut = { key: 'k', mod: true };
@@ -163,12 +196,30 @@ export function runShortcut(
   // Enter presses the focused button or follows the focused link.
   if (event.key === 'Enter' && event.target instanceof Element && event.target.closest('button, a'))
     return false;
-  const command = COMMANDS.find(({ shortcuts }) =>
+  const commands = COMMANDS.filter(({ shortcuts }) =>
     shortcuts.some((shortcut) => matches(event, shortcut)),
   );
-  if (!command) return false;
-  if (isEnabled(command, engine.store.getState())) command.run(engine);
-  return true;
+  // Holding Enter would add an element, and then open its text.
+  if (event.key === 'Enter' && event.repeat) return commands.length > 0;
+  commands.find((command) => isEnabled(command, engine.store.getState()))?.run(engine);
+  return commands.length > 0;
+}
+
+const DIRECTIONS: Readonly<Record<string, Point>> = {
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+};
+/** In world units, so four small steps are one square of the grid. */
+const SMALL_STEP = GRID_SIZE / 4;
+
+/** How far an arrow key moves the selection, or `null` for another key. */
+export function nudgeOf({ key, shiftKey }: Pick<KeyboardEvent, 'key' | 'shiftKey'>): Point | null {
+  const direction = DIRECTIONS[key];
+  if (!direction) return null;
+  const step = shiftKey ? GRID_SIZE : SMALL_STEP;
+  return { x: direction.x * step, y: direction.y * step };
 }
 
 function matches(event: KeyboardEvent, { key, mod = false, shift = false }: Shortcut): boolean {
@@ -178,7 +229,7 @@ function matches(event: KeyboardEvent, { key, mod = false, shift = false }: Shor
   return event.shiftKey === shift || !/^[a-z]/.test(key);
 }
 
-const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
+export const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 export function shortcutLabel({ shortcuts: [shortcut] }: BoardCommand): string {
   return shortcut ? formatShortcut(shortcut) : '';

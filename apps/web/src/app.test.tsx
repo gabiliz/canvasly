@@ -25,7 +25,7 @@ test('draws with a shortcut, then undoes from the toolbar', async () => {
   fireEvent.keyDown(document.body, { key: 'r' });
   expect(screen.getByRole('button', { name: 'Rectangle' }).ariaPressed).toBe('true');
   click(300, 300);
-  expect(screen.getByText('1 elements on the board')).toBeDefined();
+  expect(screen.getByText('1 element on the board')).toBeDefined();
   fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
   expect(screen.getByText('0 elements on the board')).toBeDefined();
   await expectNoViolations();

@@ -2,7 +2,7 @@ import type { CanvasElement, RectangleElement } from '@canvasly/shared';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import * as Y from 'yjs';
 import { stubCanvas } from '../test-canvas.ts';
-import { rectangle, sticky } from '../test-elements.ts';
+import { arrow, rectangle, sticky } from '../test-elements.ts';
 import { screenToWorld } from './camera.ts';
 import { BoardDocument } from './document.ts';
 import { CanvasEngine } from './engine.ts';
@@ -217,6 +217,110 @@ describe('drawing', () => {
   });
 });
 
+describe('without a pointer', () => {
+  const release = (key = 'ArrowRight') => window.dispatchEvent(new KeyboardEvent('keyup', { key }));
+
+  test('a key that is held moves by many steps and is one undo step', () => {
+    const { board, engine } = setup();
+    engine.select(['middle']);
+    for (let repeat = 0; repeat < 30; repeat++) expect(engine.nudge({ x: 5, y: 0 })).toBe(true);
+    expect(board.canUndo).toBe(false);
+    release();
+    expect(board.elements.get('middle')).toMatchObject({ x: 5_150, y: 0 });
+    engine.undo();
+    expect(board.elements.get('middle')).toMatchObject({ x: 5_000, y: 0 });
+    expect(board.canUndo).toBe(false);
+  });
+
+  test('a move ends when the window loses the keyboard, and before another action', () => {
+    const { board, engine } = setup();
+    engine.select(['middle']);
+    engine.nudge({ x: 5, y: 0 });
+    window.dispatchEvent(new Event('blur'));
+    expect(board.elements.get('middle')).toMatchObject({ x: 5_005 });
+    engine.nudge({ x: 5, y: 0 });
+    engine.undo();
+    expect(board.elements.get('middle')).toMatchObject({ x: 5_005 });
+  });
+
+  test('Escape while the key is held puts the element back', () => {
+    const { board, engine } = setup();
+    engine.select(['middle']);
+    engine.nudge({ x: 5, y: 0 });
+    engine.cancel();
+    release();
+    expect(board.elements.get('middle')).toMatchObject({ x: 5_000 });
+    expect(engine.nudge({ x: 5, y: 0 })).toBe(true);
+  });
+
+  test('there is nothing to move without a selection or during a drag', () => {
+    const { board, engine, send } = setup();
+    expect(engine.nudge({ x: 5, y: 0 })).toBe(false);
+    send('pointerdown', 400, 300);
+    send('pointermove', 460, 320, { ctrlKey: true });
+    expect(engine.nudge({ x: 5, y: 0 })).toBe(false);
+    release();
+    send('pointerup', 460, 320, { ctrlKey: true });
+    expect(board.elements.get('middle')).toMatchObject({ x: 5_060, y: 20 });
+  });
+
+  test('the element with the focus comes into view, and one in view does not move the camera', () => {
+    const { camera, engine } = setup();
+    const before = camera();
+    engine.goToElement('middle');
+    expect(camera()).toBe(before);
+    engine.goToElement('left');
+    // Its left side is 80 pixels from the edge of the screen.
+    expect(camera()).toEqual({ x: -80, y: -250, zoom: 1 });
+    // Also while it moves.
+    engine.select(['left']);
+    engine.nudge({ x: -20, y: 0 });
+    release();
+    expect(camera().x).toBe(-100);
+  });
+
+  test('moving without the list leaves the camera alone, so it does not end following', () => {
+    const { camera, engine } = setup();
+    const before = camera();
+    engine.select(['middle']);
+    engine.nudge({ x: 3_000, y: 0 });
+    release();
+    expect(camera()).toBe(before);
+  });
+
+  test('adds what the tool draws in the middle, and the next one beside it', () => {
+    const { board, engine, last, selection } = setup([]);
+    engine.setTool('rectangle');
+    engine.addInMiddle();
+    expect(last()).toMatchObject({ type: 'rectangle', x: 330, y: 255 });
+    expect(selection()).toEqual([last()?.id]);
+    engine.setTool('ellipse');
+    engine.addInMiddle();
+    expect(last()).toMatchObject({ type: 'ellipse', x: 350, y: 275 });
+    engine.setTool('sticky');
+    engine.addInMiddle();
+    engine.updateText('Hi');
+    engine.finishEditing();
+    expect(last()).toMatchObject({ type: 'sticky', text: 'Hi' });
+    engine.setTool('freehand');
+    engine.addInMiddle();
+    expect(board.elements.size).toBe(3);
+  });
+
+  test('an arrow connects the two selected elements', () => {
+    const { engine, last } = setup([...SQUARES, arrow]);
+    engine.select(['right', 'left']);
+    engine.setTool('arrow');
+    engine.addInMiddle();
+    expect(last()).toMatchObject({ type: 'arrow', startBinding: 'right', endBinding: 'left' });
+    // Nothing can be attached to an arrow.
+    engine.select(['left', 'arrow']);
+    engine.setTool('arrow');
+    engine.addInMiddle();
+    expect(last()).toMatchObject({ type: 'arrow', startBinding: null, endBinding: null });
+  });
+});
+
 test('duplicating and pasting add copies and select them', () => {
   const { board, engine, selection, send } = setup([sticky]);
   engine.selectAll();
@@ -336,10 +440,13 @@ describe('read-only', () => {
     const all = () => [...board.elements.values()];
     engine.selectAll();
     engine.deleteSelection();
+    expect(engine.nudge({ x: 5, y: 0 })).toBe(false);
+    engine.finishNudge();
     engine.duplicateSelection();
     engine.paste([sticky]);
     engine.setTool('rectangle');
     expect(engine.store.getState().tool).toBe('select');
+    engine.addInMiddle();
     drag([100, 100], [180, 160]);
     engine.zoomToFit();
     engine.selectAll();
