@@ -86,6 +86,15 @@ interface ProviderOptions {
   readonly checkAccess: () => Promise<Access>;
 }
 
+/** What is known before the first connection. */
+export interface Start {
+  /** The document already has the board, from this device. */
+  readonly loaded: boolean;
+  /** Some of it may not have reached the server. */
+  readonly unsaved: boolean;
+  readonly refusal: Refusal | null;
+}
+
 /**
  * Keeps a Yjs document and its awareness in sync with the server, and connects again by itself. See
  * "WebSocket" in docs/contracts/collaboration.md.
@@ -126,14 +135,25 @@ export class Provider {
       unsaved: false,
       refusal: null,
     }));
-    options.doc.on('update', this.#onDocUpdate);
-    options.awareness.on('update', this.#onAwarenessUpdate);
+  }
+
+  /** What is in the document by now does not count as an edit. */
+  start({ loaded, unsaved, refusal }: Start): void {
+    if (this.#stopped) return;
+    const { doc, awareness } = this.#options;
+    if (unsaved) this.#edits++;
+    this.store.setState({ loaded, unsaved, refusal });
+    doc.on('update', this.#onDocUpdate);
+    awareness.on('update', this.#onAwarenessUpdate);
     const { signal } = this.#abort;
     window.addEventListener('online', () => this.#onOnline(), { signal });
     window.addEventListener('offline', () => this.#onOffline(), { signal });
     window.addEventListener('focus', () => this.#onFocus(), { signal });
     // Not right now, because React's strict mode mounts everything twice.
-    this.#reconnectTimer = setTimeout(() => this.#connect());
+    // And what comes from this device needs the same check as after losing a connection.
+    this.#reconnectTimer = setTimeout(() =>
+      loaded || unsaved ? void this.#reconnect() : this.#connect(),
+    );
   }
 
   destroy(): void {
@@ -257,7 +277,8 @@ export class Provider {
 
   /**
    * The browser sends the cookies of whoever is signed in now, who may not be the person who made
-   * the edits. So the page checks before every connection after the first.
+   * the edits. So the page checks before every connection, except the first one of a board that is
+   * still empty here.
    */
   async #reconnect(): Promise<void> {
     clearTimeout(this.#reconnectTimer);

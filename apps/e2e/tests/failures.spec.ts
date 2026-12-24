@@ -25,24 +25,18 @@ async function expectStored(people: Person[], boardId: string, count: number) {
   await first.expectElements(count);
 }
 
-test('edits made offline arrive after reconnecting, and leaving without them asks first', async ({
-  arrive,
-}) => {
+test('edits made offline arrive after reconnecting', async ({ arrive }) => {
   const { ana, bruno } = await openTogether(arrive);
   await bruno.context.setOffline(true);
   await bruno.expectStatus('Offline');
   await bruno.draw({ x: 600, y: 300 });
-  await expect(bruno.page.getByText('Changes will be sent later')).toBeVisible();
+  await expect(bruno.page.getByText(/^Changes are saved on this device/)).toBeVisible();
   // The same element on both sides, without seeing each other.
   await bruno.drag({ x: 330, y: 330 }, { x: 330, y: 500 });
   await ana.drag({ x: 330, y: 330 }, { x: 500, y: 500 });
   await ana.draw({ x: 900, y: 300 });
   await ana.expectElements(2);
   await bruno.expectElements(2);
-
-  await bruno.page.getByRole('link', { name: 'Back to your boards' }).click();
-  await expect(bruno.page.getByRole('dialog', { name: 'Leave without saving?' })).toBeVisible();
-  await bruno.page.getByRole('button', { name: 'Stay on the board' }).click();
 
   await bruno.context.setOffline(false);
   await bruno.expectStatus('Connected');
@@ -140,6 +134,12 @@ test('says that the edits are too big instead of trying forever', async ({ arriv
   });
   await expect(ana.page.getByText(/^Your last changes are too big to send/)).toBeVisible();
   await ana.expectElements(600);
-  await ana.page.getByRole('link', { name: 'Back to your boards' }).click();
-  await expect(ana.page.getByRole('dialog', { name: 'Leave without saving?' })).toBeVisible();
+
+  // They are on disk, so without a way to give them up nobody could use this board here again.
+  await ana.page.reload();
+  await expect(ana.page.getByText(/^Your last changes are too big to send/)).toBeVisible();
+  await ana.expectElements(600);
+  await ana.page.getByRole('button', { name: 'Discard my last changes' }).click();
+  await ana.expectStatus('Connected');
+  await ana.expectElements(0);
 });

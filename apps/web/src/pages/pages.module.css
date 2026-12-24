@@ -209,14 +209,13 @@
 @media (max-width: 58rem) {
   .bar {
     inset-block-start: 5rem;
-    max-inline-size: calc(100vw - 22rem);
+    max-inline-size: calc(100vw - 27rem);
   }
 }
 
-/* Not enough beside the people either. */
+/* Not enough beside the people either, who go below it. */
 @media (max-width: 40rem) {
   .bar {
-    inset-block-start: 8.25rem;
     max-inline-size: calc(100vw - 2 * var(--forge-space-4));
   }
 }

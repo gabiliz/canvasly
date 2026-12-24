@@ -8,6 +8,7 @@ import { type Access, Provider } from './provider.ts';
 import { createPeer, stubServer } from './test-server.ts';
 
 const ANA = { id: '5b1f8a52-6c1e-4b8e-9d4c-2f1f3f0e7a11', name: 'Ana' };
+const EMPTY = { loaded: false, unsaved: false, refusal: null };
 const STATE = { user: ANA, cursor: null, view: { x: 0, y: 0, zoom: 1 } };
 
 beforeEach(() => {
@@ -35,6 +36,7 @@ function setup({ canEdit = true, connected = true } = {}) {
     canEdit,
     checkAccess,
   });
+  provider.start(EMPTY);
   onTestFinished(() => {
     provider.destroy();
     doc.destroy();
@@ -213,6 +215,7 @@ describe('reconnecting', () => {
       canEdit: true,
       checkAccess: async () => 'granted',
     });
+    again.start(EMPTY);
     again.destroy();
     vi.advanceTimersByTime(60_000);
     expect(server.sockets).toHaveLength(1);

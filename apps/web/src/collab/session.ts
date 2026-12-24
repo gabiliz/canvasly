@@ -5,15 +5,19 @@ import { createStore, type StoreApi } from 'zustand/vanilla';
 import { BoardDocument } from '../canvas/document.ts';
 import type { CanvasEngine } from '../canvas/engine.ts';
 import { warnBeforeLeaving } from './leave-warning.ts';
+import { type CopyState, OfflineCopy } from './offline-copy.ts';
 import { Presence } from './presence.ts';
-import { type Access, Provider } from './provider.ts';
+import { type Access, Provider, type Refusal } from './provider.ts';
 
 export interface Session {
   readonly document: BoardDocument;
   readonly presence: Presence;
   readonly connection: Provider['store'];
-  /** Whether leaving now would lose something: edits that were not sent, or text being typed. */
+  /** Whether there are edits that were not sent, or text being typed. */
   readonly unsent: StoreApi<boolean>;
+  /** Whether leaving now would lose some of that, because it is not on disk. */
+  readonly atRisk: StoreApi<boolean>;
+  readonly copy: StoreApi<CopyState>;
   /** Text gets into the document when its editor closes, so the canvas has to be asked. */
   readonly watchTyping: (engine: CanvasEngine) => () => void;
   readonly close: () => void;
@@ -21,13 +25,17 @@ export interface Session {
 
 interface SessionOptions {
   readonly boardId: string;
+  readonly title: () => string;
   readonly role: Role;
   readonly user: Pick<User, 'id' | 'name'>;
   readonly checkAccess: () => Promise<Access>;
+  /** Why the edits on this device cannot be sent, when it is known before opening the board. */
+  readonly refusal: Refusal | null;
 }
 
 /** Everything that lives as long as one user has one board open. */
-export function openSession({ boardId, role, user, checkAccess }: SessionOptions): Session {
+export function openSession(options: SessionOptions): Session {
+  const { boardId, title, role, user, checkAccess, refusal } = options;
   const doc = new Y.Doc();
   const awareness = new Awareness(doc);
   const presence = new Presence(awareness, user);
@@ -38,16 +46,37 @@ export function openSession({ boardId, role, user, checkAccess }: SessionOptions
     canEdit: canEdit(role),
     checkAccess,
   });
+  const copy = new OfflineCopy({
+    id: { userId: user.id, boardId },
+    doc,
+    board: () => ({ title: title(), role }),
+    server: provider,
+  });
+  const document = new BoardDocument([], doc);
   const unsent = createStore(() => false);
+  const atRisk = createStore(() => false);
   let typing = false;
-  const updateUnsent = () => unsent.setState(typing || provider.store.getState().unsaved, true);
+  const updateUnsent = () => {
+    const { unsaved } = provider.store.getState();
+    const { keeps, saved } = copy.store.getState();
+    atRisk.setState(typing || (unsaved && !(keeps && saved)), true);
+    unsent.setState(typing || unsaved, true);
+  };
   provider.store.subscribe(updateUnsent);
-  const stopWarning = warnBeforeLeaving(unsent);
+  copy.store.subscribe(updateUnsent);
+  const stopStoring = provider.store.subscribe((state, before) => {
+    if (state.status === 'connected' && before.status !== 'connected') copy.boardLoaded();
+    if (before.unsaved && !state.unsaved) copy.confirmed();
+  });
+  const stopWarning = warnBeforeLeaving(atRisk);
+  copy.load((stored) => provider.start({ ...stored, refusal }));
   return {
-    document: new BoardDocument([], doc),
+    document,
     presence,
     connection: provider.store,
     unsent,
+    atRisk,
+    copy: copy.store,
     watchTyping: (engine) => {
       const update = () => {
         typing = engine.store.getState().hasTyped;
@@ -65,7 +94,10 @@ export function openSession({ boardId, role, user, checkAccess }: SessionOptions
     },
     close: () => {
       stopWarning();
+      // Before the provider, which forgets what was not confirmed. The copy has to remember it.
+      stopStoring();
       provider.destroy();
+      copy.close();
       presence.destroy();
       // Also destroys the awareness.
       doc.destroy();
