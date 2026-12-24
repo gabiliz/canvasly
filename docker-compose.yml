@@ -1,4 +1,27 @@
 # Development services. The host ports avoid the defaults, which other local projects use.
+# With `--profile instances`, also two instances of the API that share them. See the README.
+x-api: &api
+  image: canvasly-api
+  build:
+    context: .
+    dockerfile: apps/api/Dockerfile
+
+x-api-environment: &api-environment
+  DATABASE_URL: postgresql://canvasly:canvasly@postgres:5432/canvasly
+  REDIS_URL: redis://redis:6379
+  JWT_SECRET: development-only-secret-development-only
+  # The server of the web app is in front.
+  TRUST_PROXY_HOPS: 1
+
+x-instance: &instance
+  <<: *api
+  profiles: [instances]
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+
 services:
   postgres:
     image: postgres:18-alpine
@@ -26,6 +49,35 @@ services:
       test: ["CMD", "redis-cli", "ping"]
       interval: 1s
       retries: 30
+
+  # Once for both instances, so they never race to migrate.
+  migrate:
+    <<: *api
+    profiles: [instances]
+    command: ["node_modules/.bin/prisma", "migrate", "deploy"]
+    environment: *api-environment
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Each one belongs to its own web server, because the API accepts a single origin.
+  api-1:
+    <<: *instance
+    environment:
+      <<: *api-environment
+      PUBLIC_ORIGIN: http://localhost:5175
+    ports:
+      - "127.0.0.1:4101:4100"
+
+  api-2:
+    <<: *instance
+    environment:
+      <<: *api-environment
+      PUBLIC_ORIGIN: http://localhost:5176
+    ports:
+      - "127.0.0.1:4102:4100"
 
 volumes:
   postgres:

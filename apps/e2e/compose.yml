@@ -1,0 +1,16 @@
+# On top of the root docker-compose.yml: the same services, without the ports that development uses.
+services:
+  postgres:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  api-1:
+    environment:
+      PUBLIC_ORIGIN: http://localhost:5181
+    ports: !override
+      - "127.0.0.1:4111:4100"
+  api-2:
+    environment:
+      PUBLIC_ORIGIN: http://localhost:5182
+    ports: !override
+      - "127.0.0.1:4112:4100"

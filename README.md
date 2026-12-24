@@ -2,7 +2,16 @@
 
 A real-time collaborative whiteboard: an infinite canvas with live cursors, offline editing and conflict-free merging.
 
-> In progress: you can draw and edit on a board, in one browser. Nothing is saved yet, so reloading starts over. Real-time collaboration comes next. See [docs/SPEC.md](docs/SPEC.md) for the scope and milestones.
+> In progress: the canvas, the editing tools and real-time collaboration work. Next come rendering in a worker, then saving offline edits on disk, export, accessibility and a public demo. See [docs/SPEC.md](docs/SPEC.md) for the scope and milestones.
+
+## What works now
+
+- **Drawing:** shapes, arrows that stay attached, freehand, text and notes, with snapping, undo and a command palette. It runs at 119 FPS with 5,000 elements in view, on a 120 Hz screen ([benchmarks](docs/benchmarks.md)).
+- **Together:** accounts, boards shared by email with an editor or viewer role, live cursors, a list of who is here, and following someone.
+- **Bad connections:** you can keep drawing while disconnected, and the changes merge when you are back. The tab must stay open until then.
+- **Several servers:** people connected to different API instances share a board through Redis. An edit takes 8.7 ms (p50) and 12.0 ms (p95) to reach the other person, with everything on one computer ([how it was measured](docs/benchmarks.md#sync-latency-between-two-people)).
+
+[docs/architecture.md](docs/architecture.md) explains how an edit travels and what happens when something fails.
 
 ## Using the board
 
@@ -17,7 +26,7 @@ A real-time collaborative whiteboard: an infinite canvas with live cursors, offl
 | Edit a text or a note         | Double-click, or Enter                                     |
 | Every other command           | ⌘K or Ctrl+K                                               |
 
-Copy and paste also work between boards. Add `?demo=5000` to the address to start with that many elements.
+Copy and paste also work between boards. The demo needs no account: open `/demo`, or `/demo?elements=5000` to start with that many elements.
 
 ## Getting started
 
@@ -32,7 +41,24 @@ pnpm dev
 - Web: http://localhost:5174
 - API: http://localhost:4100/health
 
-The defaults work without an `.env` file. To change them, copy `apps/api/.env.example` to `apps/api/.env`.
+Postgres and Redis must be running before `pnpm dev`, which also applies the database migrations. The defaults work without an `.env` file. To change them, copy `apps/api/.env.example` to `apps/api/.env`.
+
+### Two API instances
+
+This starts two instances in Docker, on ports 4101 and 4102, with the same Postgres and Redis:
+
+```bash
+docker compose --profile instances up -d --build --wait
+```
+
+Then start one web server for each instance, in two terminals:
+
+```bash
+API_URL=http://127.0.0.1:4101 pnpm --filter @canvasly/web dev --port 5175 --bypass-lock
+API_URL=http://127.0.0.1:4102 pnpm --filter @canvasly/web dev --port 5176 --bypass-lock
+```
+
+Open http://localhost:5175 and http://localhost:5176 in two different browsers, or one of them in a private window, because the ports of `localhost` share their cookies. To stop only the instances, run `docker compose stop api-1 api-2`.
 
 ## Checks
 
@@ -41,15 +67,21 @@ pnpm lint
 pnpm typecheck
 pnpm test
 pnpm build
+pnpm e2e
 ```
 
-`pnpm bench` measures rendering in Chrome. The latest numbers are in [docs/benchmarks.md](docs/benchmarks.md).
+`pnpm test` and `pnpm e2e` need Docker, and use containers of their own. `pnpm e2e` tests the built app in Chromium with two API instances, and stops and kills services on the way. The first time, install the browser with `pnpm --filter @canvasly/e2e exec playwright install --only-shell chromium`.
+
+`pnpm bench` measures rendering in Chrome, and `pnpm bench:latency` the time between two people. The latest numbers are in [docs/benchmarks.md](docs/benchmarks.md).
 
 ## Decisions
 
 - [0001. Render the board with Canvas 2D](docs/adr/0001-canvas-2d-rendering.md)
 - [0002. Model interactions as a state machine](docs/adr/0002-interaction-state-machine.md)
 - [0003. Keep the board in a Yjs document from the start](docs/adr/0003-local-yjs-document.md)
+- [0004. Sign in with a short access token and a rotating refresh token, both in cookies](docs/adr/0004-sessions-and-cookies.md)
+- [0005. Share boards between instances with Redis pub/sub](docs/adr/0005-scaling-websockets-with-redis.md)
+- [0006. Merge concurrent edits with a CRDT, using Yjs](docs/adr/0006-crdt-with-yjs.md)
 
 ## License
 

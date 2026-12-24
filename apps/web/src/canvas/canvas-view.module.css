@@ -64,6 +64,14 @@
   border: 0;
 }
 
+.readOnly {
+  margin: 0;
+  padding-inline: var(--forge-space-2);
+  align-self: center;
+  font-size: var(--forge-font-size-sm);
+  color: var(--forge-color-fg-muted);
+}
+
 .level {
   min-inline-size: 4.5rem;
   font-variant-numeric: tabular-nums;
@@ -83,4 +91,30 @@
   background: transparent;
   color: var(--forge-color-fg-default);
   white-space: pre;
+}
+
+/* Too narrow for the normal size, so the buttons share the width that there is. */
+@media (max-width: 30rem) {
+  .controls {
+    box-sizing: border-box;
+    max-inline-size: calc(100% - 2 * var(--forge-space-4));
+    gap: var(--forge-space-1);
+  }
+
+  .controls:has(.group) {
+    inline-size: 100%;
+  }
+
+  .group {
+    /* More than one button, so it takes more of the space. */
+    flex: 6 1 auto;
+    gap: 0;
+    min-inline-size: 0;
+  }
+
+  .controls button {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    padding-inline: 0;
+  }
 }

@@ -1,33 +1,26 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import axe from 'axe-core';
-import { afterEach, expect, test } from 'vitest';
-import { App } from './app.tsx';
+import { act, fireEvent, screen } from '@testing-library/react';
+import { expect, test } from 'vitest';
+import { expectNoViolations, renderApp, stubApi } from './pages/test-app.tsx';
 import { stubCanvas } from './test-canvas.ts';
 
-afterEach(cleanup);
-
-function setup() {
+async function setup(path = '/demo') {
   stubCanvas({ width: 800, height: 600 });
-  const { container } = render(<App />);
+  // The demo needs no account, so it asks the API for nothing.
+  const api = stubApi({});
+  const { container } = renderApp(path);
+  await screen.findByRole('button', { name: 'Undo' });
+  expect(api.calls).toEqual([]);
   const overlay = container.querySelectorAll('canvas')[1] as HTMLCanvasElement;
   const click = (x: number, y: number) =>
     act(() => {
       for (const type of ['pointerdown', 'pointerup'])
         overlay.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y }));
     });
-  return { container, click };
-}
-
-async function expectNoViolations(container: HTMLElement) {
-  // jsdom has no layout, so it cannot measure contrast.
-  const { violations } = await axe.run(container, {
-    rules: { 'color-contrast': { enabled: false } },
-  });
-  expect(violations).toEqual([]);
+  return { click };
 }
 
 test('draws with a shortcut, then undoes from the toolbar', async () => {
-  const { container, click } = setup();
+  const { click } = await setup();
   expect(screen.getByText('0 elements on the board')).toBeDefined();
   fireEvent.keyDown(document.body, { key: 'r' });
   expect(screen.getByRole('button', { name: 'Rectangle' }).ariaPressed).toBe('true');
@@ -35,11 +28,11 @@ test('draws with a shortcut, then undoes from the toolbar', async () => {
   expect(screen.getByText('1 elements on the board')).toBeDefined();
   fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
   expect(screen.getByText('0 elements on the board')).toBeDefined();
-  await expectNoViolations(container);
+  await expectNoViolations();
 });
 
-test('letters typed in a note are text and not shortcuts', () => {
-  const { click } = setup();
+test('letters typed in a note are text and not shortcuts', async () => {
+  const { click } = await setup();
   fireEvent.keyDown(document.body, { key: 's' });
   click(300, 300);
   const field = screen.getByRole('textbox', { name: 'Note text' });
@@ -51,14 +44,40 @@ test('letters typed in a note are text and not shortcuts', () => {
   expect(screen.getByRole('button', { name: 'Select' }).ariaPressed).toBe('true');
 });
 
+test('Enter on a link follows it, also with a note selected', async () => {
+  const { click } = await setup();
+  fireEvent.keyDown(document.body, { key: 's' });
+  click(300, 300);
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+  const link = screen.getByRole('link', { name: 'Back to the start page' });
+  // Not prevented, so the browser clicks the link.
+  expect(fireEvent.keyDown(link, { key: 'Enter' })).toBe(true);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  fireEvent.keyDown(document.body, { key: 'Enter' });
+  expect(screen.getByRole('textbox')).toBeDefined();
+});
+
 test('the command palette finds and runs a command', async () => {
-  const { container } = setup();
+  await setup();
   fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
   const search = screen.getByRole('combobox', { name: 'Search for a command' });
   expect(document.activeElement).toBe(search);
-  await expectNoViolations(container);
+  await expectNoViolations();
   fireEvent.change(search, { target: { value: 'elli' } });
   fireEvent.click(await screen.findByRole('option', { name: /Ellipse/ }));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.getByRole('button', { name: 'Ellipse' }).ariaPressed).toBe('true');
+});
+
+test('the demo starts with as many elements as the address asks for', async () => {
+  await setup('/demo?elements=30');
+  expect(screen.getByText('30 elements on the board')).toBeDefined();
+  expect(screen.getByText('Nothing here is saved.')).toBeDefined();
+});
+
+test('an unknown address says so', async () => {
+  renderApp('/nothing/here');
+  await screen.findByRole('heading', { name: 'Page not found' });
+  expect(document.title).toBe('Page not found – Canvasly');
+  await expectNoViolations();
 });

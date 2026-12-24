@@ -1,0 +1,222 @@
+.page {
+  max-inline-size: 48rem;
+  margin-inline: auto;
+  padding: var(--forge-space-4);
+}
+
+.header {
+  display: flex;
+  gap: var(--forge-space-3);
+  align-items: center;
+  margin-block-end: var(--forge-space-8);
+}
+
+.brand {
+  color: var(--forge-color-fg-default);
+  font-size: var(--forge-font-size-lg);
+  font-weight: var(--forge-font-weight-bold);
+  text-decoration: none;
+}
+
+.userName {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--forge-font-size-2xl);
+  font-weight: var(--forge-font-weight-semibold);
+  line-height: var(--forge-font-line-height-tight);
+}
+
+.subheading {
+  margin: 0;
+  font-size: var(--forge-font-size-md);
+  font-weight: var(--forge-font-weight-semibold);
+}
+
+.section,
+.empty {
+  margin-block-start: var(--forge-space-6);
+}
+
+.empty {
+  padding: var(--forge-space-8) var(--forge-space-6);
+  border: 1px dashed var(--forge-color-border-strong);
+  border-radius: var(--forge-radius-lg);
+  text-align: center;
+}
+
+/* Only after a moment, so that fast answers do not flash. */
+.loading {
+  padding: var(--forge-space-8) var(--forge-space-4);
+  text-align: center;
+  animation: appear 0s 300ms backwards;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.navigating {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline: 0;
+  pointer-events: none;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--forge-space-2);
+  align-items: center;
+  padding-block: var(--forge-space-4);
+  border-block-end: 1px solid var(--forge-color-border-default);
+}
+
+.itemText {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.itemText p {
+  margin: 0;
+}
+
+.itemTitle {
+  color: var(--forge-color-accent-fg);
+  font-weight: var(--forge-font-weight-medium);
+}
+
+.itemError {
+  flex-basis: 100%;
+}
+
+.memberRole {
+  inline-size: 7.5rem;
+}
+
+.grow {
+  flex: 1;
+}
+
+.anyLength {
+  overflow-wrap: anywhere;
+}
+
+.message,
+.auth {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--forge-space-6);
+  justify-content: center;
+  min-block-size: 100dvh;
+  margin-inline: auto;
+  padding: var(--forge-space-6) var(--forge-space-4);
+}
+
+.message {
+  max-inline-size: 36rem;
+}
+
+.message p {
+  margin: 0;
+}
+
+.auth {
+  max-inline-size: 26rem;
+}
+
+.auth .brand {
+  align-self: center;
+}
+
+.auth a:not(.brand) {
+  color: var(--forge-color-accent-fg);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--forge-space-5);
+  padding: var(--forge-space-6);
+  border: 1px solid var(--forge-color-border-default);
+  border-radius: var(--forge-radius-lg);
+  background: var(--forge-color-bg-surface);
+}
+
+.card p {
+  margin: 0;
+}
+
+.bar {
+  position: fixed;
+  z-index: 1;
+  inset-block-start: var(--forge-space-4);
+  inset-inline-start: var(--forge-space-4);
+  display: flex;
+  gap: var(--forge-space-2);
+  align-items: center;
+  box-sizing: border-box;
+  /* The space beside the toolbar, which is 26rem wide and in the middle. */
+  max-inline-size: calc(50vw - 15rem);
+  padding: var(--forge-space-1);
+  border: 1px solid var(--forge-color-border-default);
+  border-radius: var(--forge-radius-lg);
+  background: var(--forge-color-bg-surface);
+  box-shadow: var(--forge-shadow-md);
+}
+
+.barTitle {
+  min-inline-size: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--forge-font-size-sm);
+  font-weight: var(--forge-font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.barNote {
+  flex: none;
+  margin: 0;
+  padding-inline-end: var(--forge-space-2);
+  color: var(--forge-color-fg-muted);
+  font-size: var(--forge-font-size-sm);
+}
+
+/* Without a button after it, whose padding would keep the text away from the edge. */
+.barTitle:last-child {
+  padding-inline-end: var(--forge-space-3);
+}
+
+/* Not enough space beside the toolbar: below it, beside the people on the board. */
+@media (max-width: 58rem) {
+  .bar {
+    inset-block-start: 5rem;
+    max-inline-size: calc(100vw - 22rem);
+  }
+}
+
+/* Not enough beside the people either. */
+@media (max-width: 40rem) {
+  .bar {
+    inset-block-start: 8.25rem;
+    max-inline-size: calc(100vw - 2 * var(--forge-space-4));
+  }
+}

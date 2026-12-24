@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import styles from './canvas-view.module.css';
 import { parseElements, serializeElements } from './clipboard.ts';
@@ -9,7 +9,14 @@ import type { BoardDocument } from './document.ts';
 import { CanvasEngine } from './engine.ts';
 import { TextEditor } from './text-editor.tsx';
 
-export function CanvasView({ document }: { document: BoardDocument }) {
+interface CanvasViewProps {
+  document: BoardDocument;
+  readOnly?: boolean;
+  /** More interface on top of the board. */
+  children?: (engine: CanvasEngine) => ReactNode;
+}
+
+export function CanvasView({ document, readOnly = false, children }: CanvasViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const scene = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
@@ -17,22 +24,20 @@ export function CanvasView({ document }: { document: BoardDocument }) {
 
   useEffect(() => {
     if (!root.current || !scene.current || !overlay.current) return;
-    const created = new CanvasEngine(document, {
-      root: root.current,
-      scene: scene.current,
-      overlay: overlay.current,
-    });
+    const layers = { root: root.current, scene: scene.current, overlay: overlay.current };
+    const created = new CanvasEngine(document, layers, { readOnly });
     setEngine(created);
     return () => {
       created.destroy();
       setEngine(null);
     };
-  }, [document]);
+  }, [document, readOnly]);
 
   return (
     <div ref={root} className={styles.root}>
       <canvas ref={scene} className={styles.layer} role="img" aria-label="Whiteboard" />
       <canvas ref={overlay} className={`${styles.layer} ${styles.overlay}`} />
+      {engine && children?.(engine)}
       {engine && <Interface engine={engine} />}
     </div>
   );
@@ -49,7 +54,7 @@ function Interface({ engine }: { engine: CanvasEngine }) {
     window.addEventListener(
       'keydown',
       (event) => {
-        if (isTextField(event.target)) return;
+        if (isElsewhere(event.target)) return;
         if (runShortcut(event, engine, () => setPaletteOpen(true))) event.preventDefault();
       },
       { signal },
@@ -57,7 +62,7 @@ function Interface({ engine }: { engine: CanvasEngine }) {
     // The browser's own events, which need no permission to read the clipboard.
     const copy = (event: ClipboardEvent) => {
       const elements = engine.selectedElements;
-      if (isTextField(event.target) || elements.length === 0) return;
+      if (isElsewhere(event.target) || elements.length === 0) return;
       event.clipboardData?.setData('text/plain', serializeElements(elements));
       event.preventDefault();
       if (event.type === 'cut') engine.deleteSelection();
@@ -67,7 +72,7 @@ function Interface({ engine }: { engine: CanvasEngine }) {
     window.addEventListener(
       'paste',
       (event) => {
-        if (isTextField(event.target)) return;
+        if (isElsewhere(event.target)) return;
         const elements = parseElements(event.clipboardData?.getData('text/plain') ?? '');
         if (!elements) return;
         event.preventDefault();
@@ -89,6 +94,15 @@ function Interface({ engine }: { engine: CanvasEngine }) {
   );
 }
 
-function isTextField(target: EventTarget | null): boolean {
+/** The board listens to the whole window, but keys and copies in these places are not for it. */
+function isElsewhere(target: EventTarget | null): boolean {
+  return isTextField(target) || isInDialog(target);
+}
+
+/** Also popovers, which have the same role. */
+export const isInDialog = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest('[role="dialog"]') !== null;
+
+export function isTextField(target: EventTarget | null): boolean {
   return target instanceof Element && target.matches('input, textarea, [contenteditable]');
 }

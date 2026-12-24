@@ -2,18 +2,33 @@
   "$schema": "https://turbo.build/schema.json",
   "tasks": {
     "build": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^build", "generate"],
       "outputs": ["dist/**"]
     },
     "dev": {
       "cache": false,
-      "persistent": true
+      "persistent": true,
+      "dependsOn": ["generate"]
     },
     "typecheck": {
-      "dependsOn": ["^typecheck"]
+      "dependsOn": ["^typecheck", "generate"]
     },
     "test": {
-      "dependsOn": ["^test"]
+      "dependsOn": ["^test", "generate"],
+      "passThroughEnv": ["DOCKER_HOST", "TESTCONTAINERS_*"]
+    },
+    "e2e": {
+      "cache": false,
+      "dependsOn": ["^build"],
+      "passThroughEnv": ["DOCKER_HOST"]
+    },
+    "latency": {
+      "cache": false,
+      "dependsOn": ["^build"],
+      "passThroughEnv": ["DOCKER_HOST"]
+    },
+    "generate": {
+      "outputs": ["generated/**"]
     }
   }
 }

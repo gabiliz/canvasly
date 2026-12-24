@@ -1,4 +1,5 @@
-import { expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
+import * as Y from 'yjs';
 import { arrow, rectangle, sticky } from '../test-elements.ts';
 import { BoardDocument } from './document.ts';
 
@@ -35,4 +36,69 @@ test('a change that changes nothing is not a step', () => {
   document.change([{ ...arrow, start: { ...arrow.start } }]);
   expect(listener).not.toHaveBeenCalled();
   expect(document.canUndo).toBe(false);
+});
+
+describe('with other people', () => {
+  /** Two documents that get each other's changes, as if through the server. */
+  function pair() {
+    const docs = [new Y.Doc(), new Y.Doc()] as const;
+    const [mine, theirs] = docs;
+    mine.on('update', (update, origin) => origin !== 'net' && Y.applyUpdate(theirs, update, 'net'));
+    theirs.on('update', (update, origin) => origin !== 'net' && Y.applyUpdate(mine, update, 'net'));
+    return {
+      doc: theirs,
+      mine: new BoardDocument([rectangle], mine),
+      theirs: new BoardDocument([], theirs),
+    };
+  }
+
+  test('starts with what the given document has', () => {
+    const { doc } = pair();
+    expect([...new BoardDocument([], doc).elements.values()]).toEqual([rectangle]);
+  });
+
+  test('undo keeps what someone else did to the same element', () => {
+    const { mine, theirs } = pair();
+    mine.change([{ ...rectangle, x: 10 }]);
+    theirs.change([{ ...rectangle, x: 10, fill: '#ff0000' }]);
+    mine.undo();
+    expect(mine.elements.get('rectangle')).toEqual({ ...rectangle, fill: '#ff0000' });
+    expect(theirs.canUndo).toBe(true);
+  });
+
+  test('undo skips a property that someone else changed afterwards', () => {
+    const { mine, theirs } = pair();
+    mine.change([{ ...rectangle, x: 10, y: 10 }]);
+    theirs.change([{ ...rectangle, x: 99, y: 10 }]);
+    mine.undo();
+    expect(mine.elements.get('rectangle')).toEqual({ ...rectangle, x: 99, y: 0 });
+  });
+
+  test('undoing a move does not bring back an element that someone else deleted', () => {
+    const { mine, theirs } = pair();
+    mine.change([{ ...rectangle, x: 10 }]);
+    theirs.change([], ['rectangle']);
+    const canUndo: boolean[] = [];
+    mine.subscribe(() => canUndo.push(mine.canUndo));
+    mine.undo();
+    expect(mine.elements.size).toBe(0);
+    expect(canUndo.at(-1)).toBe(false);
+  });
+
+  test('ignores invalid elements, and removes one that becomes invalid', () => {
+    const { doc, mine } = pair();
+    const map = doc.getMap<unknown>('elements');
+    const listener = vi.fn();
+    mine.subscribe(listener);
+    map.set('text', 'not a map');
+    map.set('empty', new Y.Map());
+    map.set('other', new Y.Map(Object.entries(rectangle)));
+    expect(listener).not.toHaveBeenCalled();
+    expect([...mine.elements.keys()]).toEqual(['rectangle']);
+
+    (map.get('rectangle') as Y.Map<unknown>).set('width', 'wide');
+    expect(listener).toHaveBeenLastCalledWith({ changed: [], removed: ['rectangle'] });
+    (map.get('rectangle') as Y.Map<unknown>).set('width', 80);
+    expect(mine.elements.get('rectangle')).toEqual({ ...rectangle, width: 80 });
+  });
 });

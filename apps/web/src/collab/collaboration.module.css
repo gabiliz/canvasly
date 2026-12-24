@@ -1,0 +1,200 @@
+.loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--forge-color-fg-muted);
+}
+
+.cursors {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.cursor {
+  position: absolute;
+  inset-block-start: 0;
+  left: 0;
+  will-change: transform;
+}
+
+.cursor svg {
+  /* The point of the arrow, not the corner of its box, is where the person is pointing. */
+  position: absolute;
+  inset-block-start: -2px;
+  left: -2px;
+  fill: currentColor;
+  stroke: #ffffff;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.cursorName {
+  position: absolute;
+  inset-block-start: 1rem;
+  left: 0.75rem;
+  max-inline-size: 12rem;
+  padding: 0 var(--forge-space-2);
+  overflow: hidden;
+  border-radius: var(--forge-radius-sm);
+  /* On every color of `colors.ts`, in both themes. */
+  color: #ffffff;
+  font-size: var(--forge-font-size-xs);
+  font-weight: var(--forge-font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel {
+  position: absolute;
+  inset-block-start: var(--forge-space-4);
+  inset-inline-end: var(--forge-space-4);
+  display: flex;
+  gap: var(--forge-space-2);
+  align-items: center;
+  padding: var(--forge-space-1);
+  border: 1px solid var(--forge-color-border-default);
+  border-radius: var(--forge-radius-lg);
+  background: var(--forge-color-bg-surface);
+  box-shadow: var(--forge-shadow-md);
+}
+
+.status {
+  position: relative;
+  max-inline-size: 18rem;
+  padding-inline: var(--forge-space-6) var(--forge-space-2);
+  color: var(--forge-color-fg-muted);
+  font-size: var(--forge-font-size-sm);
+}
+
+.status p {
+  margin: 0;
+}
+
+.status::before {
+  position: absolute;
+  inset-block-start: 0.4em;
+  inset-inline-start: var(--forge-space-2);
+  inline-size: 0.6em;
+  block-size: 0.6em;
+  border: 2px solid currentColor;
+  border-radius: var(--forge-radius-full);
+  content: "";
+}
+
+.status[data-status="connected"]::before {
+  background: currentColor;
+}
+
+.avatars {
+  display: flex;
+  margin-inline-end: var(--forge-space-2);
+}
+
+.avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border: 1px solid var(--forge-color-bg-surface);
+  border-radius: var(--forge-radius-full);
+  color: #ffffff;
+  font-size: var(--forge-font-size-xs);
+  font-weight: var(--forge-font-weight-semibold);
+}
+
+.avatars .avatar + .avatar {
+  margin-inline-start: calc(-1 * var(--forge-space-2));
+}
+
+.people {
+  display: grid;
+  gap: var(--forge-space-1);
+  max-block-size: 50vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.person {
+  display: flex;
+  gap: var(--forge-space-2);
+  align-items: center;
+  justify-content: flex-start;
+  inline-size: 100%;
+  padding: var(--forge-space-1) var(--forge-space-2);
+  font-size: var(--forge-font-size-sm);
+}
+
+.person[aria-pressed="true"] {
+  background: var(--forge-color-accent-default);
+  color: var(--forge-color-fg-on-accent);
+}
+
+.frame {
+  position: absolute;
+  inset: 0;
+  border: 4px solid;
+  pointer-events: none;
+}
+
+.banner {
+  position: absolute;
+  inset-block-end: var(--forge-space-4);
+  inset-inline: 0;
+  display: flex;
+  gap: var(--forge-space-3);
+  align-items: center;
+  inline-size: fit-content;
+  margin-inline: auto;
+  padding: var(--forge-space-1) var(--forge-space-1) var(--forge-space-1) var(--forge-space-3);
+  border: 1px solid var(--forge-color-border-default);
+  border-radius: var(--forge-radius-lg);
+  background: var(--forge-color-bg-surface);
+  box-shadow: var(--forge-shadow-md);
+}
+
+.notice {
+  position: absolute;
+  inset-block-end: 5rem;
+  inset-inline: var(--forge-space-4);
+  display: grid;
+  gap: var(--forge-space-3);
+  justify-items: start;
+  box-sizing: border-box;
+  max-inline-size: 30rem;
+  margin-inline: auto;
+  padding: var(--forge-space-4);
+  border: 2px solid var(--forge-color-danger-fg);
+  border-radius: var(--forge-radius-lg);
+  background: var(--forge-color-bg-surface);
+  box-shadow: var(--forge-shadow-md);
+}
+
+.notice p {
+  margin: 0;
+}
+
+.banner[hidden] {
+  display: none;
+}
+
+.banner p {
+  margin: 0;
+}
+
+/* Below the toolbar when both do not fit in one row. */
+@media (max-width: 70rem) {
+  .panel {
+    inset-block-start: 5rem;
+  }
+
+  .banner {
+    inset-block-end: 5rem;
+  }
+}
