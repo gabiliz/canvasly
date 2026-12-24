@@ -7,6 +7,7 @@ import {
   boxCenter,
   boxCorners,
   FREEHAND_WIDTH,
+  freehandPoints,
   isBox,
   STROKE_WIDTH,
 } from './elements.ts';
@@ -15,6 +16,7 @@ import type { HandlePosition } from './handles.ts';
 import type { Scene } from './scene.ts';
 import { GRID_SIZE, type Guide } from './snapping.ts';
 import {
+  baselineOffset,
   LINE_HEIGHT,
   linesOfSticky,
   type MeasureText,
@@ -25,6 +27,9 @@ import {
 
 /** The same methods, on this thread or in a worker. */
 export type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+/** What a shape is traced on: a canvas, or the path of an SVG file. */
+export type PathSink = Pick<CanvasPath, 'moveTo' | 'lineTo' | 'rect' | 'ellipse' | 'closePath'>;
 
 export interface Surface {
   readonly context: Context2D;
@@ -123,7 +128,6 @@ function paint(
   }
 }
 
-/** Puts each baseline where CSS would, so text does not jump when the editor opens. */
 function drawLines(
   context: Context2D,
   lines: readonly string[],
@@ -132,10 +136,8 @@ function drawLines(
   fontFamily: string,
 ): void {
   context.font = `${fontSize}px ${fontFamily}`;
-  const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent } =
-    context.measureText('x');
   const lineHeight = fontSize * LINE_HEIGHT;
-  const baseline = (lineHeight - ascent - descent) / 2 + ascent;
+  const baseline = baselineOffset(context, fontSize);
   lines.forEach((line, index) => {
     context.fillText(line, origin.x, origin.y + index * lineHeight + baseline);
   });
@@ -143,26 +145,28 @@ function drawLines(
 
 const freehandPaths = new WeakMap<FreehandElement, Path2D>();
 
-/** The outline of the stroke. Elements never change in place, so it is computed once for each. */
+/** Elements never change in place, so the outline is computed once for each. */
 function freehandPath(element: FreehandElement): Path2D {
   let path = freehandPaths.get(element);
   if (!path) {
-    const outline = getStroke(
-      element.points.map((point) => [
-        element.x + point.x * element.width,
-        element.y + point.y * element.height,
-      ]),
-      { size: FREEHAND_WIDTH, thinning: 0.5, smoothing: 0.5, streamline: 0.4 },
-    );
     path = new Path2D();
-    outline.forEach(([x = 0, y = 0], index) => {
-      if (index === 0) path?.moveTo(x, y);
-      else path?.lineTo(x, y);
-    });
-    path.closePath();
+    traceFreehand(path, element);
     freehandPaths.set(element, path);
   }
   return path;
+}
+
+/** The outline of the stroke, to fill. */
+export function traceFreehand(path: PathSink, element: FreehandElement): void {
+  const outline = getStroke(
+    freehandPoints(element).map(({ x, y }) => [x, y]),
+    { size: FREEHAND_WIDTH, thinning: 0.5, smoothing: 0.5, streamline: 0.4 },
+  );
+  outline.forEach(([x = 0, y = 0], index) => {
+    if (index === 0) path.moveTo(x, y);
+    else path.lineTo(x, y);
+  });
+  path.closePath();
 }
 
 function drawGrid({ context, size }: Surface, camera: Camera, color: string): void {
@@ -309,33 +313,26 @@ function tracePolygon(context: Context2D, points: readonly Point[]): void {
   for (const { x, y } of points) context.lineTo(x, y);
 }
 
-function tracePath(context: Context2D, element: CanvasElement): void {
+/** The lines of every element but freehand, before rotating. */
+export function tracePath(path: PathSink, element: CanvasElement): void {
   switch (element.type) {
     case 'ellipse': {
       const radiusX = element.width / 2;
       const radiusY = element.height / 2;
-      context.ellipse(
-        element.x + radiusX,
-        element.y + radiusY,
-        radiusX,
-        radiusY,
-        0,
-        0,
-        2 * Math.PI,
-      );
+      path.ellipse(element.x + radiusX, element.y + radiusY, radiusX, radiusY, 0, 0, 2 * Math.PI);
       break;
     }
     case 'arrow': {
       const { start, end } = element;
       const [left, right] = arrowHead(element);
-      context.moveTo(start.x, start.y);
-      context.lineTo(end.x, end.y);
-      context.moveTo(left.x, left.y);
-      context.lineTo(end.x, end.y);
-      context.lineTo(right.x, right.y);
+      path.moveTo(start.x, start.y);
+      path.lineTo(end.x, end.y);
+      path.moveTo(left.x, left.y);
+      path.lineTo(end.x, end.y);
+      path.lineTo(right.x, right.y);
       break;
     }
     default:
-      context.rect(element.x, element.y, element.width, element.height);
+      path.rect(element.x, element.y, element.width, element.height);
   }
 }

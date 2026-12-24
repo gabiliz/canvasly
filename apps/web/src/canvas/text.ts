@@ -23,6 +23,16 @@ export function createMeasureText(fontFamily: string): MeasureText {
   };
 }
 
+/**
+ * From the top of a line to its baseline, for the current font of the context. It is where CSS would
+ * put it, so text does not jump when the editor opens.
+ */
+export function baselineOffset(context: Context2D, fontSize: number): number {
+  const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent } =
+    context.measureText('x');
+  return (fontSize * LINE_HEIGHT - ascent - descent) / 2 + ascent;
+}
+
 /** Breaks lines between words, and inside a word only when it is wider than the whole line. */
 export function wrapText(text: string, maxWidth: number, measure: (text: string) => number) {
   const lines: string[] = [];
