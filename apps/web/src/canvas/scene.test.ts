@@ -102,6 +102,25 @@ describe('Scene', () => {
     expect(changing.query(corner)).toEqual(rebuilt.query(corner));
   });
 
+  test('stays correct when most elements change, on every search and after small changes', () => {
+    const changing = new Scene(elements);
+    const moved = elements.map((element) =>
+      element.type === 'arrow' ? element : { ...element, x: element.x + 5_000 },
+    );
+    changing.apply(moved);
+    const last = moved.map((element, index) =>
+      index === 0 && element.type !== 'arrow' ? { ...element, x: 0 } : element,
+    );
+    // Before the index is built again, and then after.
+    changing.apply(last.slice(0, 1), ['demo-60']);
+    const expected = new Scene(last.filter(({ id }) => id !== 'demo-60'));
+    for (let search = 0; search < 3; search++)
+      for (const area of areas) expect(changing.query(area)).toEqual(expected.query(area));
+    changing.apply(elements.slice(0, 1));
+    expected.apply(elements.slice(0, 1));
+    for (const area of areas) expect(changing.query(area)).toEqual(expected.query(area));
+  });
+
   test('an attached arrow ends at the outline and follows the element', () => {
     const attached = { ...arrow, start: { x: 300, y: 25 }, endBinding: 'rectangle' };
     const bound = new Scene([rectangle, attached]);
