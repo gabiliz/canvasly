@@ -25,3 +25,20 @@ test('every control of a board can be reached, whatever the size of the screen',
     }
   }
 });
+
+test('nothing covers the look of the board on a phone', async ({ arrive }) => {
+  const ana = await (await arrive('Ana', 0)).register();
+  await ana.page.setViewportSize({ width: 393, height: 659 });
+  await ana.open(await ana.createBoard());
+  await ana.page.getByRole('button', { name: 'Board look' }).click();
+  const menu = ana.page.getByRole('dialog', { name: 'Board look' });
+  // The trial checks that a click arrives, after scrolling if it is necessary.
+  for (const button of await menu.getByRole('button').all())
+    await button.click({ trial: true, timeout: 2_000 });
+  const covered = await menu.evaluate((node) => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    const rows = Array.from({ length: 20 }, (_, row) => y + (height * (row + 0.5)) / 20);
+    return rows.filter((at) => !node.contains(document.elementFromPoint(x + width * 0.1, at)));
+  });
+  expect(covered).toEqual([]);
+});

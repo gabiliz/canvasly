@@ -37,8 +37,6 @@
   gap: var(--forge-space-4);
   inline-size: 17.5rem;
   max-inline-size: calc(100vw - 3rem);
-  max-block-size: min(38rem, calc(100vh - 7rem));
-  overflow: auto;
 }
 
 .note {

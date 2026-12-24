@@ -1,6 +1,8 @@
 .root {
-  position: fixed;
-  inset: 0;
+  /* Not "fixed", which would keep the menus that open from here below the title of the board. */
+  position: absolute;
+  inset: 0 0 auto;
+  block-size: 100dvh;
   overflow: hidden;
   background: var(--forge-color-bg-canvas);
 }
