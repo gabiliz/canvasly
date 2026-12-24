@@ -1,6 +1,6 @@
 # Deploy
 
-The public demo runs on the free plans of [Render](https://render.com) (application and Redis) and [Neon](https://neon.com) (Postgres). [ADR 0010](adr/0010-one-image-on-render-and-neon.md) explains why. `render.yaml` describes everything on Render, so the only thing to enter is the address of the database.
+The public demo, https://canvasly-bkcn.onrender.com, runs on the free plans of [Render](https://render.com) (application and Redis) and [Neon](https://neon.com) (Postgres). [ADR 0010](adr/0010-one-image-on-render-and-neon.md) explains why. `render.yaml` describes everything on Render, so the only thing to enter is the address of the database.
 
 ## The first time
 
@@ -14,7 +14,7 @@ After that, every change on `main` that passes CI is deployed. Render keeps the 
 
 ## Check the rate limits
 
-They count by the address of the visitor, which the proxies in front of the server write in a header. `TRUST_PROXY_HOPS` says how many of those proxies to believe. Render does not document how many there are, so `render.yaml` starts with 1, the safe side: too low, and visitors share one limit; too high, and anyone can invent an address and avoid the limits.
+They count by the address of the visitor, which the proxies in front of the server write in a header. `TRUST_PROXY_HOPS` says how many of those proxies to believe. Too low, and visitors share a limit. Too high, and anyone can invent an address and avoid the limits. Render does not document how many there are, so we measured: with 1 the count jumped between the addresses of its proxies, and with 3 it follows one visitor and ignores invented addresses. If Render changes something, check again:
 
 ```bash
 curl -s -o /dev/null -D - https://<address>/api/auth/me | grep -i x-ratelimit-remaining
@@ -31,6 +31,8 @@ curl -s -o /dev/null -D - -H 'X-Forwarded-For: 203.0.113.9' https://<address>/ap
 - **Neon also sleeps, and has a monthly limit of compute time.** An open board keeps it awake, because the server checks every minute who still has access.
 
 The next plan of Render has 0.5 CPU and does not sleep. Change `plan` in `render.yaml`.
+
+- **The code of a connection that is refused at once does not arrive.** Without a session, the server closes the WebSocket with 4401. Through Render, the browser only sees it end about 20 seconds later, with 1006. We do not know why. The app checks the session before it connects, so it does not depend on this code.
 
 ## Somewhere else
 

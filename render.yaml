@@ -22,9 +22,9 @@ services:
           property: connectionString
       - key: JWT_SECRET
         generateValue: true
-      # See "Check the rate limits" in docs/deploy.md before changing it.
+      # Measured. See "Check the rate limits" in docs/deploy.md.
       - key: TRUST_PROXY_HOPS
-        value: 1
+        value: 3
 
   # Pub/sub only, so it does not matter that the free plan stores nothing.
   - type: keyvalue
