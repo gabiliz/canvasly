@@ -1,9 +1,12 @@
 import type { Board, ErrorCode, User } from '@canvasly/shared';
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, configure, render } from '@testing-library/react';
 import axe from 'axe-core';
 import { createMemoryRouter } from 'react-router';
 import { expect, onTestFinished, vi } from 'vitest';
 import { App, routes } from '../app.tsx';
+
+// Pages load when they open, which can take over a second while other tests keep the computer busy.
+configure({ asyncUtilTimeout: 5_000 });
 
 export const testId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 export const ANA: User = { id: testId(1), email: 'ana@example.com', name: 'Ana' };
