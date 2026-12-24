@@ -49,5 +49,5 @@ test('a viewer downloads the board as PNG and SVG, and both open', async ({ arri
   expect(svgSize.width).toBeGreaterThan(300);
   expect(Math.abs(pngSize.width - 2 * svgSize.width)).toBeLessThanOrEqual(2);
   expect(Math.abs(pngSize.height - 2 * svgSize.height)).toBeLessThanOrEqual(2);
-  expect(svg.content.toString()).toContain('&lt;b&gt;Ship &amp; ');
+  expect(svg.content.toString()).toContain('>&lt;b&gt;Ship &amp;</text>');
 });
