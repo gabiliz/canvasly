@@ -8,10 +8,7 @@
   <body>
     <h1>Rendering benchmark</h1>
     <p id="status" role="status">Starting…</p>
-    <div style="position: relative; width: 1280px; height: 720px; outline: 1px solid">
-      <canvas id="canvas" style="position: absolute; width: 100%; height: 100%"></canvas>
-      <canvas id="overlay" style="position: absolute; width: 100%; height: 100%"></canvas>
-    </div>
+    <div id="board" style="position: relative; width: 1280px; height: 720px; outline: 1px solid"></div>
     <pre id="results"></pre>
     <script type="module" src="/src/bench/main.ts"></script>
   </body>
