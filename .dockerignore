@@ -6,7 +6,6 @@
 **/.env
 **/.env.*
 .git
-apps/web
 apps/e2e
 docs
 apps/api/test

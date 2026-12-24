@@ -2,7 +2,7 @@
 
 A real-time collaborative whiteboard: an infinite canvas with live cursors, offline editing and conflict-free merging.
 
-> In progress: everything below works. A public demo comes next. See [docs/SPEC.md](docs/SPEC.md) for the scope and milestones.
+> In progress: everything below works. [docs/deploy.md](docs/deploy.md) has the steps for a public demo. See [docs/SPEC.md](docs/SPEC.md) for the scope and milestones.
 
 ## What works now
 
@@ -11,7 +11,7 @@ A real-time collaborative whiteboard: an infinite canvas with live cursors, offl
 - **Bad connections:** you can keep drawing while disconnected, and the changes merge when you are back. They are saved on your device, so you can also close the tab and open the board again later. Opening the app itself still needs a connection.
 - **Without a mouse or a screen:** a list that screen readers can read has every element, and the keyboard is enough to add, select, move, edit and delete. Only freehand drawing needs a pointer. It is tested with axe and real key presses, but not yet with a real screen reader.
 - **Export:** the selection, or the whole board, as PNG or SVG from the command palette.
-- **Several servers:** people connected to different API instances share a board through Redis. An edit takes 8.7 ms (p50) and 12.0 ms (p95) to reach the other person, with everything on one computer ([how it was measured](docs/benchmarks.md#sync-latency-between-two-people)).
+- **Several servers:** people connected to different API instances share a board through Redis. An edit takes 9.7 ms (p50) and 15.6 ms (p95) to reach the other person, with everything on one computer ([how it was measured](docs/benchmarks.md#sync-latency-between-two-people)).
 
 [docs/architecture.md](docs/architecture.md) explains how an edit travels and what happens when something fails.
 
@@ -56,14 +56,7 @@ This starts two instances in Docker, on ports 4101 and 4102, with the same Postg
 docker compose --profile instances up -d --build --wait
 ```
 
-Then start one web server for each instance, in two terminals:
-
-```bash
-API_URL=http://127.0.0.1:4101 pnpm --filter @canvasly/web dev --port 5175 --bypass-lock
-API_URL=http://127.0.0.1:4102 pnpm --filter @canvasly/web dev --port 5176 --bypass-lock
-```
-
-Open http://localhost:5175 and http://localhost:5176 in two different browsers, or one of them in a private window, because the ports of `localhost` share their cookies. To stop only the instances, run `docker compose stop api-1 api-2`.
+Each one also serves the web app. Open http://localhost:4101 and http://localhost:4102 in two different browsers, or one of them in a private window, because the ports of `localhost` share their cookies. To stop only the instances, run `docker compose stop api-1 api-2`.
 
 ## Checks
 
@@ -88,6 +81,9 @@ pnpm e2e
 - [0005. Share boards between instances with Redis pub/sub](docs/adr/0005-scaling-websockets-with-redis.md)
 - [0006. Merge concurrent edits with a CRDT, using Yjs](docs/adr/0006-crdt-with-yjs.md)
 - [0007. Draw the board in a worker](docs/adr/0007-draw-in-a-worker.md)
+- [0008. Keep offline edits on disk](docs/adr/0008-offline-edits-on-disk.md)
+- [0009. Hash passwords at the minimum OWASP recommends](docs/adr/0009-password-hashing-cost.md)
+- [0010. Deploy one image, on Render and Neon](docs/adr/0010-one-image-on-render-and-neon.md)
 
 ## License
 

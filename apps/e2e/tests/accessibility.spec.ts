@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../people.ts';
@@ -19,7 +20,8 @@ async function expectNoViolations(page: Page): Promise<void> {
     await new Promise(requestAnimationFrame);
     await Promise.all(document.getAnimations().map(({ finished }) => finished.catch(() => {})));
   });
-  await page.addScriptTag({ path: axePath });
+  // Not with a script element, which the security policy of the page refuses.
+  await page.evaluate(await readFile(axePath, 'utf8'));
   const violations = await page.evaluate(async () => {
     const { axe } = globalThis as unknown as { axe: { run: () => Promise<AxeResults> } };
     return (await axe.run()).violations.map(({ id, nodes }) => ({

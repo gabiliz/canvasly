@@ -1,5 +1,5 @@
 # Development services. The host ports avoid the defaults, which other local projects use.
-# With `--profile instances`, also two instances of the API that share them. See the README.
+# With `--profile instances`, also two instances of the whole application that share them. See the README.
 x-api: &api
   image: canvasly-api
   build:
@@ -10,8 +10,6 @@ x-api-environment: &api-environment
   DATABASE_URL: postgresql://canvasly:canvasly@postgres:5432/canvasly
   REDIS_URL: redis://redis:6379
   JWT_SECRET: development-only-secret-development-only
-  # The server of the web app is in front.
-  TRUST_PROXY_HOPS: 1
 
 x-instance: &instance
   <<: *api
@@ -62,12 +60,12 @@ services:
       postgres:
         condition: service_healthy
 
-  # Each one belongs to its own web server, because the API accepts a single origin.
+  # Each one serves the web app too, and only accepts requests from it.
   api-1:
     <<: *instance
     environment:
       <<: *api-environment
-      PUBLIC_ORIGIN: http://localhost:5175
+      PUBLIC_ORIGIN: http://localhost:4101
     ports:
       - "127.0.0.1:4101:4100"
 
@@ -75,7 +73,7 @@ services:
     <<: *instance
     environment:
       <<: *api-environment
-      PUBLIC_ORIGIN: http://localhost:5176
+      PUBLIC_ORIGIN: http://localhost:4102
     ports:
       - "127.0.0.1:4102:4100"
 

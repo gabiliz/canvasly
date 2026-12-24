@@ -4,17 +4,15 @@ Canvasly has a web app, an API that can run as several instances, Redis between 
 
 ```mermaid
 flowchart LR
-  A[Ana's browser] -- WebSocket --> P1[Web server 1]
-  B[Bruno's browser] -- WebSocket --> P2[Web server 2]
-  P1 --> I1[API instance 1]
-  P2 --> I2[API instance 2]
+  A[Ana's browser] -- WebSocket --> I1[API instance 1]
+  B[Bruno's browser] -- WebSocket --> I2[API instance 2]
   I1 <-- pub/sub --> R[(Redis)]
   I2 <-- pub/sub --> R
   I1 -- updates and snapshots --> D[(Postgres)]
   I2 -- updates and snapshots --> D
 ```
 
-- **The browser sees one origin.** A web server serves the app and passes `/api` and `/ws` on to the API, so the cookies need no exceptions. Any instance can serve any board. The two web servers here only exist to choose an instance for each person.
+- **The browser sees one origin.** The API also serves the built web app, so the cookies need no exceptions. In development, Vite serves it and passes `/api` and `/ws` on. Any instance can serve any board. [ADR 0010](adr/0010-one-image-on-render-and-neon.md) explains how it is deployed.
 - **The document is a CRDT** (Yjs). Each browser and each instance with the board open has a full copy. Every copy that has the same changes is the same, whatever the order they arrived in.
 - **The API relays and stores changes.** It checks who may send them, but it does not read or merge elements itself.
 

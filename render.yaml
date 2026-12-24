@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://render.com/schema/render.yaml.json
+# The public demo, on the free plans of Render. The database is on Neon. See docs/deploy.md.
+services:
+  - type: web
+    name: canvasly
+    runtime: docker
+    plan: free
+    # The same place as the database.
+    region: virginia
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerCommand: node scripts/start-render.ts
+    healthCheckPath: /health
+    # Only what passed CI on the main branch.
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: canvasly-redis
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      # See "Check the rate limits" in docs/deploy.md before changing it.
+      - key: TRUST_PROXY_HOPS
+        value: 1
+
+  # Pub/sub only, so it does not matter that the free plan stores nothing.
+  - type: keyvalue
+    name: canvasly-redis
+    plan: free
+    region: virginia
+    maxmemoryPolicy: noeviction
+    # Only for the services in the same account.
+    ipAllowList: []

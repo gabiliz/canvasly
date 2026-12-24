@@ -22,12 +22,12 @@ export class Person {
   readonly page: Page;
   readonly #origin: string;
 
-  constructor(name: string, { web }: Instance, context: BrowserContext, page: Page) {
+  constructor(name: string, { origin }: Instance, context: BrowserContext, page: Page) {
     this.name = name;
     this.email = `${randomUUID()}@example.com`;
     this.context = context;
     this.page = page;
-    this.#origin = web;
+    this.#origin = origin;
   }
 
   /** Without the interface, for the tests that are about something else. */
@@ -145,7 +145,7 @@ export const test = base.extend<Fixtures>({
     await use(async (name, index) => {
       const instance = INSTANCES[index];
       const context = await browser.newContext({
-        baseURL: instance.web,
+        baseURL: instance.origin,
         // The sign-up limit is per address, and here everyone would have the same one.
         extraHTTPHeaders: { 'x-forwarded-for': `10.0.${randomInt(256)}.${randomInt(256)}` },
       });

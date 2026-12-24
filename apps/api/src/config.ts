@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { z } from 'zod';
 
 const schema = z.object({
@@ -13,6 +14,12 @@ const schema = z.object({
   JWT_SECRET: z.string().min(32, 'Use at least 32 random characters.'),
   /** Number of reverse proxies in front, so rate limits see the real client address. */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
+  /** Folder of the built web app. Without it, something else serves the app, such as Vite. */
+  WEB_ROOT: z
+    .string()
+    .min(1)
+    .transform((path) => resolve(path))
+    .optional(),
 });
 
 export type Config = z.infer<typeof schema>;

@@ -6,8 +6,8 @@ import { promisify } from 'node:util';
 
 /** The same addresses as in compose.yml. */
 export const INSTANCES = [
-  { service: 'api-1', api: 'http://127.0.0.1:4111', web: 'http://localhost:5181' },
-  { service: 'api-2', api: 'http://127.0.0.1:4112', web: 'http://localhost:5182' },
+  { service: 'api-1', origin: 'http://localhost:4111' },
+  { service: 'api-2', origin: 'http://localhost:4112' },
 ] as const;
 export type Instance = (typeof INSTANCES)[number];
 type Service = Instance['service'] | 'postgres' | 'redis';
