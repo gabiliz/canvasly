@@ -1,0 +1,190 @@
+import type { CanvasElement } from '@canvasly/shared';
+import { boxCenter, isBox, STROKE_WIDTH } from './elements.ts';
+import type { Bounds, Point } from './geometry.ts';
+import { type PathSink, traceFreehand, tracePath } from './renderer.ts';
+import {
+  LINE_HEIGHT,
+  linesOfSticky,
+  type MeasureText,
+  STICKY_PADDING,
+  STICKY_TEXT_COLOR,
+  TEXT_SIZE,
+} from './text.ts';
+
+export interface SvgStyle {
+  readonly fontFamily: string;
+  readonly textColor: string;
+  readonly background: string;
+  readonly measure: MeasureText;
+  /** From the top of a line to its baseline. */
+  readonly baseline: (fontSize: number) => number;
+}
+
+/** An SVG file with the elements, which come in paint order and with their arrows resolved. */
+export function toSvg(elements: readonly CanvasElement[], bounds: Bounds, style: SvgStyle): string {
+  const { minX, minY } = bounds;
+  const width = bounds.maxX - minX;
+  const height = bounds.maxY - minY;
+  const area = { x: minX, y: minY, width, height };
+  return [
+    `<svg${attributes({
+      xmlns: 'http://www.w3.org/2000/svg',
+      width,
+      height,
+      viewBox: [minX, minY, width, height].map(round).join(' '),
+    })}>`,
+    `<rect${attributes({ ...area, fill: style.background })}/>`,
+    `<g${attributes({
+      'stroke-width': STROKE_WIDTH,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'font-family': style.fontFamily,
+    })}>`,
+    ...elements.map((element, index) => rotated(element, shape(element, `clip-${index}`, style))),
+    '</g>',
+    '</svg>',
+    '',
+  ].join('\n');
+}
+
+function rotated(element: CanvasElement, content: string): string {
+  if (!isBox(element) || element.rotation === 0) return content;
+  const { x, y } = boxCenter(element);
+  const degrees = (element.rotation * 180) / Math.PI;
+  const transform = `rotate(${round(degrees)} ${round(x)} ${round(y)})`;
+  return `<g${attributes({ transform })}>${content}</g>`;
+}
+
+function shape(element: CanvasElement, clipId: string, style: SvgStyle): string {
+  switch (element.type) {
+    case 'rectangle':
+    case 'ellipse': {
+      const { fill, stroke } = element;
+      return `<path${attributes({ d: pathData(tracePath, element), fill, stroke })}/>`;
+    }
+    case 'arrow': {
+      const { stroke } = element;
+      return `<path${attributes({ d: pathData(tracePath, element), fill: 'none', stroke })}/>`;
+    }
+    case 'freehand':
+      return `<path${attributes({ d: pathData(traceFreehand, element), fill: element.stroke })}/>`;
+    case 'sticky': {
+      const { x, y, width, height, fill } = element;
+      const area = attributes({ x, y, width, height });
+      const note = `<rect${area}${attributes({ fill })}/>`;
+      const lines = textLines(
+        linesOfSticky(element, style.measure),
+        { x: x + STICKY_PADDING, y: y + STICKY_PADDING },
+        TEXT_SIZE,
+        STICKY_TEXT_COLOR,
+        style,
+      );
+      if (lines === '') return note;
+      const clip = `<clipPath${attributes({ id: clipId })}><rect${area}/></clipPath>`;
+      return `${note}${clip}<g${attributes({ 'clip-path': `url(#${clipId})` })}>${lines}</g>`;
+    }
+    case 'text':
+      return textLines(element.text.split('\n'), element, element.fontSize, style.textColor, style);
+  }
+}
+
+/** One `<text>` for each line, because SVG does not break lines. */
+function textLines(
+  lines: readonly string[],
+  origin: Point,
+  fontSize: number,
+  fill: string,
+  { baseline }: SvgStyle,
+): string {
+  const first = origin.y + baseline(fontSize);
+  return lines
+    .map((line, index) => {
+      if (line.trim() === '') return '';
+      const y = first + index * fontSize * LINE_HEIGHT;
+      const position = { x: origin.x, y, 'font-size': fontSize, fill, 'xml:space': 'preserve' };
+      return `<text${attributes(position)}>${escapeXml(line)}</text>`;
+    })
+    .join('');
+}
+
+function pathData<T>(trace: (path: PathSink, element: T) => void, element: T): string {
+  const path = new SvgPath();
+  trace(path, element);
+  return path.data;
+}
+
+/** Writes what the renderer traces on a canvas as the `d` of a `<path>`. */
+class SvgPath implements PathSink {
+  data = '';
+
+  moveTo(x: number, y: number): void {
+    this.data += `M${round(x)} ${round(y)}`;
+  }
+
+  lineTo(x: number, y: number): void {
+    this.data += `L${round(x)} ${round(y)}`;
+  }
+
+  closePath(): void {
+    this.data += 'Z';
+  }
+
+  rect(x: number, y: number, width: number, height: number): void {
+    this.moveTo(x, y);
+    this.lineTo(x + width, y);
+    this.lineTo(x + width, y + height);
+    this.lineTo(x, y + height);
+    this.closePath();
+  }
+
+  /** Always a whole one. In four arcs, so that a flat ellipse is still a line, as on a canvas. */
+  ellipse(x: number, y: number, radiusX: number, radiusY: number): void {
+    const arcTo = (toX: number, toY: number) => {
+      this.data += `A${round(radiusX)} ${round(radiusY)} 0 0 1 ${round(toX)} ${round(toY)}`;
+    };
+    this.moveTo(x + radiusX, y);
+    arcTo(x, y + radiusY);
+    arcTo(x - radiusX, y);
+    arcTo(x, y - radiusY);
+    arcTo(x + radiusX, y);
+    this.closePath();
+  }
+}
+
+/** Everything goes through here, so nothing that people wrote can end an attribute or a tag. */
+function attributes(values: Record<string, string | number>): string {
+  return Object.entries(values)
+    .map(([name, value]) => {
+      const text = typeof value === 'number' ? round(value) : value;
+      return ` ${name}="${escapeXml(String(text))}"`;
+    })
+    .join('');
+}
+
+/** Thousandths are too small to see, and the rest of the digits would double the file. */
+function round(value: number): number {
+  return Number(value.toFixed(3));
+}
+
+const ENTITIES: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+};
+
+/**
+ * Also drops the characters that XML forbids even when they are escaped: one of them, pasted into a
+ * note, would make the whole file impossible to open.
+ */
+function escapeXml(value: string): string {
+  return (
+    value
+      // A canvas draws all of these as a space.
+      .replace(/[\t\n\f\r]/g, ' ')
+      .replace(/[\p{Cc}\uFFFE\uFFFF]/gu, '')
+      // Half of a surrogate pair. A canvas draws this same character for it.
+      .replace(/\p{Cs}/gu, '\uFFFD')
+      .replace(/[&<>"]/g, (character) => ENTITIES[character] ?? '')
+  );
+}

@@ -245,6 +245,12 @@ export class CanvasEngine {
     this.#select(this.#document.elements.keys());
   }
 
+  /** Everything on the board as it looks now, with what is being typed or dragged, in paint order. */
+  get elements(): CanvasElement[] {
+    const { bounds } = this.#scene;
+    return bounds ? this.#scene.query(bounds) : [];
+  }
+
   get selectedElements(): CanvasElement[] {
     const elements: CanvasElement[] = [];
     for (const id of this.store.getState().selection) {
