@@ -2,13 +2,15 @@
 
 A real-time collaborative whiteboard: an infinite canvas with live cursors, offline editing and conflict-free merging.
 
-> In progress: the canvas, the editing tools and real-time collaboration work. Next come saving offline edits on disk, export, accessibility and a public demo. See [docs/SPEC.md](docs/SPEC.md) for the scope and milestones.
+> In progress: everything below works. A public demo comes next. See [docs/SPEC.md](docs/SPEC.md) for the scope and milestones.
 
 ## What works now
 
 - **Drawing:** shapes, arrows that stay attached, freehand, text and notes, with snapping, undo and a command palette. A worker draws the board at 120 FPS with 5,000 elements in view, on a 120 Hz screen, and leaves the main thread almost free ([benchmarks](docs/benchmarks.md)).
 - **Together:** accounts, boards shared by email with an editor or viewer role, live cursors, a list of who is here, and following someone.
-- **Bad connections:** you can keep drawing while disconnected, and the changes merge when you are back. The tab must stay open until then.
+- **Bad connections:** you can keep drawing while disconnected, and the changes merge when you are back. They are saved on your device, so you can also close the tab and open the board again later. Opening the app itself still needs a connection.
+- **Without a mouse or a screen:** a list that screen readers can read has every element, and the keyboard is enough to add, select, move, edit and delete. Only freehand drawing needs a pointer. It is tested with axe and real key presses, but not yet with a real screen reader.
+- **Export:** the selection, or the whole board, as PNG or SVG from the command palette.
 - **Several servers:** people connected to different API instances share a board through Redis. An edit takes 8.7 ms (p50) and 12.0 ms (p95) to reach the other person, with everything on one computer ([how it was measured](docs/benchmarks.md#sync-latency-between-two-people)).
 
 [docs/architecture.md](docs/architecture.md) explains how an edit travels and what happens when something fails.
@@ -24,7 +26,10 @@ A real-time collaborative whiteboard: an infinite canvas with live cursors, offl
 | Keep proportions, turn by 15° | Hold shift while resizing or rotating                      |
 | Turn snapping off             | Hold ctrl/⌘ while dragging                                 |
 | Edit a text or a note         | Double-click, or Enter                                     |
-| Every other command           | ⌘K or Ctrl+K                                               |
+| Add without a pointer         | Pick a tool, then Enter                                    |
+| Move the selection            | Arrow keys, with shift for bigger steps                    |
+| Go through the elements       | Tab to the list, then arrow keys. Alt + arrow keys move    |
+| Every other command, export   | ⌘K or Ctrl+K                                               |
 
 Copy and paste also work between boards. The demo needs no account: open `/demo`, or `/demo?elements=5000` to start with that many elements.
 

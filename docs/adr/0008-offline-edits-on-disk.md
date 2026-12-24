@@ -17,7 +17,7 @@ Use `y-indexeddb` for the document, with one database per user and board, and ad
 
 - **Saved means that the transaction finished.** After each edit we write a mark, in a transaction that also covers the store of the updates. Transactions that share a store run in order, so when ours finishes, the write of the edit is over. If that one failed, the database gets its `abort` event before, and we stop using the copy. The transaction asks for `strict` durability, because the default can finish before the system has written the data.
 - **The marks say what is unsent.** Each tab has its own, with a number that grows with each edit. When the server confirms, a tab removes its mark and those it found on opening, but not one that has grown since: another tab has newer edits. A copy with a mark opens as unsaved.
-- **Check who is signed in first.** A board that comes from the disk checks the session and the access before its first connection, and not only before the next ones. Otherwise edits could go out with the cookies of another account.
+- **Check who is signed in first.** The page checks the session and the access before every connection, also the first. Otherwise edits could go out with the cookies of another account. It costs one more round trip when a board opens.
 - **Leaving asks only when something would be lost.** With a connection, leaving still waits up to a second for the last edits, so that others get them now and not the next time.
 - **A copy that cannot be sent is shown, not hidden.** If the user lost access and there are marks, the board opens from the disk and says why, with a button to discard. Without marks the copy is deleted. A former editor's copy never becomes a viewer's, because the server may have refused its last edits without saying so.
 - **Signing out deletes the copies of that user**, and asks first if there are marks. A session that ends by itself keeps them.
@@ -38,6 +38,7 @@ We did not write our own storage, because loading and compacting updates is what
   | From the gesture until it is on disk   |  5.8 ms (12 ms) |              4.7 ms (5.3 ms) |
 
 - We depend on `y-indexeddb` writing an edit before we write its mark, which is why its listener has to be the first on the document. If the browser dies between the two, the edit is on disk without a mark. It is still sent the next time, but does not count as unsaved.
+- `y-indexeddb` has a defect that we work around. If a board closes while it is replacing its updates with a single one, it deletes those of other tabs without having read them. We stop the replacement by setting a private field, so check `attached-copy.ts` when updating it.
 - Signing out can warn about edits that did arrive, when the tab closed before the server confirmed them. The texts say "may".
 - The copy of a board that someone else deleted stays until its address is opened again or the user signs out.
 - The copies are not encrypted. Someone with access to the browser profile can read them, as with anything else that a site stores.
