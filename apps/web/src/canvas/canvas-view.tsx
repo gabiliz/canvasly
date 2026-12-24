@@ -8,6 +8,7 @@ import { Toolbar, ViewControls } from './controls.tsx';
 import type { BoardDocument } from './document.ts';
 import { ElementList } from './element-list.tsx';
 import { CanvasEngine, type Rendering } from './engine.ts';
+import { ExportNotice } from './export-notice.tsx';
 import { TextEditor } from './text-editor.tsx';
 
 interface CanvasViewProps {
@@ -105,6 +106,7 @@ function Interface({ engine }: { engine: CanvasEngine }) {
       <ElementList engine={engine} />
       <Toolbar engine={engine} onOpenPalette={() => setPaletteOpen(true)} />
       <ViewControls engine={engine} />
+      <ExportNotice />
       <p className="visually-hidden">{`${count} elements on the board`}</p>
       <CommandPalette engine={engine} open={paletteOpen} onOpenChange={setPaletteOpen} />
     </>
