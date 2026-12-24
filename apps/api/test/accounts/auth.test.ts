@@ -1,4 +1,5 @@
 import { userSchema } from '@canvasly/shared';
+import { hash } from 'argon2';
 import { decodeJwt } from 'jose';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { ACCESS_COOKIE, signAccessToken } from '../../src/access.ts';
@@ -7,6 +8,9 @@ import { buildApp } from '../../src/app.ts';
 import type { Deps } from '../../src/deps.ts';
 import { type Stack, startStack } from '../stack.ts';
 import { type App, Client, expectError, listen, newEmail, PASSWORD } from './client.ts';
+
+/** The minimum that OWASP recommends. */
+const CURRENT_HASH = /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/;
 
 let stack: Stack;
 let app: App;
@@ -56,7 +60,7 @@ describe('register', () => {
       where: { id: user.id },
       include: { sessions: true },
     });
-    expect(saved.passwordHash).toMatch(/^\$argon2id\$/);
+    expect(saved.passwordHash).toMatch(CURRENT_HASH);
     const [, secret = ''] = cookie(client, REFRESH_COOKIE).split('.');
     expect(Buffer.from(secret, 'base64url')).toHaveLength(32);
     expect(JSON.stringify(saved)).not.toContain(secret);
@@ -121,6 +125,26 @@ describe('login', () => {
     expect(response.statusCode).toBe(200);
     expect(userSchema.strict().parse(response.json())).toEqual(user);
     expect((await client.send('GET', '/api/auth/me')).json()).toEqual(user);
+  });
+
+  test('replaces a hash of another cost, only when the password is right', async () => {
+    const { id, email } = await new Client(app).register();
+    const old = await hash(PASSWORD, { memoryCost: 65_536, timeCost: 3, parallelism: 4 });
+    await deps.db.user.update({ where: { id }, data: { passwordHash: old } });
+    const login = async (password: string) => {
+      const { statusCode } = await new Client(app).send('POST', '/api/auth/login', {
+        email,
+        password,
+      });
+      const { passwordHash } = await deps.db.user.findUniqueOrThrow({ where: { id } });
+      return { statusCode, passwordHash };
+    };
+
+    expect(await login('not the password')).toEqual({ statusCode: 401, passwordHash: old });
+    const first = await login(PASSWORD);
+    expect(first).toEqual({ statusCode: 200, passwordHash: expect.stringMatching(CURRENT_HASH) });
+    // The new hash works, and is not replaced again.
+    expect(await login(PASSWORD)).toEqual(first);
   });
 
   test('does not reveal whether the email exists, by the answer or by the time', async () => {
