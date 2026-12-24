@@ -2,11 +2,12 @@ import { type Board, canEdit, type User } from '@canvasly/shared';
 import { Stack, Text } from '@gabiliz/forge-react';
 import { Button } from '@gabiliz/forge-react/button';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { createBoard, logout, renameBoard } from '../api/endpoints.ts';
 import { boardsQuery, changeUser } from '../api/queries.ts';
-import { DeleteBoardDialog, TitleDialog } from './board-dialogs.tsx';
+import { deleteCopies, unsentBoards } from '../collab/copies.ts';
+import { DeleteBoardDialog, SignOutDialog, TitleDialog } from './board-dialogs.tsx';
 import { ErrorMessage } from './form.tsx';
 import { Loading, PageHeading, useFocusAfterRemoval } from './page.tsx';
 import styles from './pages.module.css';
@@ -22,9 +23,20 @@ export function BoardsPage({ user }: { user: User }) {
   const signOut = useMutation({
     mutationFn: async () => {
       await logout();
+      await deleteCopies(user.id);
       await changeUser(client, null);
     },
   });
+  /** Titles of the boards that signing out would lose edits of, once the person asked to. */
+  const [unsent, setUnsent] = useState<readonly string[]>([]);
+  const askToSignOut = useMutation({
+    mutationFn: async () => {
+      const titles = await unsentBoards(user.id);
+      setUnsent(titles);
+      if (titles.length === 0) signOut.mutate();
+    },
+  });
+  const isLeaving = askToSignOut.isPending || signOut.isPending;
   useFocusAfterRemoval(boards?.length ?? 0, heading);
 
   return (
@@ -37,11 +49,19 @@ export function BoardsPage({ user }: { user: User }) {
         <Button
           variant="ghost"
           size="sm"
-          aria-disabled={signOut.isPending}
-          onClick={() => !signOut.isPending && signOut.mutate()}
+          aria-disabled={isLeaving}
+          onClick={() => !isLeaving && askToSignOut.mutate()}
         >
           Sign out
         </Button>
+        <SignOutDialog
+          boards={unsent}
+          onCancel={() => setUnsent([])}
+          onConfirm={() => {
+            setUnsent([]);
+            signOut.mutate();
+          }}
+        />
       </header>
       <main>
         <ErrorMessage error={signOut.error} />

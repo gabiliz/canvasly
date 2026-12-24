@@ -11,7 +11,16 @@ import { stubCanvas } from '../test-canvas.ts';
 import { rectangle } from '../test-elements.ts';
 import { CollaborativeBoard } from './collaborative-board.tsx';
 import type { Access } from './provider.ts';
+import { stubDisk } from './test-disk.ts';
 import { createPeer, stubServer } from './test-server.ts';
+
+vi.mock('./disk.ts', async (original) => ({
+  ...(await original<typeof import('./disk.ts')>()),
+  getDisk: (await import('./test-disk.ts')).getFakeDisk,
+}));
+vi.mock('./attached-copy.ts', async () => ({
+  attachCopy: (await import('./test-disk.ts')).attachFakeCopy,
+}));
 
 const ANA = { id: '5b1f8a52-6c1e-4b8e-9d4c-2f1f3f0e7a11', name: 'Ana', email: 'ana@example.com' };
 const BRUNO = { id: 'c0a1b2c3-1111-4222-8333-444455556666', name: 'Bruno' };
@@ -38,6 +47,8 @@ function Page({ roles, ...props }: PageProps) {
       <Link to="/other">Leave</Link>
       <CollaborativeBoard
         boardId="a board"
+        title="Plans"
+        refusal={null}
         role={useStore(roles)}
         user={ANA}
         onDiscard={() => {}}
@@ -152,6 +163,54 @@ test('asks before leaving with edits that were not sent', async () => {
   expect(screen.getByText('Another page')).toBeDefined();
 });
 
+test('leaves without asking when the edits are on disk, and says that they are', async () => {
+  const disk = stubDisk();
+  const { accept, container, server } = setup();
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  accept();
+  act(() => server.close(1006));
+  const finish = disk.pauseWrites();
+  fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
+  fireEvent.keyDown(document.body, { key: 'd', ctrlKey: true });
+  expect(screen.getByText(/^Changes are saved on this device/)).toBeDefined();
+  await expectNoViolations(container);
+  vi.useFakeTimers();
+  fireEvent.click(screen.getByText('Leave'));
+  // It takes a moment, which is not worth a question.
+  expect(screen.queryByText('Another page')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await act(finish);
+  expect(screen.getByText('Another page')).toBeDefined();
+});
+
+test('asks before leaving when the disk takes too long', async () => {
+  const disk = stubDisk();
+  const { accept, server } = setup();
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  accept();
+  act(() => server.close(1006));
+  disk.pauseWrites();
+  fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
+  fireEvent.keyDown(document.body, { key: 'd', ctrlKey: true });
+  fireEvent.click(screen.getByText('Leave'));
+  wait(1_000);
+  expect(screen.getByRole('dialog', { name: 'Leave without saving?' })).toBeDefined();
+});
+
+test('Back without a connection saves the text on this device', async () => {
+  const disk = stubDisk();
+  const { accept, container, router, server } = setup();
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  accept();
+  act(() => server.close(1006));
+  typeNote(container, 'Long');
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
+  await act(() => router.navigate('/other'));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(screen.getByText('Another page')).toBeDefined();
+  expect(disk.marks({ userId: ANA.id, boardId: 'a board' })).toHaveLength(1);
+});
+
 test('waits for the last edits to be sent, without asking', () => {
   const { accept, server } = setup();
   accept();
@@ -257,17 +316,16 @@ test.each([
 });
 
 test('says in plain words that the edits are too big to send', async () => {
-  const { accept, announced, container, server } = setup();
+  const { accept, container, server } = setup();
   accept();
   fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
   fireEvent.keyDown(document.body, { key: 'd', ctrlKey: true });
   act(() => server.close(1009));
   expect(screen.getByText('Changes not sent')).toBeDefined();
-  expect(screen.getByText(/^Your last changes are too big to send/)).toBeDefined();
+  expect(screen.getByRole('alert').textContent).toMatch(/too big to send.*lost if you leave/);
+  expect(screen.getByRole('button', { name: 'Discard my last changes' })).toBeDefined();
   // The work is still there, to copy what is worth keeping.
   expect(screen.getByText('2 elements on the board')).toBeDefined();
-  wait(2_000);
-  expect(announced()).toContain('too big to send');
   await expectNoViolations(container);
 });
 

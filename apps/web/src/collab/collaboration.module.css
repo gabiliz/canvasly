@@ -64,7 +64,8 @@
 
 .status {
   position: relative;
-  max-inline-size: 18rem;
+  /* Next to the toolbar on a screen of 80rem. */
+  max-inline-size: 12rem;
   padding-inline: var(--forge-space-6) var(--forge-space-2);
   color: var(--forge-color-fg-muted);
   font-size: var(--forge-font-size-sm);
@@ -189,11 +190,20 @@
 }
 
 /* Below the toolbar when both do not fit in one row. */
-@media (max-width: 70rem) {
+@media (max-width: 79rem) {
   .panel {
     inset-block-start: 5rem;
   }
+}
 
+/* Below the title of the board too. The explanation of the status can take several lines. */
+@media (max-width: 40rem) {
+  .panel {
+    inset-block-start: 8.25rem;
+  }
+}
+
+@media (max-width: 70rem) {
   .banner {
     inset-block-end: 5rem;
   }

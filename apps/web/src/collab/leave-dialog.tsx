@@ -13,7 +13,7 @@ import { useStore } from 'zustand';
 import type { CanvasEngine } from '../canvas/engine.ts';
 import type { Session } from './session.ts';
 
-/** With a connection, the last edits normally arrive sooner, and there is nothing to ask. */
+/** The last edits normally arrive or get to the disk sooner, and there is nothing to ask. */
 const SENDING_TIME = 1_000;
 
 /**
@@ -22,26 +22,31 @@ const SENDING_TIME = 1_000;
  */
 export function LeaveDialog({
   engine,
-  session: { connection, unsent },
+  session: { connection, unsent, atRisk, copy },
 }: {
   engine: CanvasEngine;
   session: Session;
 }) {
   const isUnsent = useStore(unsent);
+  const isAtRisk = useStore(atRisk);
+  const writing = useStore(copy, (state) => state.keeps);
   const connected = useStore(connection, (state) => state.status === 'connected');
   const [waited, setWaited] = useState(false);
   const blocker = useBlocker(() => {
     // The Back button does not take the focus from the editor, which is what normally closes it.
     engine.finishEditing();
-    // Read when it is needed, because an edit can be newer than the last render.
-    return unsent.getState();
+    // Read when it is needed, because an edit can be newer than the last render. With a
+    // connection, wait also for the edits that are on disk, so that others get them now.
+    const { status } = connection.getState();
+    return atRisk.getState() || (unsent.getState() && status === 'connected');
   });
+  const hasToWait = isAtRisk || (isUnsent && connected && !waited);
   const blocked = blocker.state === 'blocked';
 
   useEffect(() => {
-    // The edits arrived, also while the person was deciding.
-    if (blocker.state === 'blocked' && !isUnsent) blocker.proceed();
-  }, [blocker, isUnsent]);
+    // The edits arrived or are on disk, also while the person was deciding.
+    if (blocker.state === 'blocked' && !hasToWait) blocker.proceed();
+  }, [blocker, hasToWait]);
 
   useEffect(() => {
     if (!blocked) return;
@@ -54,7 +59,7 @@ export function LeaveDialog({
 
   return (
     <Dialog
-      open={blocked && isUnsent && (waited || !connected)}
+      open={blocked && isAtRisk && (waited || !(connected || writing))}
       onOpenChange={() => blocker.reset?.()}
     >
       <DialogContent>
