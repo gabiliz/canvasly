@@ -1,31 +1,44 @@
 # Benchmarks
 
-## Rendering and gestures (main thread)
+## Rendering and gestures: main thread and worker
 
-The target is 60 FPS with 5,000 elements.
+The target is 60 FPS with 5,000 elements. The app draws in a worker when the browser can ([ADR 0007](adr/0007-draw-in-a-worker.md)).
 
 <!-- results:start -->
 
-- **Date:** 2026-12-23
+- **Date:** 2026-12-24
 - **Machine:** Apple M2 Pro (arm64), 16 GB of memory, macOS 26.6.2
 - **GPU:** ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Pro, Unspecified Version)
 - **Browser:** Chrome 159.0.8154.113
 - **Display:** 120 Hz measured, device pixel ratio 2
 
-| Elements | View       | Drawn per frame | FPS | Frame p50 / p95 (ms) | Draw p50 / p95 (ms) |
-| -------: | ---------- | --------------: | --: | -------------------: | ------------------: |
-|    1,000 | everything |           1,000 | 120 |            8.3 / 9.3 |           1.0 / 1.4 |
-|    5,000 | everything |           5,000 | 119 |            8.3 / 9.3 |           2.5 / 3.0 |
-|   10,000 | everything |          10,000 | 118 |            8.3 / 9.2 |           5.1 / 5.7 |
-|    1,000 | 100%       |              40 | 120 |            8.3 / 9.3 |           0.2 / 0.4 |
-|    5,000 | 100%       |              37 | 120 |            8.3 / 9.3 |           0.2 / 0.4 |
-|   10,000 | 100%       |              41 | 120 |            8.3 / 9.2 |           0.1 / 0.3 |
+| Elements            | Drawing in | FPS | Frame p95 (ms) | Main thread p50 / p95 (ms) | Draw p50 (ms) | Request to drawn p50 / p95 (ms) |
+| ------------------- | ---------- | --: | -------------: | -------------------------: | ------------: | ------------------------------: |
+| 1,000, all in view  | main       | 119 |            9.9 |                  1.0 / 1.3 |           1.0 |                       1.0 / 1.3 |
+| 1,000, all in view  | worker     | 119 |           11.3 |                  0.1 / 0.2 |           1.6 |                       1.8 / 2.5 |
+| 5,000, all in view  | main       | 119 |           10.0 |                  2.4 / 2.7 |           2.4 |                       2.4 / 2.7 |
+| 5,000, all in view  | worker     | 120 |           11.2 |                  0.0 / 0.1 |           3.4 |                       3.5 / 4.0 |
+| 10,000, all in view | main       | 119 |            9.9 |                  4.9 / 5.4 |           4.9 |                       4.9 / 5.4 |
+| 10,000, all in view | worker     | 120 |           11.1 |                  0.0 / 0.1 |           5.9 |                       6.1 / 7.8 |
+| 20,000, all in view | main       |  75 |           14.8 |                10.5 / 11.3 |          10.5 |                     10.5 / 11.3 |
+| 20,000, all in view | worker     |  66 |           16.2 |                  0.0 / 0.1 |          12.2 |                     18.9 / 22.8 |
+| 1,000, at 100%      | main       | 120 |           10.5 |                  0.3 / 0.6 |           0.2 |                       0.2 / 0.4 |
+| 1,000, at 100%      | worker     | 120 |           11.3 |                  0.2 / 0.3 |           0.3 |                       0.7 / 1.2 |
+| 5,000, at 100%      | main       | 119 |           10.1 |                  0.3 / 0.5 |           0.2 |                       0.2 / 0.4 |
+| 5,000, at 100%      | worker     | 119 |           11.3 |                  0.2 / 0.3 |           0.3 |                       0.7 / 1.2 |
+| 10,000, at 100%     | main       | 120 |           10.2 |                  0.3 / 0.5 |           0.2 |                       0.2 / 0.4 |
+| 10,000, at 100%     | worker     | 120 |           11.3 |                  0.2 / 0.3 |           0.3 |                       0.8 / 1.3 |
+| 20,000, at 100%     | main       | 120 |           10.2 |                  0.3 / 0.5 |           0.2 |                       0.2 / 0.4 |
+| 20,000, at 100%     | worker     | 120 |           11.3 |                  0.2 / 0.3 |           0.3 |                       0.7 / 1.2 |
 
-| Gesture                               | FPS | Frame p50 / p95 (ms) | Release (ms) |
-| ------------------------------------- | --: | -------------------: | -----------: |
-| move one, 5,000 elements on the board | 120 |            8.3 / 9.2 |          2.4 |
-| move all, 5,000 elements in view      | 120 |            8.3 / 9.3 |         26.4 |
-| marquee, 5,000 elements in view       | 120 |            8.3 / 9.3 |          1.3 |
+| Gesture                      | Drawing in | FPS | Frame p95 (ms) | Main thread p50 / p95 (ms) | Draw p50 (ms) | Request to drawn p50 / p95 (ms) | Release (ms) |
+| ---------------------------- | ---------- | --: | -------------: | -------------------------: | ------------: | ------------------------------: | -----------: |
+| move one, 5,000 on the board | main       | 120 |           10.4 |                  0.4 / 0.8 |           0.2 |                       0.2 / 0.4 |          3.5 |
+| move one, 5,000 on the board | worker     | 119 |           11.5 |                  0.3 / 0.5 |           0.3 |                       0.7 / 1.3 |          0.8 |
+| move all, 5,000 in view      | main       | 120 |            9.9 |                  4.8 / 5.2 |           2.6 |                       2.6 / 2.7 |         17.3 |
+| move all, 5,000 in view      | worker     | 117 |            9.9 |                  2.6 / 2.8 |           3.4 |                     10.9 / 13.1 |         15.5 |
+| marquee, 5,000 in view       | main       | 119 |           10.2 |                  1.6 / 2.7 |           0.5 |                       0.5 / 0.9 |          1.4 |
+| marquee, 5,000 in view       | worker     | 120 |           11.6 |                  1.4 / 2.1 |           0.7 |                       1.3 / 1.8 |          1.3 |
 
 <!-- results:end -->
 
@@ -35,22 +48,27 @@ The target is 60 FPS with 5,000 elements.
 pnpm bench
 ```
 
-It builds the app, opens the installed Google Chrome in a window for about 40 seconds, and replaces the results above. Add `--dry-run` to only print them. Leave the window alone while it runs, plug the computer in and close heavy programs. For another browser, run `pnpm --filter @canvasly/web build`, then `pnpm --filter @canvasly/web exec vite preview` and open `/bench.html`.
+It builds the app, opens the installed Google Chrome in a window for about a minute, and replaces the results above. Add `--dry-run` to only print them. Leave the window alone while it runs, plug the computer in and close heavy programs. For another browser, run `pnpm --filter @canvasly/web build`, then `pnpm --filter @canvasly/web exec vite preview` and open `/bench.html`.
 
 ### What it measures
 
 - The scene is generated from a fixed seed: one third each of rectangles, ellipses and arrows, on a 1280 × 720 canvas at the display's pixel ratio.
-- The camera pans and zooms on every frame, so every frame is a full redraw. Each row is 4 seconds, after a warm-up of 0.5 seconds.
-- **View "everything"** fits the whole scene on screen. Culling removes nothing, so this is the worst case.
-- **View "100%"** is the normal zoom level, where culling skips almost everything.
-- **Frame** is the time between two frames. The browser never goes above the display's refresh rate, so FPS stops there even when there is time left.
-- **Draw** is the JavaScript time per frame: finding the visible elements, sorting them and issuing the canvas commands. The browser rasterizes afterwards, and a slow raster shows up in the frame time only.
-- The first table calls the renderer directly, so it leaves out React and pointer events.
-- **Gestures** use the whole engine, with one simulated pointer event per frame for 2 seconds: input, state machine, preview, both canvases and, on release, the document. React is left out.
+- Every row uses the whole engine and both canvases, and takes 2 seconds after a warm-up of 0.5 seconds. React is left out.
+- **Elements:** the camera pans and zooms on every frame, so every frame is a full redraw. "All in view" is the worst case, because culling removes nothing. "At 100%" is the normal zoom level, where it skips almost everything.
+- **Gesture:** one simulated pointer event per frame, through the state machine and the preview.
+- **FPS** counts the frames that were drawn, on whichever thread. The browser never goes above the display's refresh rate, so it stops there even when there is time left.
+- **Frame p95** is the time between two drawn frames, as the main thread learns about them.
+- **Main thread** is the JavaScript time of the engine in each frame. The rest of the frame is free for input, React and merging other people's edits. With the worker, it includes copying what changed into the message.
+- **Draw** is the time to find the visible elements, sort them and issue the canvas commands. The browser rasterizes afterwards, and a slow raster only shows up in the FPS.
+- **Request to drawn** starts when the engine has a frame ready and ends when it was drawn, waiting included. It ends before the pixels are on the screen, which JavaScript cannot see.
 - **Release** is the one-off cost of saving the gesture in the Yjs document as one undo step.
 
 ### What we learned
 
+- **The worker does not make the board faster. It gives the main thread back.** Both draw at the refresh rate of the display up to 10,000 elements. With 5,000 elements in view, the engine keeps the main thread busy for 2.4 ms per frame when it draws there, and for less than 0.1 ms with the worker. The price is about one more millisecond until a frame is drawn.
+- **Beyond what one frame can hold, the worker is slower.** With 20,000 elements in view it draws 66 frames per second, and the main thread 75. Drawing itself takes longer there, 12.2 ms instead of 10.5 ms. We did not look into why.
+- **Waiting for the next animation frame in the worker costs a whole frame.** Our first version did, as the main thread does, and took 11.2 ms from request to drawn with 5,000 elements in view. Drawing as soon as the message arrives took 3.5 ms (2026-12-24, same machine).
+- **Moving everything was limited by the spatial index, not by drawing.** Each frame rebuilt it for 5,000 elements, on both threads, to search it once. Now one search after a big change looks at every element instead, and the index is built when a second search comes. In the worker this went from 89 to 115 FPS, and on the main thread the engine's time per frame went from 6.3 to 4.8 ms (2026-12-24, same machine).
 - **`closePath` on a big path is slow.** Moving 5,000 selected elements ran at 25 FPS at first. A profile showed 35 of the 42 ms per frame inside `closePath`, because the outlines of the selection share one path and each call takes longer as the path grows. Ending each outline with `lineTo` instead brought it to 120 FPS (2026-12-23, same machine as above).
 
 ## Sync latency between two people
