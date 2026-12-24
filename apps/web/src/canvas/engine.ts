@@ -40,17 +40,13 @@ import {
   type Tool,
   transition,
 } from './machine.ts';
+import { type Canvases, MainPainter, type Painter, type PaintTime } from './painter.ts';
 import { rebase } from './rebase.ts';
-import {
-  drawOverlay,
-  drawScene,
-  type OverlayStyle,
-  type SceneStyle,
-  type Surface,
-} from './renderer.ts';
+import type { OverlayStyle } from './renderer.ts';
 import { Scene } from './scene.ts';
 import { createMeasureText, LINE_HEIGHT, type MeasureText, TEXT_SIZE, withText } from './text.ts';
 import { selectionFrame } from './transform.ts';
+import { canPaintInWorker, WorkerPainter } from './worker-painter.ts';
 
 const HIT_TOLERANCE = 4;
 const FIT_PADDING = 40;
@@ -58,6 +54,8 @@ const WHEEL_LINE_HEIGHT = 16;
 /** Mouse wheels send about 100 per notch and trackpad pinches less than 10. This evens them out. */
 const MAX_ZOOM_DELTA = 25;
 const DUPLICATE_OFFSET = { x: 20, y: 20 };
+
+const NOTHING: ReadonlySet<string> = new Set();
 
 /** What the interface around the canvas shows. */
 export interface BoardState {
@@ -82,13 +80,22 @@ export interface View extends Point {
   readonly zoom: number;
 }
 
-interface Layers {
+/** New canvases for each engine, because a canvas that went to a worker cannot come back. */
+interface Layers extends Canvases {
   /** Contains the canvases and the controls. Takes the wheel, so the page never zooms. */
   readonly root: HTMLElement;
-  /** The elements. Redrawn when they or the camera change. */
-  readonly scene: HTMLCanvasElement;
-  /** Selection, handles and guides, on top. Redrawn on its own while hovering. */
-  readonly overlay: HTMLCanvasElement;
+}
+
+export type Rendering = 'worker' | 'main';
+
+interface EngineOptions {
+  readonly readOnly?: boolean;
+  /** Where to draw. By default, in a worker when the browser can. */
+  readonly rendering?: Rendering | undefined;
+  /** Drawing in a worker failed. It needs a new engine, which draws on the main thread. */
+  readonly onRenderingError?: () => void;
+  /** For the benchmark. */
+  readonly onPaint?: (time: PaintTime) => void;
 }
 
 /** A gesture in progress. Nothing is in the document until it finishes. */
@@ -109,6 +116,7 @@ export class CanvasEngine {
   readonly fontFamily: string;
   readonly #document: BoardDocument;
   readonly #scene: Scene;
+  readonly #painter: Painter;
   readonly #layers: Layers;
   readonly #measure: MeasureText;
   readonly #abort = new AbortController();
@@ -127,12 +135,26 @@ export class CanvasEngine {
   #activePointer: number | null = null;
   #spaceHeld = false;
 
-  constructor(document: BoardDocument, layers: Layers, { readOnly = false } = {}) {
+  constructor(
+    document: BoardDocument,
+    layers: Layers,
+    {
+      readOnly = false,
+      rendering = canPaintInWorker() ? 'worker' : 'main',
+      onRenderingError = () => {},
+      onPaint,
+    }: EngineOptions = {},
+  ) {
     this.#document = document;
     this.#layers = layers;
     this.#scene = new Scene(document.elements.values());
     this.fontFamily = getComputedStyle(layers.overlay).fontFamily;
     this.#measure = createMeasureText(this.fontFamily);
+    this.#painter =
+      rendering === 'worker'
+        ? new WorkerPainter(layers, { onPaint, onError: onRenderingError })
+        : new MainPainter(layers, this.#scene, this.#measure, onPaint);
+    this.#painter.apply(document.elements.values(), []);
     this.store = createStore<BoardState>(() => ({
       camera: { x: 0, y: 0, zoom: 1 },
       size: { width: 0, height: 0 },
@@ -158,6 +180,7 @@ export class CanvasEngine {
     this.#resizeObserver.disconnect();
     this.#unsubscribe();
     cancelAnimationFrame(this.#frame);
+    this.#painter.destroy();
   }
 
   // View
@@ -502,7 +525,7 @@ export class CanvasEngine {
     this.#previewed = new Set();
     // A text with nothing in it would be there but impossible to see.
     if (element.type === 'text' && element.text.trim() === '') {
-      this.#scene.apply([], [element.id]);
+      this.#applyToScene([], [element.id]);
       if (!isNew) {
         this.#select([element.id]);
         this.deleteSelection();
@@ -519,7 +542,7 @@ export class CanvasEngine {
     const { changed, removed } = this.#originals(
       [...this.#previewed].filter((id) => !next.has(id)),
     );
-    this.#scene.apply([...changed, ...elements], removed);
+    this.#applyToScene([...changed, ...elements], removed);
     this.#previewed = next;
     this.#invalidateScene();
   }
@@ -530,6 +553,11 @@ export class CanvasEngine {
       this.#session = null;
     }
     if (this.#previewed.size > 0) this.#preview([]);
+  }
+
+  #applyToScene(changed: readonly CanvasElement[], removed: readonly string[]): void {
+    this.#scene.apply(changed, removed);
+    this.#painter.apply(changed, removed);
   }
 
   #originals(ids: readonly string[]): DocumentChange {
@@ -544,7 +572,7 @@ export class CanvasEngine {
   }
 
   #onDocumentChange({ changed, removed }: DocumentChange): void {
-    this.#scene.apply(changed, removed);
+    this.#applyToScene(changed, removed);
     const { elements, canUndo, canRedo } = this.#document;
     const { selection } = this.store.getState();
     this.store.setState({
@@ -625,64 +653,40 @@ export class CanvasEngine {
     cancelAnimationFrame(this.#frame);
     this.#frame = 0;
 
-    const { camera, grid, editing } = this.store.getState();
+    const { camera, size, grid, editing, selection } = this.store.getState();
+    // Read on every draw, because the theme can change.
     const styles = getComputedStyle(this.#layers.overlay);
-    if (this.#sceneDirty) {
-      this.#sceneDirty = false;
-      const surface = this.#prepare(this.#layers.scene);
-      if (surface)
-        drawScene(surface, this.#scene, camera, this.#sceneStyle(styles), {
-          grid,
-          editingId: editing?.id ?? null,
-        });
-    }
-
-    const overlay = this.#prepare(this.#layers.overlay);
-    if (!overlay) return;
     const selected = this.selectedElements;
     const handles = this.#handles(selected);
     const hoveredHandle = this.#pointer && handleAt(handles, this.#pointer.screen);
     const { result } = this.#session ?? {};
-    drawOverlay(
-      overlay,
-      {
-        highlighted: result?.bindTarget
-          ? (this.#scene.get(result.bindTarget) ?? null)
-          : hoveredHandle
-            ? null
-            : this.#hovered(),
-        selected: editing ? [] : selected,
+    this.#painter.draw({
+      size,
+      pixelRatio: window.devicePixelRatio,
+      camera,
+      scene: this.#sceneDirty
+        ? {
+            style: {
+              fontFamily: this.fontFamily,
+              textColor: styles.getPropertyValue('--canvas-text'),
+              gridColor: styles.getPropertyValue('--canvas-grid'),
+            },
+            grid,
+            editingId: editing?.id ?? null,
+          }
+        : null,
+      overlay: {
+        highlighted: result?.bindTarget ?? (hoveredHandle ? null : (this.#hovered()?.id ?? null)),
+        selected: editing ? NOTHING : selection,
         frame: selectionFrame(selected),
         handles,
         marquee: this.#state.type === 'marquee' ? marqueeBounds(this.#state) : null,
         guides: result?.guides ?? [],
+        style: overlayStyle(styles),
       },
-      camera,
-      overlayStyle(styles),
-    );
+    });
+    this.#sceneDirty = false;
     this.#layers.overlay.style.cursor = this.#cursor(hoveredHandle);
-  }
-
-  /** Matches the canvas to the screen's pixels. Resizing clears it, so only when needed. */
-  #prepare(canvas: HTMLCanvasElement): Surface | null {
-    const context = canvas.getContext('2d');
-    if (!context) return null;
-    const pixelRatio = window.devicePixelRatio;
-    const width = Math.round(this.#size.width * pixelRatio);
-    const height = Math.round(this.#size.height * pixelRatio);
-    if (canvas.width !== width) canvas.width = width;
-    if (canvas.height !== height) canvas.height = height;
-    return { context, size: this.#size, pixelRatio };
-  }
-
-  /** Read on every draw, because the theme can change. */
-  #sceneStyle(styles: CSSStyleDeclaration): SceneStyle {
-    return {
-      fontFamily: this.fontFamily,
-      textColor: styles.getPropertyValue('--canvas-text'),
-      gridColor: styles.getPropertyValue('--canvas-grid'),
-      measure: this.#measure,
-    };
   }
 
   #handles(selected: readonly CanvasElement[]): HandlePosition[] {

@@ -6,7 +6,7 @@ import { CommandPalette } from './command-palette.tsx';
 import { runShortcut } from './commands.ts';
 import { Toolbar, ViewControls } from './controls.tsx';
 import type { BoardDocument } from './document.ts';
-import { CanvasEngine } from './engine.ts';
+import { CanvasEngine, type Rendering } from './engine.ts';
 import { TextEditor } from './text-editor.tsx';
 
 interface CanvasViewProps {
@@ -18,29 +18,44 @@ interface CanvasViewProps {
 
 export function CanvasView({ document, readOnly = false, children }: CanvasViewProps) {
   const root = useRef<HTMLDivElement>(null);
-  const scene = useRef<HTMLCanvasElement>(null);
-  const overlay = useRef<HTMLCanvasElement>(null);
+  const layers = useRef<HTMLDivElement>(null);
   const [engine, setEngine] = useState<CanvasEngine | null>(null);
+  const [rendering, setRendering] = useState<Rendering>();
 
   useEffect(() => {
-    if (!root.current || !scene.current || !overlay.current) return;
-    const layers = { root: root.current, scene: scene.current, overlay: overlay.current };
-    const created = new CanvasEngine(document, layers, { readOnly });
+    if (!root.current || !layers.current) return;
+    // Not in the JSX: React would keep the same canvases for the next engine, and a canvas can only
+    // go to a worker once.
+    const scene = createLayer(styles.layer);
+    scene.setAttribute('role', 'img');
+    scene.setAttribute('aria-label', 'Whiteboard');
+    const overlay = createLayer(styles.layer, styles.overlay);
+    layers.current.replaceChildren(scene, overlay);
+    const created = new CanvasEngine(
+      document,
+      { root: root.current, scene, overlay },
+      { readOnly, rendering, onRenderingError: () => setRendering('main') },
+    );
     setEngine(created);
     return () => {
       created.destroy();
       setEngine(null);
     };
-  }, [document, readOnly]);
+  }, [document, readOnly, rendering]);
 
   return (
     <div ref={root} className={styles.root}>
-      <canvas ref={scene} className={styles.layer} role="img" aria-label="Whiteboard" />
-      <canvas ref={overlay} className={`${styles.layer} ${styles.overlay}`} />
+      <div ref={layers} />
       {engine && children?.(engine)}
       {engine && <Interface engine={engine} />}
     </div>
   );
+}
+
+function createLayer(...classNames: (string | undefined)[]): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.className = classNames.join(' ');
+  return canvas;
 }
 
 function Interface({ engine }: { engine: CanvasEngine }) {
