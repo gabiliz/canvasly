@@ -6,7 +6,8 @@ A real-time collaborative whiteboard: an infinite canvas with live cursors, offl
 
 ## What works now
 
-- **Drawing:** shapes, arrows that stay attached, freehand, text and notes, with snapping, undo and a command palette. A worker draws the board at 120 FPS with 5,000 elements in view, on a 120 Hz screen, and leaves the main thread almost free ([benchmarks](docs/benchmarks.md)).
+- **Drawing:** shapes, arrows that curve and stay attached, a pen and a highlighter, text, notes and code blocks with syntax colors, with snapping, undo and a command palette. A worker draws the board at 120 FPS with 5,000 elements in view, on a 120 Hz screen, and leaves the main thread almost free ([benchmarks](docs/benchmarks.md)).
+- **A look for each board:** clean or hand-drawn lines, square or round corners, three fonts, and any color for the background and the grid, such as a blue cutting mat with white lines. Everyone on the board sees it ([how it works](docs/adr/0011-board-look.md)).
 - **Together:** accounts, boards shared by email with an editor or viewer role, live cursors, a list of who is here, and following someone.
 - **Bad connections:** you can keep drawing while disconnected, and the changes merge when you are back. They are saved on your device, so you can also close the tab and open the board again later. Opening the app itself still needs a connection.
 - **Without a mouse or a screen:** a list that screen readers can read has every element, and the keyboard is enough to add, select, move, edit and delete. Only freehand drawing needs a pointer. It is tested with axe and real key presses, but not yet with a real screen reader.
@@ -36,25 +37,28 @@ Everything in view while panning and zooming, in Chrome on an Apple M2 Pro with 
 |    1,000 |                      120 |                     119 |                                    < 0.1 ms |
 |    5,000 |                      120 |                     119 |                                    < 0.1 ms |
 |   10,000 |                      120 |                     119 |                                    < 0.1 ms |
-|   20,000 |                       66 |                      76 |                                    < 0.1 ms |
+|   20,000 |                       63 |                      74 |                                    < 0.1 ms |
 
 An edit reaches the other person in 9.7 ms (p50) and 15.6 ms (p95), through two API instances on one computer. [docs/benchmarks.md](docs/benchmarks.md) has every number and how to repeat them.
 
 ## Using the board
 
-| Action                        | How                                                        |
-| ----------------------------- | ---------------------------------------------------------- |
-| Pan                           | Scroll, space + drag, or drag with the middle button       |
-| Zoom around the cursor        | Pinch on a trackpad, or ctrl/⌘ + scroll                    |
-| Pick a tool                   | V, R, O, A, P, T, S (hover over the toolbar for the names) |
-| Select several                | Shift + click, or drag around them                         |
-| Keep proportions, turn by 15° | Hold shift while resizing or rotating                      |
-| Turn snapping off             | Hold ctrl/⌘ while dragging                                 |
-| Edit a text or a note         | Double-click, or Enter                                     |
-| Add without a pointer         | Pick a tool, then Enter                                    |
-| Move the selection            | Arrow keys, with shift for bigger steps                    |
-| Go through the elements       | Tab to the list, then arrow keys. Alt + arrow keys move    |
-| Every other command, export   | ⌘K or Ctrl+K                                               |
+| Action                        | How                                                              |
+| ----------------------------- | ---------------------------------------------------------------- |
+| Pan                           | Scroll, space + drag, or drag with the middle button             |
+| Zoom around the cursor        | Pinch on a trackpad, or ctrl/⌘ + scroll                          |
+| Pick a tool                   | V, R, O, A, P, H, T, S, C (hover over the toolbar for the names) |
+| Curve an arrow                | Select it and drag the handle in its middle                      |
+| Color, line, fill, language   | The Style panel, for the selection or the current tool           |
+| Look of the board             | The button beside Grid                                           |
+| Select several                | Shift + click, or drag around them                               |
+| Keep proportions, turn by 15° | Hold shift while resizing or rotating                            |
+| Turn snapping off             | Hold ctrl/⌘ while dragging                                       |
+| Edit a text or a note         | Double-click, or Enter                                           |
+| Add without a pointer         | Pick a tool, then Enter                                          |
+| Move the selection            | Arrow keys, with shift for bigger steps                          |
+| Go through the elements       | Tab to the list, then arrow keys. Alt + arrow keys move          |
+| Every other command, export   | ⌘K or Ctrl+K                                                     |
 
 Copy and paste also work between boards. The demo needs no account: open `/demo`, or `/demo?elements=5000` to start with that many elements.
 
