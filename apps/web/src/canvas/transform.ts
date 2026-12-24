@@ -37,11 +37,11 @@ export function selectionFrame(elements: readonly CanvasElement[]): Box | null {
   );
 }
 
-/** Text has no free width, and stretching a rotated box would turn it into a parallelogram. */
+/** Text and code have no free width, and stretching a rotated box would turn it into a parallelogram. */
 export function keepsAspect(elements: readonly CanvasElement[]): boolean {
   return elements.some(
     (element) =>
-      element.type === 'text' || (elements.length > 1 && isBox(element) && element.rotation !== 0),
+      'fontSize' in element || (elements.length > 1 && isBox(element) && element.rotation !== 0),
   );
 }
 
@@ -107,7 +107,7 @@ export function resize(
     const width = element.width * scaleX;
     const height = element.height * scaleY;
     const box = { x: middle.x - width / 2, y: middle.y - height / 2, width, height };
-    return element.type === 'text'
+    return 'fontSize' in element
       ? { ...element, ...box, fontSize: element.fontSize * scaleX }
       : { ...element, ...box };
   });

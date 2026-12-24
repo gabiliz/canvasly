@@ -1,7 +1,7 @@
 import type { BoardState, CanvasEngine } from './engine.ts';
 import { exportBoard } from './export.ts';
 import type { Point } from './geometry.ts';
-import type { Tool } from './machine.ts';
+import { isBrush, type Tool } from './machine.ts';
 import { GRID_SIZE } from './snapping.ts';
 
 interface Shortcut {
@@ -47,13 +47,15 @@ export const TOOL_COMMANDS = [
   tool('ellipse', 'Ellipse', 'o'),
   tool('arrow', 'Arrow', 'a'),
   tool('freehand', 'Draw', 'p'),
+  tool('highlighter', 'Highlighter', 'h'),
   tool('text', 'Text', 't'),
   tool('sticky', 'Sticky note', 's'),
+  tool('code', 'Code', 'c'),
 ];
 
-/** Whether the current tool can work without a pointer. A freehand stroke cannot. */
+/** Whether the current tool can work without a pointer. A brush cannot. */
 export const canAddInMiddle = ({ tool }: BoardState): boolean =>
-  tool !== 'select' && tool !== 'freehand';
+  tool !== 'select' && !isBrush(tool);
 
 export const ADD_IN_MIDDLE: BoardCommand = {
   id: 'add-in-middle',

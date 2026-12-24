@@ -11,6 +11,8 @@ import { countElements } from './element-labels.ts';
 import { ElementList } from './element-list.tsx';
 import { CanvasEngine, type Rendering } from './engine.ts';
 import { ExportNotice } from './export-notice.tsx';
+import { useBoardLook } from './look-menu.tsx';
+import { StylePanel } from './style-panel.tsx';
 import { TextEditor } from './text-editor.tsx';
 
 interface CanvasViewProps {
@@ -67,6 +69,7 @@ function createLayer(...classNames: (string | undefined)[]): HTMLCanvasElement {
 function Interface({ engine, notices }: { engine: CanvasEngine; notices: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  useBoardLook(engine);
   const count = useStore(engine.store, (state) => state.elementCount);
 
   useEffect(() => {
@@ -124,6 +127,7 @@ function Interface({ engine, notices }: { engine: CanvasEngine; notices: ReactNo
       <ElementList ref={list} engine={engine} />
       <Toolbar engine={engine} onOpenPalette={() => setPaletteOpen(true)} onAdd={add} />
       <AddHint engine={engine} onAdd={add} />
+      <StylePanel engine={engine} />
       <ViewControls engine={engine} />
       <div className={styles.notices}>
         {notices}
@@ -147,5 +151,5 @@ export const isInDialog = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest('[role="dialog"]') !== null;
 
 export function isTextField(target: EventTarget | null): boolean {
-  return target instanceof Element && target.matches('input, textarea, [contenteditable]');
+  return target instanceof Element && target.matches('input, textarea, select, [contenteditable]');
 }

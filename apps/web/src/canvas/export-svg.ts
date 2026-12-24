@@ -1,23 +1,40 @@
 import type { CanvasElement } from '@canvasly/shared';
-import { boxCenter, isBox, STROKE_WIDTH } from './elements.ts';
+import { CODE_LINE_HEIGHT, codeFont, codePadding, linesOfCode } from './code.ts';
+import { codeTheme } from './code-themes.ts';
+import { boxCenter, isBox, isHighlighter, strokeWidthOf } from './elements.ts';
 import type { Bounds, Point } from './geometry.ts';
-import { type PathSink, traceFreehand, tracePath } from './renderer.ts';
+import { HIGHLIGHTER_OPACITY } from './renderer.ts';
+import {
+  type Look,
+  type PathSink,
+  traceArrowHead,
+  traceArrowLine,
+  traceFreehand,
+  tracePath,
+  traceSketch,
+  traceSketchedHead,
+} from './shapes.ts';
+import { dashPattern } from './styles.ts';
 import {
   LINE_HEIGHT,
   linesOfSticky,
   type MeasureText,
   STICKY_PADDING,
-  STICKY_TEXT_COLOR,
   TEXT_SIZE,
+  textColorOf,
 } from './text.ts';
 
 export interface SvgStyle {
   readonly fontFamily: string;
   readonly textColor: string;
   readonly background: string;
+  readonly look: Look;
+  /** `@font-face` rules, so the text looks the same where the font is not installed. */
+  readonly fontCss: string;
   readonly measure: MeasureText;
   /** From the top of a line to its baseline. */
   readonly baseline: (fontSize: number) => number;
+  readonly codeBaseline: (fontSize: number) => number;
 }
 
 /** An SVG file with the elements, which come in paint order and with their arrows resolved. */
@@ -33,9 +50,9 @@ export function toSvg(elements: readonly CanvasElement[], bounds: Bounds, style:
       height,
       viewBox: [minX, minY, width, height].map(round).join(' '),
     })}>`,
+    ...(style.fontCss ? [`<style>${style.fontCss}</style>`] : []),
     `<rect${attributes({ ...area, fill: style.background })}/>`,
     `<g${attributes({
-      'stroke-width': STROKE_WIDTH,
       'stroke-linecap': 'round',
       'stroke-linejoin': 'round',
       'font-family': style.fontFamily,
@@ -56,36 +73,103 @@ function rotated(element: CanvasElement, content: string): string {
 }
 
 function shape(element: CanvasElement, clipId: string, style: SvgStyle): string {
+  const { look } = style;
   switch (element.type) {
     case 'rectangle':
     case 'ellipse': {
-      const { fill, stroke } = element;
-      return `<path${attributes({ d: pathData(tracePath, element), fill, stroke })}/>`;
+      const { fill } = element;
+      const line = lineAttributes(element);
+      const d = pathData(tracePath, element, look);
+      if (!look.sketch) return `<path${attributes({ d, fill, ...line })}/>`;
+      const sketch = pathData(traceSketch, element, look);
+      const inside = fill === 'none' ? '' : `<path${attributes({ d, fill })}/>`;
+      return `${inside}<path${attributes({ d: sketch, fill: 'none', ...line })}/>`;
     }
     case 'arrow': {
-      const { stroke } = element;
-      return `<path${attributes({ d: pathData(tracePath, element), fill: 'none', stroke })}/>`;
+      const { dash = 'solid' } = element;
+      const solid = { fill: 'none', ...lineAttributes({ ...element, dash: 'solid' }) };
+      const trace = look.sketch
+        ? { line: traceSketch, head: traceSketchedHead }
+        : { line: traceArrowLine, head: traceArrowHead };
+      const [d, head] = [pathData(trace.line, element, look), pathData(trace.head, element, look)];
+      if (dash === 'solid') return `<path${attributes({ d: d + head, ...solid })}/>`;
+      // Only the line has dashes.
+      const line = { ...solid, ...lineAttributes(element) };
+      return [
+        `<path${attributes({ d, ...line })}/>`,
+        `<path${attributes({ d: head, ...solid })}/>`,
+      ].join('');
     }
     case 'freehand':
-      return `<path${attributes({ d: pathData(traceFreehand, element), fill: element.stroke })}/>`;
+      return `<path${attributes({
+        d: pathData(traceFreehand, element, look),
+        fill: element.stroke,
+        ...(isHighlighter(element) && { 'fill-opacity': HIGHLIGHTER_OPACITY }),
+      })}/>`;
     case 'sticky': {
       const { x, y, width, height, fill } = element;
       const area = attributes({ x, y, width, height });
-      const note = `<rect${area}${attributes({ fill })}/>`;
+      const note =
+        look.radius === 0
+          ? `<rect${area}${attributes({ fill })}/>`
+          : `<path${attributes({ d: pathData(tracePath, element, look), fill })}/>`;
       const lines = textLines(
         linesOfSticky(element, style.measure),
         { x: x + STICKY_PADDING, y: y + STICKY_PADDING },
         TEXT_SIZE,
-        STICKY_TEXT_COLOR,
+        textColorOf(element, style.textColor),
         style,
       );
       if (lines === '') return note;
       const clip = `<clipPath${attributes({ id: clipId })}><rect${area}/></clipPath>`;
       return `${note}${clip}<g${attributes({ 'clip-path': `url(#${clipId})` })}>${lines}</g>`;
     }
+    case 'code': {
+      const theme = codeTheme(element.theme);
+      const { fontSize } = element;
+      const padding = codePadding(element);
+      const first = element.y + padding + style.codeBaseline(fontSize);
+      const lines = linesOfCode(element).map((line, index) => {
+        const y = first + index * fontSize * CODE_LINE_HEIGHT;
+        const runs = line.map(
+          ({ text, kind }) =>
+            `<tspan${attributes({ fill: theme[kind] })}>${escapeXml(text)}</tspan>`,
+        );
+        const position = { x: element.x + padding, y, 'font-size': fontSize };
+        return runs.length === 0
+          ? ''
+          : `<text${attributes({ ...position, 'xml:space': 'preserve' })}>${runs.join('')}</text>`;
+      });
+      const box = attributes({
+        d: pathData(tracePath, element, look),
+        fill: theme.background,
+        stroke: theme.border,
+        'stroke-width': 1,
+      });
+      const family = attributes({ 'font-family': codeFont().fontFamily });
+      return `<path${box}/><g${family}>${lines.join('')}</g>`;
+    }
     case 'text':
-      return textLines(element.text.split('\n'), element, element.fontSize, style.textColor, style);
+      return textLines(
+        element.text.split('\n'),
+        element,
+        element.fontSize,
+        textColorOf(element, style.textColor),
+        style,
+      );
   }
+}
+
+function lineAttributes(
+  element: Extract<CanvasElement, { dash?: unknown }>,
+): Record<string, string | number> {
+  const width = strokeWidthOf(element);
+  const dashes = dashPattern(element.dash, width);
+  return {
+    stroke: element.stroke,
+    'stroke-width': width,
+    ...(dashes.length > 0 && { 'stroke-dasharray': dashes.map(round).join(' ') }),
+  };
 }
 
 /** One `<text>` for each line, because SVG does not break lines. */
@@ -107,9 +191,13 @@ function textLines(
     .join('');
 }
 
-function pathData<T>(trace: (path: PathSink, element: T) => void, element: T): string {
+function pathData<T>(
+  trace: (path: PathSink, element: T, look: Look) => void,
+  element: T,
+  look: Look,
+): string {
   const path = new SvgPath();
-  trace(path, element);
+  trace(path, element, look);
   return path.data;
 }
 
@@ -123,6 +211,10 @@ class SvgPath implements PathSink {
 
   lineTo(x: number, y: number): void {
     this.data += `L${round(x)} ${round(y)}`;
+  }
+
+  quadraticCurveTo(controlX: number, controlY: number, x: number, y: number): void {
+    this.data += `Q${round(controlX)} ${round(controlY)} ${round(x)} ${round(y)}`;
   }
 
   closePath(): void {

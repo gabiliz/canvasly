@@ -1,4 +1,4 @@
-import type { StickyElement, TextElement } from '@canvasly/shared';
+import type { CodeElement, StickyElement, TextElement } from '@canvasly/shared';
 import { distance, type Point } from './geometry.ts';
 import type { ResizeHandle } from './transform.ts';
 
@@ -8,11 +8,13 @@ import type { ResizeHandle } from './transform.ts';
  * canvas. The engine runs the commands and shows the current gesture (ADR 0002).
  */
 
-export type ShapeTool = 'rectangle' | 'ellipse' | 'sticky' | 'text' | 'arrow' | 'freehand';
+/** They draw where the pointer goes. The others make an element of the size that is dragged. */
+export type Brush = 'freehand' | 'highlighter';
+export type ShapeTool = 'rectangle' | 'ellipse' | 'sticky' | 'text' | 'code' | 'arrow' | Brush;
 export type Tool = 'select' | ShapeTool;
-export type EditableElement = TextElement | StickyElement;
+export type EditableElement = TextElement | StickyElement | CodeElement;
 
-export type Handle = ResizeHandle | 'rotate' | 'start' | 'end';
+export type Handle = ResizeHandle | 'rotate' | 'start' | 'end' | 'bend';
 
 export type Target =
   | { readonly type: 'canvas' }
@@ -42,6 +44,7 @@ export type Gesture =
   | (Drag & { readonly type: 'resizing'; readonly handle: ResizeHandle })
   | (Drag & { readonly type: 'rotating' })
   | (Drag & { readonly type: 'connecting'; readonly end: 'start' | 'end' })
+  | (Drag & { readonly type: 'bending' })
   | (Drag & {
       readonly type: 'drawing';
       readonly tool: ShapeTool;
@@ -108,6 +111,10 @@ const NO_POINTER: Pointer = {
   shift: false,
   mod: true,
 };
+
+export function isBrush(tool: Tool): tool is Brush {
+  return tool === 'freehand' || tool === 'highlighter';
+}
 
 export function isGesture(state: State): state is Gesture {
   return !['idle', 'panning', 'pressing', 'editing'].includes(state.type);
@@ -215,6 +222,7 @@ function startDrag(
   if (target.type === 'element') return { type: 'moving', ...drag };
   const { handle } = target;
   if (handle === 'rotate') return { type: 'rotating', ...drag };
+  if (handle === 'bend') return { type: 'bending', ...drag };
   if (handle === 'start' || handle === 'end') return { type: 'connecting', end: handle, ...drag };
   return { type: 'resizing', handle, ...drag };
 }
@@ -236,6 +244,6 @@ function continueDrag(gesture: Gesture, current: Pointer, path: readonly Point[]
     ...gesture,
     current,
     moved: gesture.moved || isDrag(gesture.start, current),
-    path: gesture.tool === 'freehand' ? [...gesture.path, ...path] : gesture.path,
+    path: isBrush(gesture.tool) ? [...gesture.path, ...path] : gesture.path,
   };
 }

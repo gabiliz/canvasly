@@ -100,11 +100,15 @@ export class Scene {
       .sort(comparePaintOrder);
   }
 
-  /** The topmost element at a world point, among the ones that `accept` allows. */
+  /**
+   * The topmost element at a world point, among the ones that `accept` allows. `solid` also counts
+   * the inside of a shape without a fill.
+   */
   hitTest(
     point: Point,
     tolerance = 0,
     accept: (element: CanvasElement) => boolean = () => true,
+    solid = false,
   ): CanvasElement | null {
     const area = expandBounds(
       { minX: point.x, minY: point.y, maxX: point.x, maxY: point.y },
@@ -115,7 +119,7 @@ export class Scene {
       if (
         (!top || comparePaintOrder(element, top) > 0) &&
         accept(element) &&
-        hitsElement(element, point, tolerance)
+        hitsElement(element, point, tolerance, solid)
       )
         top = element;
     }

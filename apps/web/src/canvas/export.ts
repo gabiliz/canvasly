@@ -2,20 +2,35 @@ import type { CanvasElement } from '@canvasly/shared';
 import { createStore } from 'zustand/vanilla';
 import { releaseBindings } from './bindings.ts';
 import { MIN_ZOOM } from './camera.ts';
+import { CODE_LINE_HEIGHT, codeFont, prepareCode } from './code.ts';
+import { readableOn } from './colors.ts';
 import { elementBounds } from './elements.ts';
 import type { CanvasEngine } from './engine.ts';
 import { toSvg } from './export-svg.ts';
+import { embeddedFont, loadFont } from './fonts.ts';
 import { type Bounds, expandBounds, unionBounds } from './geometry.ts';
 import { drawScene } from './renderer.ts';
 import { comparePaintOrder, Scene } from './scene.ts';
+import { type Look, lookOf } from './shapes.ts';
 import { baselineOffset, createMeasureText, type MeasureText, withText } from './text.ts';
 
 export type ExportFormat = 'png' | 'svg';
 
+interface ExportStyle {
+  readonly background: string;
+  readonly text: string;
+  readonly fontFamily: string;
+  readonly look: Look;
+  readonly fontCss: string;
+}
+
 const MARGIN = 20;
-const BACKGROUND = '#ffffff';
-/** `--forge-color-fg-default` of the light theme, which may not be the one on screen. */
-const TEXT_COLOR = '#181b21';
+/** For a board without a color of its own, which on screen follows the theme. */
+const LIGHT = {
+  background: '#ffffff',
+  /** `--forge-color-fg-default` of the light theme, which may not be the one on screen. */
+  text: '#181b21',
+};
 
 const PNG_SCALE = 2;
 /** The smallest limits among current browsers, which are Safari's. */
@@ -44,7 +59,22 @@ export async function exportBoard(engine: CanvasEngine, format: ExportFormat): P
     if (elements.length === 0) return;
     // The title can change while the file is made.
     const name = fileName(document.title, format);
-    download(await createFile(elements, engine.fontFamily, format), name);
+    const { settings } = engine.store.getState();
+    const { background, font } = settings;
+    const hasCode = elements.some(({ type }) => type === 'code');
+    await Promise.all([loadFont(font), hasCode && prepareCode()]);
+    const fonts = [font, ...(hasCode ? (['mono'] as const) : [])];
+    const style = {
+      ...(background === 'auto' ? LIGHT : { background, text: readableOn(background) }),
+      fontFamily: engine.fontFamily,
+      look: lookOf(settings),
+      // Without the font, the text is only less pretty.
+      fontCss:
+        format === 'svg'
+          ? (await Promise.all(fonts.map(embeddedFont)).catch(() => [])).join('')
+          : '',
+    };
+    download(await createFile(elements, style, format), name);
   } catch (error) {
     const reason =
       error instanceof ExportError
@@ -56,15 +86,16 @@ export async function exportBoard(engine: CanvasEngine, format: ExportFormat): P
 
 async function createFile(
   elements: readonly CanvasElement[],
-  fontFamily: string,
+  style: ExportStyle,
   format: ExportFormat,
 ): Promise<Blob> {
+  const { fontFamily, background, text: textColor, look, fontCss } = style;
   const measure = createMeasureText(fontFamily);
   const bounds = exportBounds(elements, measure);
   // Coordinates can be any number, and the distance between two of them can be infinite.
   if (!Number.isFinite(bounds.maxX - bounds.minX) || !Number.isFinite(bounds.maxY - bounds.minY))
     throw new ExportError(TOO_LARGE[format]);
-  if (format === 'png') return toPng(elements, bounds, fontFamily, measure);
+  if (format === 'png') return toPng(elements, bounds, style, measure);
 
   const context = document.createElement('canvas').getContext('2d');
   if (!context) throw new Error('No 2D context');
@@ -72,8 +103,21 @@ async function createFile(
     context.font = `${fontSize}px ${fontFamily}`;
     return baselineOffset(context, fontSize);
   };
-  const style = { fontFamily, textColor: TEXT_COLOR, background: BACKGROUND, measure, baseline };
-  return new Blob([toSvg(elements, bounds, style)], { type: 'image/svg+xml' });
+  const codeBaseline = (fontSize: number) => {
+    context.font = `${fontSize}px ${codeFont().fontFamily}`;
+    return baselineOffset(context, fontSize, CODE_LINE_HEIGHT);
+  };
+  const svg = toSvg(elements, bounds, {
+    fontFamily,
+    textColor,
+    background,
+    look,
+    fontCss,
+    measure,
+    baseline,
+    codeBaseline,
+  });
+  return new Blob([svg], { type: 'image/svg+xml' });
 }
 
 function exportBounds(elements: readonly CanvasElement[], measure: MeasureText): Bounds {
@@ -89,15 +133,15 @@ function exportBounds(elements: readonly CanvasElement[], measure: MeasureText):
 async function toPng(
   elements: readonly CanvasElement[],
   bounds: Bounds,
-  fontFamily: string,
+  { background, text: textColor, fontFamily, look }: ExportStyle,
   measure: MeasureText,
 ): Promise<Blob> {
   // The arrows are already resolved, and what they point at may not be in the selection.
   const scene = new Scene(elements.map((element) => releaseBindings(element, new Set())));
-  const style = { fontFamily, textColor: TEXT_COLOR, gridColor: '', measure };
+  const style = { fontFamily, textColor, gridColor: '', gridMajor: false, look, measure };
   // Browsers do not say what their limit is, and it can also depend on the memory that is left.
   for (let scale = pngScale(bounds); scale >= MIN_ZOOM; scale /= 2) {
-    const canvas = drawAt(scale, scene, bounds, style);
+    const canvas = drawAt(scale, scene, bounds, style, background);
     const blob = canvas && (await new Promise<Blob | null>((done) => canvas.toBlob(done)));
     if (blob) return blob;
   }
@@ -123,6 +167,7 @@ function drawAt(
   scene: Scene,
   { minX, minY, maxX, maxY }: Bounds,
   style: Parameters<typeof drawScene>[3],
+  background: string,
 ): HTMLCanvasElement | null {
   const size = { width: maxX - minX, height: maxY - minY };
   const canvas = document.createElement('canvas');
@@ -134,7 +179,7 @@ function drawAt(
   // Behind what is there, because `drawScene` starts by clearing everything.
   context.setTransform(1, 0, 0, 1, 0, 0);
   context.globalCompositeOperation = 'destination-over';
-  context.fillStyle = BACKGROUND;
+  context.fillStyle = background;
   context.fillRect(0, 0, canvas.width, canvas.height);
   // Some browsers draw nothing on a canvas that is too large, and do not say so.
   const [, , , alpha] = context.getImageData(canvas.width - 1, canvas.height - 1, 1, 1).data;
