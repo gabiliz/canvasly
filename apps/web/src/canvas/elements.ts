@@ -9,7 +9,8 @@ import {
 } from './geometry.ts';
 
 export const STROKE_WIDTH = 2;
-export const FREEHAND_WIDTH = 5;
+const PEN_WIDTH = 5;
+export const HIGHLIGHTER_WIDTH = 20;
 const ARROW_HEAD_LENGTH = 14;
 const ARROW_HEAD_ANGLE = Math.PI / 7;
 
@@ -19,6 +20,23 @@ export interface Box {
   readonly width: number;
   readonly height: number;
   readonly rotation: number;
+}
+
+/** Of the line or the brush, in world units. Notes and text have no line, but can be outlined. */
+export function strokeWidthOf(element: CanvasElement): number {
+  switch (element.type) {
+    case 'sticky':
+    case 'text':
+      return STROKE_WIDTH;
+    case 'freehand':
+      return element.strokeWidth ?? (isHighlighter(element) ? HIGHLIGHTER_WIDTH : PEN_WIDTH);
+    default:
+      return element.strokeWidth ?? STROKE_WIDTH;
+  }
+}
+
+export function isHighlighter(element: CanvasElement): boolean {
+  return element.type === 'freehand' && element.brush === 'highlighter';
 }
 
 export function isBox(element: CanvasElement): element is BoxElement {
@@ -39,9 +57,12 @@ export function boxCorners(box: Box): readonly [Point, Point, Point, Point] {
 }
 
 /** The two outer points of the arrow's head. The third one is `end`. */
-export function arrowHead({ start, end }: ArrowElement): readonly [Point, Point] {
+export function arrowHead(arrow: ArrowElement): readonly [Point, Point] {
+  const { start, end } = arrow;
   const angle = Math.atan2(end.y - start.y, end.x - start.x);
-  const length = Math.min(ARROW_HEAD_LENGTH, Math.hypot(end.x - start.x, end.y - start.y));
+  // A thick line would cover a small head.
+  const size = ARROW_HEAD_LENGTH + 2 * Math.max(0, strokeWidthOf(arrow) - STROKE_WIDTH);
+  const length = Math.min(size, Math.hypot(end.x - start.x, end.y - start.y));
   const corner = (side: number): Point => ({
     x: end.x - length * Math.cos(angle + side * ARROW_HEAD_ANGLE),
     y: end.y - length * Math.sin(angle + side * ARROW_HEAD_ANGLE),
@@ -92,19 +113,27 @@ export function elementBounds(element: CanvasElement): Bounds {
           maxX: Math.max(bounds.maxX, head.maxX),
           maxY: Math.max(bounds.maxY, head.maxY),
         },
-        STROKE_WIDTH / 2,
+        strokeWidthOf(element) / 2,
       );
     }
     case 'freehand':
-      return expandBounds(bounds, FREEHAND_WIDTH);
+      return expandBounds(bounds, strokeWidthOf(element));
     default:
-      return expandBounds(bounds, STROKE_WIDTH / 2);
+      return expandBounds(bounds, strokeWidthOf(element) / 2);
   }
 }
 
-/** `tolerance` is in world units and makes thin or small elements easier to point at. */
-export function hitsElement(element: CanvasElement, point: Point, tolerance: number): boolean {
-  const reach = STROKE_WIDTH / 2 + tolerance;
+/**
+ * `tolerance` is in world units and makes thin or small elements easier to point at. A shape without
+ * a fill is only its outline, so that what is inside can be reached, unless `solid` asks otherwise.
+ */
+export function hitsElement(
+  element: CanvasElement,
+  point: Point,
+  tolerance: number,
+  solid = false,
+): boolean {
+  const reach = strokeWidthOf(element) / 2 + tolerance;
   if (element.type === 'arrow') {
     const [left, right] = arrowHead(element);
     return (
@@ -117,30 +146,35 @@ export function hitsElement(element: CanvasElement, point: Point, tolerance: num
   const local = rotatePoint(point, boxCenter(element), -element.rotation);
   switch (element.type) {
     case 'rectangle':
+    case 'ellipse':
+      return (
+        isInside(element, local, reach) &&
+        (solid || element.fill !== 'none' || !isInside(element, local, -reach))
+      );
     case 'sticky':
     case 'text':
-      return (
-        local.x >= element.x - reach &&
-        local.x <= element.x + element.width + reach &&
-        local.y >= element.y - reach &&
-        local.y <= element.y + element.height + reach
-      );
-    case 'ellipse': {
-      const radiusX = element.width / 2;
-      const radiusY = element.height / 2;
-      const dx = (local.x - element.x - radiusX) / (radiusX + reach);
-      const dy = (local.y - element.y - radiusY) / (radiusY + reach);
-      return dx * dx + dy * dy <= 1;
-    }
+      return isInside(element, local, reach);
     case 'freehand': {
       const points = freehandPoints(element);
       return points.some(
         (current, index) =>
-          distanceToSegment(local, points[index - 1] ?? current, current) <=
-          FREEHAND_WIDTH / 2 + tolerance,
+          distanceToSegment(local, points[index - 1] ?? current, current) <= reach,
       );
     }
   }
+}
+
+/** Whether a point is in the shape grown by `reach` on every side, before rotating. */
+function isInside(element: BoxElement, point: Point, reach: number): boolean {
+  const halfWidth = element.width / 2 + reach;
+  const halfHeight = element.height / 2 + reach;
+  // The shape is so small that taking `reach` from it leaves nothing.
+  if (halfWidth < 0 || halfHeight < 0) return false;
+  const { x, y } = boxCenter(element);
+  const dx = Math.abs(point.x - x);
+  const dy = Math.abs(point.y - y);
+  if (element.type !== 'ellipse') return dx <= halfWidth && dy <= halfHeight;
+  return halfWidth > 0 && halfHeight > 0 && (dx / halfWidth) ** 2 + (dy / halfHeight) ** 2 <= 1;
 }
 
 /** The points of a freehand stroke in world units, before rotating. */

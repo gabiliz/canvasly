@@ -4,7 +4,7 @@ import { ellipse, rectangle } from '../test-elements.ts';
 import type { Frame } from './painter.ts';
 import { type PaintRequest, WorkerPainter } from './worker-painter.ts';
 
-const style = { fontFamily: 'sans-serif', textColor: '#000', gridColor: '#000' };
+const style = { fontFamily: 'sans-serif', textColor: '#000', gridColor: '#000', gridMajor: false };
 const frame = (x: number, overrides: Partial<Frame> = {}): Frame => ({
   size: { width: 800, height: 600 },
   pixelRatio: 1,

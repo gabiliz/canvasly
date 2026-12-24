@@ -1,14 +1,22 @@
 import type { CanvasElement } from '@canvasly/shared';
-import { boxCenter, isBox, STROKE_WIDTH } from './elements.ts';
+import { boxCenter, isBox, isHighlighter, strokeWidthOf } from './elements.ts';
 import type { Bounds, Point } from './geometry.ts';
-import { type PathSink, traceFreehand, tracePath } from './renderer.ts';
+import {
+  HIGHLIGHTER_OPACITY,
+  type PathSink,
+  traceArrowHead,
+  traceArrowLine,
+  traceFreehand,
+  tracePath,
+} from './renderer.ts';
+import { dashPattern } from './styles.ts';
 import {
   LINE_HEIGHT,
   linesOfSticky,
   type MeasureText,
   STICKY_PADDING,
-  STICKY_TEXT_COLOR,
   TEXT_SIZE,
+  textColorOf,
 } from './text.ts';
 
 export interface SvgStyle {
@@ -35,7 +43,6 @@ export function toSvg(elements: readonly CanvasElement[], bounds: Bounds, style:
     })}>`,
     `<rect${attributes({ ...area, fill: style.background })}/>`,
     `<g${attributes({
-      'stroke-width': STROKE_WIDTH,
       'stroke-linecap': 'round',
       'stroke-linejoin': 'round',
       'font-family': style.fontFamily,
@@ -58,16 +65,30 @@ function rotated(element: CanvasElement, content: string): string {
 function shape(element: CanvasElement, clipId: string, style: SvgStyle): string {
   switch (element.type) {
     case 'rectangle':
-    case 'ellipse': {
-      const { fill, stroke } = element;
-      return `<path${attributes({ d: pathData(tracePath, element), fill, stroke })}/>`;
-    }
+    case 'ellipse':
+      return `<path${attributes({
+        d: pathData(tracePath, element),
+        fill: element.fill,
+        ...lineAttributes(element),
+      })}/>`;
     case 'arrow': {
-      const { stroke } = element;
-      return `<path${attributes({ d: pathData(tracePath, element), fill: 'none', stroke })}/>`;
+      const { dash = 'solid' } = element;
+      const solid = { fill: 'none', ...lineAttributes({ ...element, dash: 'solid' }) };
+      if (dash === 'solid')
+        return `<path${attributes({ d: pathData(tracePath, element), ...solid })}/>`;
+      // Only the line has dashes.
+      const line = { ...solid, ...lineAttributes(element) };
+      return [
+        `<path${attributes({ d: pathData(traceArrowLine, element), ...line })}/>`,
+        `<path${attributes({ d: pathData(traceArrowHead, element), ...solid })}/>`,
+      ].join('');
     }
     case 'freehand':
-      return `<path${attributes({ d: pathData(traceFreehand, element), fill: element.stroke })}/>`;
+      return `<path${attributes({
+        d: pathData(traceFreehand, element),
+        fill: element.stroke,
+        ...(isHighlighter(element) && { 'fill-opacity': HIGHLIGHTER_OPACITY }),
+      })}/>`;
     case 'sticky': {
       const { x, y, width, height, fill } = element;
       const area = attributes({ x, y, width, height });
@@ -76,7 +97,7 @@ function shape(element: CanvasElement, clipId: string, style: SvgStyle): string 
         linesOfSticky(element, style.measure),
         { x: x + STICKY_PADDING, y: y + STICKY_PADDING },
         TEXT_SIZE,
-        STICKY_TEXT_COLOR,
+        textColorOf(element, style.textColor),
         style,
       );
       if (lines === '') return note;
@@ -84,8 +105,26 @@ function shape(element: CanvasElement, clipId: string, style: SvgStyle): string 
       return `${note}${clip}<g${attributes({ 'clip-path': `url(#${clipId})` })}>${lines}</g>`;
     }
     case 'text':
-      return textLines(element.text.split('\n'), element, element.fontSize, style.textColor, style);
+      return textLines(
+        element.text.split('\n'),
+        element,
+        element.fontSize,
+        textColorOf(element, style.textColor),
+        style,
+      );
   }
+}
+
+function lineAttributes(
+  element: Extract<CanvasElement, { dash?: unknown }>,
+): Record<string, string | number> {
+  const width = strokeWidthOf(element);
+  const dashes = dashPattern(element.dash, width);
+  return {
+    stroke: element.stroke,
+    'stroke-width': width,
+    ...(dashes.length > 0 && { 'stroke-dasharray': dashes.map(round).join(' ') }),
+  };
 }
 
 /** One `<text>` for each line, because SVG does not break lines. */

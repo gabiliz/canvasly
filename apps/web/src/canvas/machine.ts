@@ -8,7 +8,9 @@ import type { ResizeHandle } from './transform.ts';
  * canvas. The engine runs the commands and shows the current gesture (ADR 0002).
  */
 
-export type ShapeTool = 'rectangle' | 'ellipse' | 'sticky' | 'text' | 'arrow' | 'freehand';
+/** They draw where the pointer goes. The others make an element of the size that is dragged. */
+export type Brush = 'freehand' | 'highlighter';
+export type ShapeTool = 'rectangle' | 'ellipse' | 'sticky' | 'text' | 'arrow' | Brush;
 export type Tool = 'select' | ShapeTool;
 export type EditableElement = TextElement | StickyElement;
 
@@ -108,6 +110,10 @@ const NO_POINTER: Pointer = {
   shift: false,
   mod: true,
 };
+
+export function isBrush(tool: Tool): tool is Brush {
+  return tool === 'freehand' || tool === 'highlighter';
+}
 
 export function isGesture(state: State): state is Gesture {
   return !['idle', 'panning', 'pressing', 'editing'].includes(state.type);
@@ -236,6 +242,6 @@ function continueDrag(gesture: Gesture, current: Pointer, path: readonly Point[]
     ...gesture,
     current,
     moved: gesture.moved || isDrag(gesture.start, current),
-    path: gesture.tool === 'freehand' ? [...gesture.path, ...path] : gesture.path,
+    path: isBrush(gesture.tool) ? [...gesture.path, ...path] : gesture.path,
   };
 }

@@ -2,6 +2,7 @@ import { Button, type ButtonProps } from '@gabiliz/forge-react/button';
 import { Tooltip } from '@gabiliz/forge-react/tooltip';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { useStore } from 'zustand';
+import { BackgroundMenu } from './background-menu.tsx';
 import styles from './canvas-view.module.css';
 import {
   type BoardCommand,
@@ -101,6 +102,7 @@ export function ViewControls({ engine }: ControlsProps) {
       <CommandButton engine={engine} command={TOGGLE_GRID} aria-pressed={grid}>
         Grid
       </CommandButton>
+      {!readOnly && <BackgroundMenu engine={engine} />}
       {!readOnly && (
         <fieldset className={styles.group} aria-label="History">
           <CommandButton engine={engine} command={UNDO}>

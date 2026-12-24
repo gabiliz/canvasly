@@ -1,4 +1,4 @@
-import type { ArrowElement, CanvasElement } from '@canvasly/shared';
+import type { ArrowElement, BoardSettings, CanvasElement } from '@canvasly/shared';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { canBind, releaseBindings } from './bindings.ts';
 import {
@@ -13,8 +13,9 @@ import {
   zoomAt,
 } from './camera.ts';
 import { cloneElements } from './clipboard.ts';
+import { type BoardColors, boardColors } from './colors.ts';
 import type { BoardDocument, DocumentChange } from './document.ts';
-import { boxCenter, isBox, shapeBounds } from './elements.ts';
+import { boxCenter, isBox, STROKE_WIDTH, shapeBounds } from './elements.ts';
 import {
   type Bounds,
   boundsOfPoints,
@@ -24,13 +25,7 @@ import {
   type Size,
   unionBounds,
 } from './geometry.ts';
-import {
-  ARROW_STROKE,
-  type GestureContext,
-  type GestureResult,
-  isSnapTarget,
-  runGesture,
-} from './gestures.ts';
+import { type GestureContext, type GestureResult, isSnapTarget, runGesture } from './gestures.ts';
 import { type HandlePosition, handleAt, selectionHandles } from './handles.ts';
 import {
   type Command,
@@ -38,10 +33,12 @@ import {
   type Event,
   type Gesture,
   IDLE,
+  isBrush,
   isEditing,
   isGesture,
   isMovingByKeys,
   type Pointer,
+  type ShapeTool,
   type State,
   type Target,
   type Tool,
@@ -49,8 +46,15 @@ import {
 } from './machine.ts';
 import { type Canvases, MainPainter, type Painter, type PaintTime } from './painter.ts';
 import { rebase } from './rebase.ts';
-import type { OverlayStyle } from './renderer.ts';
 import { Scene } from './scene.ts';
+import {
+  DEFAULT_STYLES,
+  type ElementStyle,
+  styleFor,
+  type ToolStyles,
+  toolOf,
+  WIDTHS,
+} from './styles.ts';
 import { createMeasureText, LINE_HEIGHT, type MeasureText, TEXT_SIZE, withText } from './text.ts';
 import { selectionFrame } from './transform.ts';
 import { canPaintInWorker, WorkerPainter } from './worker-painter.ts';
@@ -81,6 +85,10 @@ export interface BoardState {
   /** The open text editor has text that is not in the document yet. */
   readonly hasTyped: boolean;
   readonly grid: boolean;
+  /** Of the board, for everyone. */
+  readonly settings: BoardSettings;
+  /** What new elements look like. */
+  readonly styles: ToolStyles;
   readonly elementCount: number;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
@@ -146,6 +154,8 @@ export class CanvasEngine {
   #focused: string | null = null;
   #frame = 0;
   #sceneDirty = true;
+  /** Whether this person wants the grid, or `null` to do what the board says. */
+  #gridChoice: boolean | null = null;
   #state: State = IDLE;
   #session: Session | null = null;
   /** Elements that the scene shows differently from the document. */
@@ -184,7 +194,9 @@ export class CanvasEngine {
       selection: new Set(),
       editing: null,
       hasTyped: false,
-      grid: false,
+      grid: document.settings.grid,
+      settings: document.settings,
+      styles: DEFAULT_STYLES,
       elementCount: document.elements.size,
       canUndo: document.canUndo,
       canRedo: document.canRedo,
@@ -240,9 +252,25 @@ export class CanvasEngine {
     return () => this.#pointerListeners.delete(listener);
   }
 
+  /** Only for this person. `changeSettings` changes the grid of the board. */
   toggleGrid(): void {
-    this.store.setState(({ grid }) => ({ grid: !grid }));
+    this.#gridChoice = !this.store.getState().grid;
+    this.store.setState({ grid: this.#gridChoice });
     this.#invalidateScene();
+  }
+
+  /** What the board is drawn with, for the theme and the background there are now. */
+  get colors(): BoardColors {
+    const styles = getComputedStyle(this.#layers.overlay);
+    const read = (name: string) => styles.getPropertyValue(`--canvas-${name}`);
+    const theme = {
+      text: read('text'),
+      grid: read('grid'),
+      accent: read('accent'),
+      guide: read('guide'),
+      handle: read('handle'),
+    };
+    return boardColors(theme, this.store.getState().settings);
   }
 
   /** Outlines the element that the keyboard is on in the list of elements. */
@@ -332,7 +360,7 @@ export class CanvasEngine {
    */
   addInMiddle(): void {
     const { tool } = this.store.getState();
-    if (tool === 'select' || tool === 'freehand' || this.#activePointer !== null) return;
+    if (tool === 'select' || isBrush(tool) || this.#activePointer !== null) return;
     this.#settle();
     if (tool === 'arrow') {
       this.#addArrow();
@@ -352,6 +380,43 @@ export class CanvasEngine {
       if (element) elements.push(element);
     }
     return elements;
+  }
+
+  /**
+   * Changes the selected elements, or without a selection what the current tool draws. Either way,
+   * the next elements of the same kind look like this too.
+   */
+  setStyle(style: Partial<ElementStyle>): void {
+    this.#restyle(() => style);
+  }
+
+  #restyle(change: (tool: ShapeTool) => Partial<ElementStyle>): void {
+    this.#settle();
+    const styleIn = (tool: ShapeTool) => styleFor(tool, change(tool));
+    const { selection, styles, tool } = this.store.getState();
+    const elements = [...selection].flatMap((id) => this.#document.elements.get(id) ?? []);
+    const tools = tool === 'select' ? new Set(elements.map(toolOf)) : [tool];
+    const next: Record<string, Partial<ElementStyle>> = { ...styles };
+    for (const each of tools) next[each] = { ...next[each], ...styleIn(each) };
+    this.store.setState({ styles: next as ToolStyles });
+    if (tool !== 'select' || elements.length === 0) return;
+    this.#write((document) =>
+      document.change(
+        elements.map((element) => ({ ...element, ...styleIn(toolOf(element)) }) as CanvasElement),
+      ),
+    );
+  }
+
+  /** Thin, medium or thick, which is a different number for a pen and for a border. */
+  setThickness(level: number): void {
+    this.#restyle((tool) => ({ strokeWidth: WIDTHS[tool][level] ?? STROKE_WIDTH }));
+  }
+
+  changeSettings(settings: Partial<BoardSettings>): void {
+    this.#settle();
+    // What was just chosen has to show, also if the grid was hidden before.
+    if (settings.grid !== undefined) this.#gridChoice = null;
+    this.#write((document) => document.changeSettings(settings));
   }
 
   deleteSelection(): void {
@@ -485,7 +550,7 @@ export class CanvasEngine {
       end: connects ? boxCenter(to) : { x: x + NEW_ARROW_LENGTH / 2, y },
       startBinding: connects ? from.id : null,
       endBinding: connects ? to.id : null,
-      stroke: ARROW_STROKE,
+      ...this.store.getState().styles.arrow,
     };
     this.store.setState({ tool: 'select' });
     if (this.#write((document) => document.change([arrow]))) this.#select([arrow.id]);
@@ -574,7 +639,7 @@ export class CanvasEngine {
     const selectionBefore = this.store.getState().selection;
     if (gesture.type === 'drawing') this.#select([]);
     const elements = this.selectedElements;
-    const { selection, grid } = this.store.getState();
+    const { selection, grid, styles } = this.store.getState();
     const view = visibleBounds(this.#camera, this.#size);
     this.#session = {
       selectionBefore,
@@ -591,6 +656,7 @@ export class CanvasEngine {
         zoom: this.#camera.zoom,
         scene: this.#scene,
         newElement: { id: crypto.randomUUID(), z: this.#scene.topZ + 1 },
+        styles,
       },
     };
   }
@@ -629,7 +695,7 @@ export class CanvasEngine {
     if (!session || gesture.type === 'marquee') return;
     const drawn = gesture.type === 'drawing';
     // Drawing many strokes in a row is common. Many boxes are not.
-    if (drawn && gesture.tool !== 'freehand') this.store.setState({ tool: 'select' });
+    if (drawn && !isBrush(gesture.tool)) this.store.setState({ tool: 'select' });
 
     if (drawn && gesture.tool === 'text') {
       const { x, y } = gesture.current.world;
@@ -646,6 +712,7 @@ export class CanvasEngine {
             rotation: 0,
             fontSize: TEXT_SIZE,
             text: '',
+            ...this.store.getState().styles.text,
           },
           '',
           this.#measure,
@@ -667,7 +734,7 @@ export class CanvasEngine {
     this.#write((document) => document.change(elements), cause);
     // A short press can end before a frame was drawn.
     if (cause === 'move' && this.#focused !== null) this.#reveal(this.#focused);
-    if (drawn && gesture.tool !== 'freehand' && first) this.#select([first.id]);
+    if (drawn && !isBrush(gesture.tool) && first) this.#select([first.id]);
   }
 
   #finishEditing(element: EditableElement, isNew: boolean): void {
@@ -722,8 +789,14 @@ export class CanvasEngine {
 
   #onDocumentChange({ changed, removed }: DocumentChange): void {
     this.#applyToScene(changed, removed);
-    const { elements, canUndo, canRedo } = this.#document;
-    const { selection } = this.store.getState();
+    const { elements, settings, canUndo, canRedo } = this.#document;
+    const { selection, settings: settingsBefore } = this.store.getState();
+    if (settings !== settingsBefore) {
+      // Someone turned the grid of the board on or off, which counts more than an old choice.
+      if (settings.grid !== settingsBefore.grid) this.#gridChoice = null;
+      this.store.setState({ settings, grid: this.#gridChoice ?? settings.grid });
+      this.#invalidateScene();
+    }
     this.store.setState({
       elementCount: elements.size,
       canUndo,
@@ -828,9 +901,11 @@ export class CanvasEngine {
     cancelAnimationFrame(this.#frame);
     this.#frame = 0;
 
-    const { camera, size, grid, editing, selection } = this.store.getState();
+    const { camera, size, grid, editing, selection, settings } = this.store.getState();
     // Read on every draw, because the theme can change.
-    const styles = getComputedStyle(this.#layers.overlay);
+    const colors = this.colors;
+    this.#layers.root.style.backgroundColor =
+      settings.background === 'auto' ? '' : settings.background;
     const selected = this.selectedElements;
     const handles = this.#handles(selected);
     const hoveredHandle = this.#pointer && handleAt(handles, this.#pointer.screen);
@@ -843,8 +918,9 @@ export class CanvasEngine {
         ? {
             style: {
               fontFamily: this.fontFamily,
-              textColor: styles.getPropertyValue('--canvas-text'),
-              gridColor: styles.getPropertyValue('--canvas-grid'),
+              textColor: colors.text,
+              gridColor: colors.grid,
+              gridMajor: settings.gridColor !== 'auto',
             },
             grid,
             editingId: editing?.id ?? null,
@@ -860,7 +936,7 @@ export class CanvasEngine {
         handles,
         marquee: this.#state.type === 'marquee' ? marqueeBounds(this.#state) : null,
         guides: result?.guides ?? [],
-        style: overlayStyle(styles),
+        style: { accent: colors.accent, guide: colors.guide, handleFill: colors.handle },
       },
     });
     this.#sceneDirty = false;
@@ -879,11 +955,15 @@ export class CanvasEngine {
     const { tool } = this.store.getState();
     if (tool === 'select') return this.#elementAt(this.#pointer.world);
     // Shows what the arrow would start from.
-    return tool === 'arrow' ? this.#scene.hitTest(this.#pointer.world, 0, canBind) : null;
+    return tool === 'arrow' ? this.#scene.hitTest(this.#pointer.world, 0, canBind, true) : null;
   }
 
   #elementAt(world: Point): CanvasElement | null {
-    return this.#scene.hitTest(world, HIT_TOLERANCE / this.#camera.zoom);
+    const hit = this.#scene.hitTest(world, HIT_TOLERANCE / this.#camera.zoom);
+    if (hit) return hit;
+    // Once it is selected, a shape without a fill can be dragged from its inside.
+    const { selection } = this.store.getState();
+    return this.#scene.hitTest(world, 0, ({ id }) => selection.has(id), true);
   }
 
   #cursor(handle: HandlePosition | null): string {
@@ -1064,14 +1144,6 @@ export class CanvasEngine {
 function marqueeBounds({ start, current }: Gesture): Bounds {
   // Two points always have bounds.
   return boundsOfPoints([start.world, current.world]) as Bounds;
-}
-
-function overlayStyle(styles: CSSStyleDeclaration): OverlayStyle {
-  return {
-    accent: styles.getPropertyValue('--canvas-accent'),
-    guide: styles.getPropertyValue('--canvas-guide'),
-    handleFill: styles.getPropertyValue('--canvas-handle'),
-  };
 }
 
 function isControl(target: EventTarget | null): boolean {

@@ -1,4 +1,5 @@
 export * from './accounts.ts';
+export * from './board-settings.ts';
 export {
   type ArrowElement,
   type BoxElement,

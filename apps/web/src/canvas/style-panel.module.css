@@ -1,0 +1,182 @@
+.panel {
+  position: absolute;
+  inset-block-start: 9rem;
+  inset-inline-end: var(--forge-space-4);
+  display: grid;
+  justify-items: stretch;
+  box-sizing: border-box;
+  max-block-size: calc(100% - 14rem);
+  padding: var(--forge-space-1);
+  overflow: auto;
+  border: 1px solid var(--forge-color-border-default);
+  border-radius: var(--forge-radius-lg);
+  background: var(--forge-color-bg-surface);
+  box-shadow: var(--forge-shadow-md);
+}
+
+.chevron {
+  inline-size: 1rem;
+  block-size: 1rem;
+  margin-inline-start: var(--forge-space-1);
+}
+
+[aria-expanded="true"] > .chevron {
+  transform: rotate(180deg);
+}
+
+.content {
+  display: grid;
+  gap: var(--forge-space-4);
+  inline-size: 12.5rem;
+  padding: var(--forge-space-2);
+}
+
+.menu {
+  display: grid;
+  box-sizing: border-box;
+  gap: var(--forge-space-4);
+  inline-size: 17.5rem;
+  max-inline-size: calc(100vw - 3rem);
+}
+
+.note {
+  margin: 0;
+  color: var(--forge-color-fg-muted);
+  font-size: var(--forge-font-size-sm);
+}
+
+.presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--forge-space-2);
+}
+
+.field {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.field legend {
+  margin-block-end: var(--forge-space-2);
+  padding: 0;
+  color: var(--forge-color-fg-muted);
+  font-size: var(--forge-font-size-xs);
+  font-weight: var(--forge-font-weight-medium);
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 1.75rem);
+  gap: var(--forge-space-1);
+}
+
+.swatch,
+.background {
+  /* Behind a color, so that white and black can be seen on any theme. */
+  border: 1px solid var(--forge-color-border-strong);
+  border-radius: var(--forge-radius-sm);
+  background: var(--swatch);
+}
+
+.swatch {
+  box-sizing: border-box;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  padding: 0;
+  cursor: pointer;
+}
+
+.background {
+  display: block;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+}
+
+/* A diagonal line, which is how drawing apps show that there is no color. */
+.swatch[data-value="none"] {
+  background: linear-gradient(
+    to top right,
+    #ffffff calc(50% - 1px),
+    #dc2626 calc(50% - 1px) calc(50% + 1px),
+    #ffffff calc(50% + 1px)
+  );
+}
+
+/* It is dark or light, depending on what is behind. */
+.swatch[data-value="auto"],
+.background[data-value="auto"] {
+  background: linear-gradient(to bottom right, #ffffff 50%, #1f2937 50%);
+}
+
+.swatch[type="color"] {
+  overflow: hidden;
+  background: conic-gradient(#ef4444, #eab308, #22c55e, #06b6d4, #3b82f6, #d946ef, #ef4444);
+}
+
+.swatch[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0.3rem;
+}
+
+.swatch[type="color"]::-webkit-color-swatch {
+  border: 0;
+  border-radius: var(--forge-radius-sm);
+}
+
+.swatch[type="color"][data-selected="false"]::-webkit-color-swatch {
+  opacity: 0;
+}
+
+.swatch[type="color"][data-selected="false"]::-moz-color-swatch {
+  opacity: 0;
+}
+
+.swatch[aria-pressed="true"],
+.swatch[data-selected="true"] {
+  outline: 2px solid var(--forge-color-accent-fg);
+  outline-offset: 1px;
+}
+
+.options {
+  display: flex;
+  gap: var(--forge-space-1);
+}
+
+.option {
+  flex: 1;
+  padding: var(--forge-space-1);
+  border: 1px solid var(--forge-color-border-default);
+  border-radius: var(--forge-radius-sm);
+  background: transparent;
+  color: var(--forge-color-fg-default);
+  cursor: pointer;
+}
+
+.option svg {
+  display: block;
+  inline-size: 2rem;
+  block-size: 1rem;
+  margin-inline: auto;
+}
+
+.option[aria-pressed="true"] {
+  border-color: var(--forge-color-accent-fg);
+  background: var(--forge-color-accent-default);
+  color: var(--forge-color-fg-on-accent);
+}
+
+/* The selected ones have an outline, so the focus is further out. */
+.swatch:focus-visible,
+.option:focus-visible {
+  outline: 3px solid var(--forge-color-fg-default);
+  outline-offset: 2px;
+}
+
+/* Under the title and the people, which take a row each. */
+@media (max-width: 40rem) {
+  .panel {
+    inset-block-start: 11.5rem;
+    max-block-size: calc(100% - 16rem);
+  }
+}

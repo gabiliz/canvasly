@@ -11,6 +11,7 @@ import { countElements } from './element-labels.ts';
 import { ElementList } from './element-list.tsx';
 import { CanvasEngine, type Rendering } from './engine.ts';
 import { ExportNotice } from './export-notice.tsx';
+import { StylePanel } from './style-panel.tsx';
 import { TextEditor } from './text-editor.tsx';
 
 interface CanvasViewProps {
@@ -124,6 +125,7 @@ function Interface({ engine, notices }: { engine: CanvasEngine; notices: ReactNo
       <ElementList ref={list} engine={engine} />
       <Toolbar engine={engine} onOpenPalette={() => setPaletteOpen(true)} onAdd={add} />
       <AddHint engine={engine} onAdd={add} />
+      <StylePanel engine={engine} />
       <ViewControls engine={engine} />
       <div className={styles.notices}>
         {notices}

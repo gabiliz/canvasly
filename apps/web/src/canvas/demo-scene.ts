@@ -1,5 +1,5 @@
 import type { CanvasElement } from '@canvasly/shared';
-import { ARROW_STROKE } from './gestures.ts';
+import { DEFAULT_STYLES } from './styles.ts';
 
 const PALETTE = [
   { fill: '#bfdbfe', stroke: '#2563eb' },
@@ -31,7 +31,7 @@ export function createDemoScene(count: number): CanvasElement[] {
         end: { x: x + width, y: y + (random() - 0.5) * 2 * height },
         startBinding: null,
         endBinding: null,
-        stroke: ARROW_STROKE,
+        stroke: DEFAULT_STYLES.arrow.stroke,
       };
     const colors = PALETTE[Math.floor(random() * PALETTE.length)] ?? PALETTE[0];
     const type = kind === 0 ? 'rectangle' : 'ellipse';

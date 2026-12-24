@@ -1,4 +1,4 @@
-import type { CanvasElement, FreehandElement } from '@canvasly/shared';
+import type { ArrowElement, CanvasElement, FreehandElement } from '@canvasly/shared';
 import { getStroke } from 'perfect-freehand';
 import { type Camera, visibleBounds, worldToScreen } from './camera.ts';
 import {
@@ -6,23 +6,25 @@ import {
   type Box,
   boxCenter,
   boxCorners,
-  FREEHAND_WIDTH,
   freehandPoints,
   isBox,
+  isHighlighter,
   STROKE_WIDTH,
+  strokeWidthOf,
 } from './elements.ts';
 import type { Bounds, Point, Size } from './geometry.ts';
 import type { HandlePosition } from './handles.ts';
 import type { Scene } from './scene.ts';
 import { GRID_SIZE, type Guide } from './snapping.ts';
+import { dashPattern } from './styles.ts';
 import {
   baselineOffset,
   LINE_HEIGHT,
   linesOfSticky,
   type MeasureText,
   STICKY_PADDING,
-  STICKY_TEXT_COLOR,
   TEXT_SIZE,
+  textColorOf,
 } from './text.ts';
 
 /** The same methods, on this thread or in a worker. */
@@ -30,6 +32,9 @@ export type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingConte
 
 /** What a shape is traced on: a canvas, or the path of an SVG file. */
 export type PathSink = Pick<CanvasPath, 'moveTo' | 'lineTo' | 'rect' | 'ellipse' | 'closePath'>;
+
+/** Seen through this, text stays readable and other strokes can still be told apart. */
+export const HIGHLIGHTER_OPACITY = 0.45;
 
 export interface Surface {
   readonly context: Context2D;
@@ -42,6 +47,8 @@ export interface SceneStyle {
   readonly fontFamily: string;
   readonly textColor: string;
   readonly gridColor: string;
+  /** Makes every fifth line of the grid stronger, as on a cutting mat. */
+  readonly gridMajor: boolean;
   readonly measure: MeasureText;
 }
 
@@ -61,7 +68,7 @@ export function drawScene(
 ): void {
   const { context } = surface;
   beginFrame(surface);
-  if (grid) drawGrid(surface, camera, style.gridColor);
+  if (grid) drawGrid(surface, camera, style);
   setWorldUnits(surface, camera);
   const visible = scene.query(visibleBounds(camera, surface.size));
   for (const element of visible) {
@@ -87,20 +94,28 @@ function paint(
     case 'ellipse':
       context.beginPath();
       tracePath(context, element);
-      context.fillStyle = element.fill;
-      context.fill();
-      context.strokeStyle = element.stroke;
-      context.stroke();
+      if (element.fill !== 'none') {
+        context.fillStyle = element.fill;
+        context.fill();
+      }
+      strokeLine(context, element);
       break;
     case 'arrow':
       context.beginPath();
-      tracePath(context, element);
-      context.strokeStyle = element.stroke;
-      context.stroke();
+      traceArrowLine(context, element);
+      // A dashed head would not look like one.
+      if (isDashed(element)) {
+        strokeLine(context, element);
+        context.beginPath();
+      }
+      traceArrowHead(context, element);
+      strokeLine(context, element, 'solid');
       break;
     case 'freehand':
       context.fillStyle = element.stroke;
+      if (isHighlighter(element)) context.globalAlpha = HIGHLIGHTER_OPACITY;
       context.fill(freehandPath(element));
+      context.globalAlpha = 1;
       break;
     case 'sticky':
       context.fillStyle = element.fill;
@@ -110,7 +125,7 @@ function paint(
       context.beginPath();
       context.rect(element.x, element.y, element.width, element.height);
       context.clip();
-      context.fillStyle = STICKY_TEXT_COLOR;
+      context.fillStyle = textColorOf(element, style.textColor);
       drawLines(
         context,
         linesOfSticky(element, style.measure),
@@ -122,10 +137,28 @@ function paint(
       break;
     case 'text':
       if (hideText) break;
-      context.fillStyle = style.textColor;
+      context.fillStyle = textColorOf(element, style.textColor);
       drawLines(context, element.text.split('\n'), element, element.fontSize, style.fontFamily);
       break;
   }
+}
+
+type LinedElement = Extract<CanvasElement, { dash?: unknown }>;
+
+const isDashed = ({ dash = 'solid' }: LinedElement) => dash !== 'solid';
+
+function strokeLine(context: Context2D, element: LinedElement, dash = element.dash): void {
+  const width = strokeWidthOf(element);
+  context.strokeStyle = element.stroke;
+  context.lineWidth = width;
+  const pattern = dashPattern(dash, width);
+  if (pattern.length === 0) {
+    context.stroke();
+    return;
+  }
+  context.setLineDash([...pattern]);
+  context.stroke();
+  context.setLineDash([]);
 }
 
 function drawLines(
@@ -160,7 +193,12 @@ function freehandPath(element: FreehandElement): Path2D {
 export function traceFreehand(path: PathSink, element: FreehandElement): void {
   const outline = getStroke(
     freehandPoints(element).map(({ x, y }) => [x, y]),
-    { size: FREEHAND_WIDTH, thinning: 0.5, smoothing: 0.5, streamline: 0.4 },
+    {
+      size: strokeWidthOf(element),
+      thinning: isHighlighter(element) ? 0 : 0.5,
+      smoothing: 0.5,
+      streamline: 0.4,
+    },
   );
   outline.forEach(([x = 0, y = 0], index) => {
     if (index === 0) path.moveTo(x, y);
@@ -169,12 +207,28 @@ export function traceFreehand(path: PathSink, element: FreehandElement): void {
   path.closePath();
 }
 
-function drawGrid({ context, size }: Surface, camera: Camera, color: string): void {
+/** Lines in a grid square of the stronger lines. */
+const MAJOR_EVERY = 5;
+
+function drawGrid(surface: Surface, camera: Camera, style: SceneStyle): void {
+  const { context } = surface;
   let step = GRID_SIZE * camera.zoom;
-  while (step < 10) step *= 5;
-  const first = worldToScreen(camera, { x: 0, y: 0 });
-  context.strokeStyle = color;
+  while (step < 10) step *= MAJOR_EVERY;
+  context.strokeStyle = style.gridColor;
   context.lineWidth = 1;
+  if (style.gridMajor) {
+    context.globalAlpha = 0.35;
+    strokeGrid(surface, camera, step);
+    context.globalAlpha = 0.75;
+    strokeGrid(surface, camera, step * MAJOR_EVERY);
+    context.globalAlpha = 1;
+  } else {
+    strokeGrid(surface, camera, step);
+  }
+}
+
+function strokeGrid({ context, size }: Surface, camera: Camera, step: number): void {
+  const first = worldToScreen(camera, { x: 0, y: 0 });
   context.beginPath();
   for (let x = positiveModulo(first.x, step); x < size.width; x += step) {
     context.moveTo(Math.round(x) + 0.5, 0);
@@ -223,7 +277,7 @@ export function drawOverlay(
     setWorldUnits(surface, camera);
     if (isBox(model.highlighted)) rotateContext(context, model.highlighted);
     context.strokeStyle = style.accent;
-    context.lineWidth = STROKE_WIDTH + 2 / camera.zoom;
+    context.lineWidth = strokeWidthOf(model.highlighted) + 2 / camera.zoom;
     context.beginPath();
     tracePath(context, model.highlighted);
     context.stroke();
@@ -322,17 +376,24 @@ export function tracePath(path: PathSink, element: CanvasElement): void {
       path.ellipse(element.x + radiusX, element.y + radiusY, radiusX, radiusY, 0, 0, 2 * Math.PI);
       break;
     }
-    case 'arrow': {
-      const { start, end } = element;
-      const [left, right] = arrowHead(element);
-      path.moveTo(start.x, start.y);
-      path.lineTo(end.x, end.y);
-      path.moveTo(left.x, left.y);
-      path.lineTo(end.x, end.y);
-      path.lineTo(right.x, right.y);
+    case 'arrow':
+      traceArrowLine(path, element);
+      traceArrowHead(path, element);
       break;
-    }
     default:
       path.rect(element.x, element.y, element.width, element.height);
   }
+}
+
+export function traceArrowLine(path: PathSink, { start, end }: ArrowElement): void {
+  path.moveTo(start.x, start.y);
+  path.lineTo(end.x, end.y);
+}
+
+export function traceArrowHead(path: PathSink, arrow: ArrowElement): void {
+  const { end } = arrow;
+  const [left, right] = arrowHead(arrow);
+  path.moveTo(left.x, left.y);
+  path.lineTo(end.x, end.y);
+  path.lineTo(right.x, right.y);
 }

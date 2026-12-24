@@ -99,3 +99,30 @@ test('drops the characters that XML forbids and keeps the rest', () => {
   const { lines } = render({ ...text, text: 'a\u0000b\u000Bc\u001Bd\uFFFEe \uD83D é 🎨' });
   expect(lines[0]?.textContent).toBe('abcde \uFFFD é 🎨');
 });
+
+test('draws dashes, widths and see-through strokes', () => {
+  const { paths } = render(
+    { ...rectangle, fill: 'none', strokeWidth: 4, dash: 'dashed' },
+    { ...arrow, dash: 'dotted' },
+    { ...freehand, brush: 'highlighter' },
+  );
+  const [shape, line, head, highlight] = paths;
+  expect(shape?.getAttribute('fill')).toBe('none');
+  expect(shape?.getAttribute('stroke-width')).toBe('4');
+  expect(shape?.getAttribute('stroke-dasharray')).toBe('12 12');
+  expect(line?.getAttribute('stroke-dasharray')).toBe('0 5');
+  // Only the line of an arrow has dashes.
+  expect(head?.getAttribute('stroke-dasharray')).toBeNull();
+  expect(highlight?.getAttribute('fill-opacity')).toBe('0.45');
+});
+
+test('text without a color can be read on the board, or on its note', () => {
+  const { lines } = render(
+    text,
+    { ...text, color: '#dc2626' },
+    { ...sticky, fill: '#1f2937' },
+    { ...sticky, color: '#16a34a' },
+  );
+  const fills = lines.map((line) => line.getAttribute('fill'));
+  expect(fills).toEqual(['#181b21', '#dc2626', '#ffffff', '#16a34a']);
+});

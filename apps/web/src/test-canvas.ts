@@ -28,6 +28,7 @@ export function stubCanvas({ width, height }: { width: number; height: number })
       fontBoundingBoxDescent: 4,
     }),
     stroke: vi.fn(),
+    setLineDash: vi.fn(),
   };
   const prototype = HTMLCanvasElement.prototype;
   vi.spyOn(prototype, 'getContext').mockReturnValue(context as unknown as null);

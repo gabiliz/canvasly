@@ -1,4 +1,5 @@
 import type { StickyElement, TextElement } from '@canvasly/shared';
+import { readableOn } from './colors.ts';
 import { boxCenter } from './elements.ts';
 import { rotatePoint } from './geometry.ts';
 import type { Context2D } from './renderer.ts';
@@ -6,7 +7,13 @@ import type { Context2D } from './renderer.ts';
 export const TEXT_SIZE = 20;
 export const STICKY_PADDING = 16;
 export const LINE_HEIGHT = 1.25;
-export const STICKY_TEXT_COLOR = '#1f2937';
+
+/** `boardText` is what can be read on the board itself, where there is no note behind the text. */
+export function textColorOf(element: TextElement | StickyElement, boardText: string): string {
+  const { color = 'auto' } = element;
+  if (color !== 'auto') return color;
+  return element.type === 'sticky' ? readableOn(element.fill) : boardText;
+}
 
 /** Width of one line of text, in world units. */
 export type MeasureText = (text: string, fontSize: number) => number;

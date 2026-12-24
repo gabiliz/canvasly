@@ -4,7 +4,7 @@ import { worldToScreen } from './camera.ts';
 import styles from './canvas-view.module.css';
 import { boxCenter } from './elements.ts';
 import type { CanvasEngine } from './engine.ts';
-import { LINE_HEIGHT, STICKY_PADDING, STICKY_TEXT_COLOR, TEXT_SIZE } from './text.ts';
+import { LINE_HEIGHT, STICKY_PADDING, TEXT_SIZE, textColorOf } from './text.ts';
 
 /** A real text field on top of the element, so typing, IME, spelling and paste work natively. */
 export function TextEditor({ engine }: { engine: CanvasEngine }) {
@@ -25,7 +25,8 @@ export function TextEditor({ engine }: { engine: CanvasEngine }) {
     fontFamily: engine.fontFamily,
     fontSize: isSticky ? TEXT_SIZE : element.fontSize,
     lineHeight: LINE_HEIGHT,
-    ...(isSticky && { color: STICKY_TEXT_COLOR, whiteSpace: 'pre-wrap' }),
+    color: textColorOf(element, engine.colors.text),
+    ...(isSticky && { whiteSpace: 'pre-wrap' }),
   };
   return (
     <textarea

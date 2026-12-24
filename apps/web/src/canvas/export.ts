@@ -2,6 +2,7 @@ import type { CanvasElement } from '@canvasly/shared';
 import { createStore } from 'zustand/vanilla';
 import { releaseBindings } from './bindings.ts';
 import { MIN_ZOOM } from './camera.ts';
+import { readableOn } from './colors.ts';
 import { elementBounds } from './elements.ts';
 import type { CanvasEngine } from './engine.ts';
 import { toSvg } from './export-svg.ts';
@@ -12,10 +13,18 @@ import { baselineOffset, createMeasureText, type MeasureText, withText } from '.
 
 export type ExportFormat = 'png' | 'svg';
 
+interface ExportColors {
+  readonly background: string;
+  readonly text: string;
+}
+
 const MARGIN = 20;
-const BACKGROUND = '#ffffff';
-/** `--forge-color-fg-default` of the light theme, which may not be the one on screen. */
-const TEXT_COLOR = '#181b21';
+/** For a board without a color of its own, which on screen follows the theme. */
+const LIGHT: ExportColors = {
+  background: '#ffffff',
+  /** `--forge-color-fg-default` of the light theme, which may not be the one on screen. */
+  text: '#181b21',
+};
 
 const PNG_SCALE = 2;
 /** The smallest limits among current browsers, which are Safari's. */
@@ -44,7 +53,9 @@ export async function exportBoard(engine: CanvasEngine, format: ExportFormat): P
     if (elements.length === 0) return;
     // The title can change while the file is made.
     const name = fileName(document.title, format);
-    download(await createFile(elements, engine.fontFamily, format), name);
+    const { background } = engine.store.getState().settings;
+    const colors = background === 'auto' ? LIGHT : { background, text: readableOn(background) };
+    download(await createFile(elements, engine.fontFamily, colors, format), name);
   } catch (error) {
     const reason =
       error instanceof ExportError
@@ -57,6 +68,7 @@ export async function exportBoard(engine: CanvasEngine, format: ExportFormat): P
 async function createFile(
   elements: readonly CanvasElement[],
   fontFamily: string,
+  colors: ExportColors,
   format: ExportFormat,
 ): Promise<Blob> {
   const measure = createMeasureText(fontFamily);
@@ -64,7 +76,7 @@ async function createFile(
   // Coordinates can be any number, and the distance between two of them can be infinite.
   if (!Number.isFinite(bounds.maxX - bounds.minX) || !Number.isFinite(bounds.maxY - bounds.minY))
     throw new ExportError(TOO_LARGE[format]);
-  if (format === 'png') return toPng(elements, bounds, fontFamily, measure);
+  if (format === 'png') return toPng(elements, bounds, fontFamily, colors, measure);
 
   const context = document.createElement('canvas').getContext('2d');
   if (!context) throw new Error('No 2D context');
@@ -72,7 +84,8 @@ async function createFile(
     context.font = `${fontSize}px ${fontFamily}`;
     return baselineOffset(context, fontSize);
   };
-  const style = { fontFamily, textColor: TEXT_COLOR, background: BACKGROUND, measure, baseline };
+  const { background, text: textColor } = colors;
+  const style = { fontFamily, textColor, background, measure, baseline };
   return new Blob([toSvg(elements, bounds, style)], { type: 'image/svg+xml' });
 }
 
@@ -90,14 +103,15 @@ async function toPng(
   elements: readonly CanvasElement[],
   bounds: Bounds,
   fontFamily: string,
+  { background, text: textColor }: ExportColors,
   measure: MeasureText,
 ): Promise<Blob> {
   // The arrows are already resolved, and what they point at may not be in the selection.
   const scene = new Scene(elements.map((element) => releaseBindings(element, new Set())));
-  const style = { fontFamily, textColor: TEXT_COLOR, gridColor: '', measure };
+  const style = { fontFamily, textColor, gridColor: '', gridMajor: false, measure };
   // Browsers do not say what their limit is, and it can also depend on the memory that is left.
   for (let scale = pngScale(bounds); scale >= MIN_ZOOM; scale /= 2) {
-    const canvas = drawAt(scale, scene, bounds, style);
+    const canvas = drawAt(scale, scene, bounds, style, background);
     const blob = canvas && (await new Promise<Blob | null>((done) => canvas.toBlob(done)));
     if (blob) return blob;
   }
@@ -123,6 +137,7 @@ function drawAt(
   scene: Scene,
   { minX, minY, maxX, maxY }: Bounds,
   style: Parameters<typeof drawScene>[3],
+  background: string,
 ): HTMLCanvasElement | null {
   const size = { width: maxX - minX, height: maxY - minY };
   const canvas = document.createElement('canvas');
@@ -134,7 +149,7 @@ function drawAt(
   // Behind what is there, because `drawScene` starts by clearing everything.
   context.setTransform(1, 0, 0, 1, 0, 0);
   context.globalCompositeOperation = 'destination-over';
-  context.fillStyle = BACKGROUND;
+  context.fillStyle = background;
   context.fillRect(0, 0, canvas.width, canvas.height);
   // Some browsers draw nothing on a canvas that is too large, and do not say so.
   const [, , , alpha] = context.getImageData(canvas.width - 1, canvas.height - 1, 1, 1).data;

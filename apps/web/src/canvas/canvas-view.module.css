@@ -34,7 +34,8 @@
   box-shadow: var(--forge-shadow-md);
 }
 
-.controls [aria-pressed="true"] {
+/* Not in a menu that opens from here. */
+.controls [aria-pressed="true"]:not([role="dialog"] *) {
   background: var(--forge-color-accent-default);
   color: var(--forge-color-fg-on-accent);
 }
@@ -162,7 +163,8 @@
 
 @media (max-width: 40rem) {
   .hint {
-    inset-block-start: 11.5rem;
+    /* Under the button of the style panel. */
+    inset-block-start: 14.75rem;
   }
 }
 
@@ -189,7 +191,7 @@
     min-inline-size: 0;
   }
 
-  .controls button {
+  .controls button:not([role="dialog"] *) {
     flex: 1 1 auto;
     min-inline-size: 0;
     padding-inline: 0;
