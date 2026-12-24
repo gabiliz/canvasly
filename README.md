@@ -2,7 +2,7 @@
 
 A real-time collaborative whiteboard: an infinite canvas with live cursors, offline editing and conflict-free merging.
 
-> In progress: everything below works. [docs/deploy.md](docs/deploy.md) has the steps for a public demo. See [docs/SPEC.md](docs/SPEC.md) for the scope and milestones.
+**[Open the demo](https://canvasly-bkcn.onrender.com/demo)**, without an account, or [create one](https://canvasly-bkcn.onrender.com) to draw with someone else. It runs on free plans and sleeps when nobody uses it, so the first visit can take a minute or more.
 
 ## What works now
 
@@ -13,7 +13,32 @@ A real-time collaborative whiteboard: an infinite canvas with live cursors, offl
 - **Export:** the selection, or the whole board, as PNG or SVG from the command palette.
 - **Several servers:** people connected to different API instances share a board through Redis. An edit takes 9.7 ms (p50) and 15.6 ms (p95) to reach the other person, with everything on one computer ([how it was measured](docs/benchmarks.md#sync-latency-between-two-people)).
 
-[docs/architecture.md](docs/architecture.md) explains how an edit travels and what happens when something fails.
+## How it works
+
+```mermaid
+flowchart LR
+  A[Ana's browser] -- WebSocket --> I1[API instance 1]
+  B[Bruno's browser] -- WebSocket --> I2[API instance 2]
+  I1 <-- pub/sub --> R[(Redis)]
+  I2 <-- pub/sub --> R
+  I1 -- updates and snapshots --> D[(Postgres)]
+  I2 -- updates and snapshots --> D
+```
+
+Each browser has the whole board as a CRDT, draws it in a worker, and keeps a copy on disk. The API checks who may edit, and relays and stores the changes without merging them. [docs/architecture.md](docs/architecture.md) explains how an edit travels and what happens when something fails.
+
+## Performance
+
+Everything in view while panning and zooming, in Chrome on an Apple M2 Pro with a 120 Hz screen:
+
+| Elements | FPS, drawing in a worker | FPS, on the main thread | Main thread busy per frame, with the worker |
+| -------: | -----------------------: | ----------------------: | ------------------------------------------: |
+|    1,000 |                      120 |                     119 |                                    < 0.1 ms |
+|    5,000 |                      120 |                     119 |                                    < 0.1 ms |
+|   10,000 |                      120 |                     119 |                                    < 0.1 ms |
+|   20,000 |                       66 |                      76 |                                    < 0.1 ms |
+
+An edit reaches the other person in 9.7 ms (p50) and 15.6 ms (p95), through two API instances on one computer. [docs/benchmarks.md](docs/benchmarks.md) has every number and how to repeat them.
 
 ## Using the board
 

@@ -229,10 +229,14 @@ test('a client that does not read is dropped, and the others go on', async () =>
     open(one, boardId, guest),
   ]);
   slow.socket.pause();
-  for (let index = 0; index < 12; index += 1)
+  for (let index = 1; index <= 12; index += 1) {
     writer.elements.set('image', new Uint8Array(4 * 1024 * 1024).fill(index));
-  writer.elements.set('done', true);
-  await eventually(() => expect(reader.elements.get('done')).toBe(true), 20_000);
+    // All at once, a slow computer could leave the reader too far behind as well.
+    await eventually(() => {
+      expect(reader.socket.readyState).toBe(reader.socket.OPEN);
+      expect((reader.elements.get('image') as Uint8Array | undefined)?.[0]).toBe(index);
+    });
+  }
   slow.socket.resume();
   expect(await slow.closed).toBe(1006);
 }, 30_000);
