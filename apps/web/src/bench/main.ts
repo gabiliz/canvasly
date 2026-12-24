@@ -3,6 +3,7 @@
  * user would see. Open /bench.html in any browser, or run `pnpm bench` to do it in Chrome and save
  * the results.
  */
+import type { BoardSettings } from '@canvasly/shared';
 import { type Camera, screenToWorld, worldToScreen, zoomAt } from '../canvas/camera.ts';
 import { createDemoScene } from '../canvas/demo-scene.ts';
 import { BoardDocument } from '../canvas/document.ts';
@@ -55,6 +56,8 @@ declare global {
 const SIZE: Size = { width: 1280, height: 720 };
 const CENTER = { x: SIZE.width / 2, y: SIZE.height / 2 };
 const COUNTS = [1_000, 5_000, 10_000, 20_000];
+/** The look that takes the most work: every outline is drawn twice, with a wobble. */
+const SKETCH: Partial<BoardSettings> = { lines: 'sketch', corners: 'round' };
 const WARMUP_MS = 500;
 const MEASURE_MS = 2_000;
 
@@ -75,7 +78,7 @@ function runFrames(duration: number, onFrame: (elapsed: number) => void) {
 }
 
 /** The engine under test, and what it measured since `reset`. */
-function start(elements: number, rendering: Rendering) {
+function start(elements: number, rendering: Rendering, look: Partial<BoardSettings> = {}) {
   const board = byId('board');
   const [scene, overlay] = [document.createElement('canvas'), document.createElement('canvas')];
   for (const canvas of [scene, overlay])
@@ -104,6 +107,7 @@ function start(elements: number, rendering: Rendering) {
       },
     },
   );
+  engine.changeSettings(look);
   let since = 0;
   return {
     engine,
@@ -142,8 +146,13 @@ function animate(base: Camera, elapsed: number): Camera {
   return { ...zoomed, x: zoomed.x + (40 * Math.sin(angle)) / base.zoom };
 }
 
-async function measureView(elements: number, view: 'all' | '100%', rendering: Rendering) {
-  const { engine, reset, finish } = start(elements, rendering);
+async function measureView(
+  elements: number,
+  view: 'all' | '100%',
+  rendering: Rendering,
+  look?: Partial<BoardSettings>,
+) {
+  const { engine, reset, finish } = start(elements, rendering, look);
   if (view === 'all') engine.zoomToFit();
   const base = engine.store.getState().camera;
   const move = (elapsed: number) => {
@@ -153,7 +162,9 @@ async function measureView(elements: number, view: 'all' | '100%', rendering: Re
   await runFrames(WARMUP_MS, move);
   reset();
   await runFrames(MEASURE_MS, (elapsed) => move(WARMUP_MS + elapsed));
-  const result = finish(`${format(elements)}, ${view === 'all' ? 'all in view' : 'at 100%'}`);
+  const result = finish(
+    `${format(elements)}, ${view === 'all' ? 'all in view' : 'at 100%'}${look ? ', hand-drawn' : ''}`,
+  );
   engine.destroy();
   return result;
 }
@@ -236,6 +247,11 @@ for (const view of ['all', '100%'] as const)
       status.textContent = `Measuring ${elements} elements, view: ${view}, ${rendering}…`;
       views.push(await measureView(elements, view, rendering));
     }
+for (const elements of [5_000, 10_000])
+  for (const rendering of renderings) {
+    status.textContent = `Measuring ${elements} hand-drawn elements, ${rendering}…`;
+    views.push(await measureView(elements, 'all', rendering, SKETCH));
+  }
 for (const drag of ['move one', 'move all', 'marquee'] as const)
   for (const rendering of renderings) {
     status.textContent = `Measuring ${drag}, ${rendering}…`;

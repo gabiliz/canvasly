@@ -113,8 +113,15 @@ export function arrowHead(arrow: ArrowElement): readonly [Point, Point] {
 /** The box around the shape itself, which is what people align and select by. */
 export function shapeBounds(element: CanvasElement): Bounds {
   if (element.type === 'arrow') {
-    // An arrow always has points.
-    return boundsOfPoints(arrowPoints(element)) as Bounds;
+    // Dragging measures every arrow on every frame, so the straight ones take the short way.
+    if (element.bend) return boundsOfPoints(arrowPoints(element)) as Bounds;
+    const { start, end } = element;
+    return {
+      minX: Math.min(start.x, end.x),
+      minY: Math.min(start.y, end.y),
+      maxX: Math.max(start.x, end.x),
+      maxY: Math.max(start.y, end.y),
+    };
   }
   const { x, y, width, height, rotation } = element;
   if (rotation === 0) return { minX: x, minY: y, maxX: x + width, maxY: y + height };
