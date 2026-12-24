@@ -1,10 +1,11 @@
 import { Button, type ButtonProps } from '@gabiliz/forge-react/button';
 import { Tooltip } from '@gabiliz/forge-react/tooltip';
-import type { ReactNode } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { useStore } from 'zustand';
 import styles from './canvas-view.module.css';
 import {
   type BoardCommand,
+  canAddInMiddle,
   isEnabled,
   PALETTE_LABEL,
   REDO,
@@ -19,14 +20,28 @@ import {
 } from './commands.ts';
 import type { CanvasEngine } from './engine.ts';
 import { ToolIcon } from './icons.tsx';
+import type { Tool } from './machine.ts';
 
 interface ControlsProps {
   engine: CanvasEngine;
 }
 
-export function Toolbar({ engine, onOpenPalette }: ControlsProps & { onOpenPalette: () => void }) {
+interface ToolbarProps extends ControlsProps {
+  onOpenPalette: () => void;
+  /** Adds an element with the current tool, without a pointer. */
+  onAdd: () => void;
+}
+
+export function Toolbar({ engine, onOpenPalette, onAdd }: ToolbarProps) {
   const active = useStore(engine.store, (state) => state.tool);
   const readOnly = useStore(engine.store, (state) => state.readOnly);
+  /** Enter chooses a tool, and Enter again uses it. The focus is still on the button. */
+  const addWithEnter = (event: KeyboardEvent, tool: Tool) => {
+    const state = engine.store.getState();
+    if (event.key !== 'Enter' || state.tool !== tool || !canAddInMiddle(state)) return;
+    event.preventDefault();
+    if (!event.repeat) onAdd();
+  };
   return (
     <div className={`${styles.controls} ${styles.top}`}>
       {readOnly ? (
@@ -39,13 +54,18 @@ export function Toolbar({ engine, onOpenPalette }: ControlsProps & { onOpenPalet
               engine={engine}
               command={command}
               aria-pressed={command.tool === active}
+              onKeyDown={(event) => addWithEnter(event, command.tool)}
             >
               <ToolIcon tool={command.tool} />
             </CommandButton>
           ))}
         </fieldset>
       )}
-      <ControlButton onClick={onOpenPalette} aria-label="Commands" aria-haspopup="dialog">
+      <ControlButton
+        onClick={onOpenPalette}
+        aria-label={`Commands ${PALETTE_LABEL}`}
+        aria-haspopup="dialog"
+      >
         {PALETTE_LABEL}
       </ControlButton>
     </div>
@@ -91,6 +111,24 @@ export function ViewControls({ engine }: ControlsProps) {
           </CommandButton>
         </fieldset>
       )}
+    </div>
+  );
+}
+
+/** Under the toolbar while a tool waits, because Enter is not something that people would guess. */
+export function AddHint({ engine, onAdd }: ControlsProps & { onAdd: () => void }) {
+  const visible = useStore(engine.store, canAddInMiddle);
+  const connects = useStore(
+    engine.store,
+    ({ tool, selection }) => tool === 'arrow' && selection.size === 2,
+  );
+  if (!visible) return null;
+  return (
+    <div className={`${styles.controls} ${styles.hint}`}>
+      <p>Click or drag on the board, or</p>
+      <ControlButton onClick={onAdd}>
+        {connects ? 'connect the two selected (Enter)' : 'add to the middle (Enter)'}
+      </ControlButton>
     </div>
   );
 }

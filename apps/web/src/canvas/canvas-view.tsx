@@ -1,10 +1,11 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
+import { Announcements } from './announcements.tsx';
 import styles from './canvas-view.module.css';
 import { parseElements, serializeElements } from './clipboard.ts';
 import { CommandPalette } from './command-palette.tsx';
-import { runShortcut } from './commands.ts';
-import { Toolbar, ViewControls } from './controls.tsx';
+import { nudgeOf, runShortcut } from './commands.ts';
+import { AddHint, Toolbar, ViewControls } from './controls.tsx';
 import type { BoardDocument } from './document.ts';
 import { ElementList } from './element-list.tsx';
 import { CanvasEngine, type Rendering } from './engine.ts';
@@ -62,6 +63,7 @@ function createLayer(...classNames: (string | undefined)[]): HTMLCanvasElement {
 
 function Interface({ engine }: { engine: CanvasEngine }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
   const count = useStore(engine.store, (state) => state.elementCount);
 
   useEffect(() => {
@@ -72,6 +74,13 @@ function Interface({ engine }: { engine: CanvasEngine }) {
       'keydown',
       (event) => {
         if (isElsewhere(event.target)) return;
+        // Only when nothing has the focus: on a control or a list, these keys can mean something.
+        const isPlain = !event.altKey && !event.ctrlKey && !event.metaKey;
+        const nudge = event.target === document.body && isPlain ? nudgeOf(event) : null;
+        if (nudge) {
+          if (engine.nudge(nudge)) event.preventDefault();
+          return;
+        }
         if (runShortcut(event, engine, () => setPaletteOpen(true))) event.preventDefault();
       },
       { signal },
@@ -100,14 +109,22 @@ function Interface({ engine }: { engine: CanvasEngine }) {
     return () => controller.abort();
   }, [engine, paletteOpen]);
 
+  /** The button that was pressed can go away, and the next step is to move or name the element. */
+  const add = () => {
+    engine.addInMiddle();
+    list.current?.focus({ preventScroll: true });
+  };
+
   return (
     <>
       <TextEditor engine={engine} />
-      <ElementList engine={engine} />
-      <Toolbar engine={engine} onOpenPalette={() => setPaletteOpen(true)} />
+      <ElementList ref={list} engine={engine} />
+      <Toolbar engine={engine} onOpenPalette={() => setPaletteOpen(true)} onAdd={add} />
+      <AddHint engine={engine} onAdd={add} />
       <ViewControls engine={engine} />
       <ExportNotice />
       <p className="visually-hidden">{`${count} elements on the board`}</p>
+      <Announcements engine={engine} />
       <CommandPalette engine={engine} open={paletteOpen} onOpenChange={setPaletteOpen} />
     </>
   );

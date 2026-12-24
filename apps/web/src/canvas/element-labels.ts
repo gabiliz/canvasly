@@ -1,0 +1,42 @@
+import type { CanvasElement } from '@canvasly/shared';
+import { isBox } from './elements.ts';
+
+const NAMES: Record<CanvasElement['type'], string> = {
+  rectangle: 'Rectangle',
+  ellipse: 'Ellipse',
+  arrow: 'Arrow',
+  freehand: 'Drawing',
+  text: 'Text',
+  sticky: 'Sticky note',
+};
+/** Enough of a long note to know which one an arrow points at. */
+const EXCERPT_LENGTH = 40;
+
+type Elements = ReadonlyMap<string, CanvasElement>;
+
+/** What a screen reader says for an element: its type, all of its text and what it connects. */
+export function describeElement(element: CanvasElement, elements: Elements): string {
+  if (isBox(element)) return nameWithText(element);
+  const from = describeEnd(element.startBinding, elements);
+  const to = describeEnd(element.endBinding, elements);
+  return `${NAMES.arrow}${from && ` from ${from}`}${to && ` to ${to}`}`;
+}
+
+function describeEnd(id: string | null, elements: Elements): string {
+  const element = id === null ? undefined : elements.get(id);
+  if (!element) return '';
+  const name = nameWithText(element, EXCERPT_LENGTH);
+  return `${name.charAt(0).toLowerCase()}${name.slice(1)}`;
+}
+
+function nameWithText(element: CanvasElement, maxLength = Number.POSITIVE_INFINITY): string {
+  const name = NAMES[element.type];
+  if (!('text' in element)) return name;
+  const text = element.text.trim().replace(/\s+/g, ' ');
+  if (text === '') return `${name}, empty`;
+  return `${name} “${text.length > maxLength ? `${text.slice(0, maxLength)}…` : text}”`;
+}
+
+export function countElements(count: number): string {
+  return count === 1 ? '1 element' : `${count} elements`;
+}

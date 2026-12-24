@@ -1,0 +1,250 @@
+import type { CanvasElement } from '@canvasly/shared';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import axe from 'axe-core';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import * as Y from 'yjs';
+import { stubCanvas } from '../test-canvas.ts';
+import { arrow, rectangle, sticky } from '../test-elements.ts';
+import { CanvasView } from './canvas-view.tsx';
+import { BoardDocument } from './document.ts';
+import type { CanvasEngine } from './engine.ts';
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+const note = (id: string, x: number, text = id): CanvasElement => ({ ...sticky, id, x, text });
+const NOTES = [note('c', 400), note('a', 0), note('b', 200)];
+const link: CanvasElement = {
+  ...arrow,
+  start: { x: 0, y: 400 },
+  end: { x: 10, y: 400 },
+  startBinding: 'a',
+  endBinding: 'b',
+};
+
+function setup(elements: CanvasElement[] = NOTES, readOnly = false) {
+  stubCanvas({ width: 800, height: 600 });
+  const doc = new Y.Doc();
+  const board = new BoardDocument(elements, doc);
+  let engine: CanvasEngine | undefined;
+  const { container } = render(
+    <CanvasView document={board} readOnly={readOnly}>
+      {(created) => {
+        engine = created;
+        return null;
+      }}
+    </CanvasView>,
+  );
+  if (!engine) throw new Error('No engine');
+  const list = screen.getByRole('listbox');
+  const key = (name: string, init: KeyboardEventInit = {}) =>
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: name, ...init });
+  const press = (name: string, init: KeyboardEventInit = {}) => {
+    key(name, init);
+    fireEvent.keyUp(document.activeElement ?? document.body, { key: name, ...init });
+  };
+  const other = (change: (theirs: BoardDocument) => void) => {
+    const theirs = new Y.Doc();
+    Y.applyUpdate(theirs, Y.encodeStateAsUpdate(doc));
+    change(new BoardDocument([], theirs));
+    act(() => Y.applyUpdate(doc, Y.encodeStateAsUpdate(theirs), 'other'));
+  };
+  return {
+    board,
+    container,
+    engine,
+    key,
+    list,
+    other,
+    press,
+    enter: () => act(() => list.focus()),
+    active: () =>
+      document.getElementById(list.getAttribute('aria-activedescendant') ?? '')?.textContent,
+    selected: () => screen.queryAllByRole('option', { selected: true }).map((o) => o.textContent),
+    announced: () => screen.getByRole('status').textContent?.trim(),
+    wait: (duration: number) => act(() => vi.advanceTimersByTime(duration)),
+  };
+}
+
+test('says what each element is, in reading order', async () => {
+  const { container } = setup([...NOTES, link, { ...rectangle, y: 200 }, note('empty', 600, ' ')]);
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'Sticky note “a”',
+    // Where it is drawn, between the two, and not where it was before it was attached.
+    'Arrow from sticky note “a” to sticky note “b”',
+    'Sticky note “b”',
+    'Sticky note “c”',
+    'Sticky note, empty',
+    'Rectangle',
+  ]);
+  vi.useRealTimers();
+  const { violations } = await axe.run(container, {
+    rules: { 'color-contrast': { enabled: false } },
+  });
+  expect(violations).toEqual([]);
+});
+
+test('arrow keys select one, several in a row or several apart', () => {
+  const { active, enter, press, selected } = setup();
+  enter();
+  expect(active()).toBe('Sticky note “a”');
+  // Passing by with Tab changes nothing.
+  expect(selected()).toEqual([]);
+  press('ArrowDown');
+  expect(selected()).toEqual(['Sticky note “b”']);
+  press('ArrowDown', { shiftKey: true });
+  expect(selected()).toEqual(['Sticky note “b”', 'Sticky note “c”']);
+  press('Home');
+  press('ArrowDown', { ctrlKey: true });
+  press('ArrowDown', { ctrlKey: true });
+  expect(active()).toBe('Sticky note “c”');
+  press(' ');
+  expect(selected()).toEqual(['Sticky note “a”', 'Sticky note “c”']);
+});
+
+test('Alt and the arrow keys move, and releasing Alt first does not change the option', () => {
+  const { active, announced, board, enter, key, press } = setup();
+  enter();
+  key('ArrowDown', { altKey: true });
+  key('ArrowDown', { altKey: true, shiftKey: true, repeat: true });
+  key('ArrowDown', { repeat: true });
+  expect(active()).toBe('Sticky note “a”');
+  press('ArrowDown', { repeat: true });
+  expect(board.elements.get('a')).toMatchObject({ x: 0, y: 25 });
+  expect(announced()).toBe('Moved to 0 across, 25 down');
+  press('z', { ctrlKey: true });
+  expect(board.elements.get('a')).toMatchObject({ y: 0 });
+  expect(announced()).toBe('Undone: 1 element changed');
+});
+
+test('deleting goes on to the next element, and the next Delete needs a selection', () => {
+  const { active, announced, board, enter, press } = setup();
+  enter();
+  press('ArrowDown');
+  press('Delete');
+  expect(announced()).toBe('1 element deleted');
+  expect(active()).toBe('Sticky note “c”');
+  press('Delete');
+  expect(board.elements.size).toBe(2);
+});
+
+test('Enter edits the text and Escape comes back to the list', () => {
+  const { active, enter, list, press } = setup();
+  enter();
+  press('Enter');
+  const field = screen.getByRole('textbox', { name: 'Note text' });
+  expect(document.activeElement).toBe(field);
+  fireEvent.change(field, { target: { value: 'New' } });
+  press('Escape');
+  expect(document.activeElement).toBe(list);
+  expect(active()).toBe('Sticky note “New”');
+});
+
+test('a tool and Enter add an element, from the list and from the toolbar', () => {
+  const { active, announced, board, enter, list, press } = setup([]);
+  enter();
+  press('r');
+  expect(announced()).toBe('Rectangle: press Enter to add to the middle of the screen');
+  press('Enter');
+  expect(active()).toBe('Rectangle');
+  expect(announced()).toBe('Rectangle added');
+
+  const button = screen.getByRole('button', { name: 'Sticky note' });
+  act(() => button.focus());
+  fireEvent.click(button);
+  press('Enter');
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Note text' }));
+  press('Escape');
+  expect(document.activeElement).toBe(list);
+  expect(active()).toBe('Sticky note, empty');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Ellipse' }));
+  fireEvent.click(screen.getByRole('button', { name: 'add to the middle (Enter)' }));
+  expect(document.activeElement).toBe(list);
+  expect(active()).toBe('Ellipse');
+  expect(board.elements.size).toBe(3);
+});
+
+test('holding Enter adds one element and does not open its text', () => {
+  const { board, enter, key } = setup([]);
+  enter();
+  key('t');
+  key('Escape');
+  key('r');
+  key('Enter');
+  for (let repeat = 0; repeat < 3; repeat++) key('Enter', { repeat: true });
+  expect(board.elements.size).toBe(1);
+});
+
+test('arrow keys on the board move the selection, and on a button they do not', () => {
+  const { board, engine, press } = setup();
+  act(() => engine.select(['a']));
+  press('ArrowRight', { shiftKey: true });
+  expect(board.elements.get('a')).toMatchObject({ x: 20 });
+  act(() => screen.getByRole('button', { name: 'Undo' }).focus());
+  press('ArrowRight');
+  expect(board.elements.get('a')).toMatchObject({ x: 20 });
+});
+
+test('a viewer goes through and selects, and changes nothing', () => {
+  const { board, enter, press, selected } = setup(NOTES, true);
+  const before = [...board.elements.values()];
+  enter();
+  press('ArrowDown');
+  expect(selected()).toEqual(['Sticky note “b”']);
+  press('ArrowRight', { altKey: true });
+  press('Delete');
+  press('Enter');
+  expect(screen.queryByRole('textbox')).toBeNull();
+  press('r');
+  press('Enter');
+  expect([...board.elements.values()]).toEqual(before);
+  expect(screen.getByText(/^Arrow keys/).textContent).not.toMatch(/Alt|Enter/);
+});
+
+test('someone else: moves are silent, and what appears or goes is told once', () => {
+  const { announced, other, wait } = setup();
+  for (let x = 1; x <= 20; x++) {
+    other((theirs) => theirs.change([note('b', 200 + x)]));
+    wait(50);
+  }
+  wait(10_000);
+  expect(announced()).toBe('');
+  other((theirs) => theirs.change([note('d', 600), note('e', 800)]));
+  other((theirs) => theirs.change([note('a', 0, 'new text')], ['c']));
+  other((theirs) => theirs.change([], ['e']));
+  expect(announced()).toBe('');
+  wait(5_000);
+  expect(announced()).toBe(
+    '1 element added, 1 element changed, 1 element deleted, by someone else',
+  );
+});
+
+test('someone else deletes the element with the focus: the list keeps it, on the next one', () => {
+  const { active, enter, list, other, press, wait } = setup();
+  enter();
+  press('ArrowDown');
+  other((theirs) => theirs.change([], ['b']));
+  wait(250);
+  expect(document.activeElement).toBe(list);
+  expect(active()).toBe('Sticky note “c”');
+});
+
+test('a big board has a few options, with their place in the whole', () => {
+  const many = Array.from({ length: 5_000 }, (_, index) => note(`n ${index}`, index * 200));
+  const { active, enter, press } = setup(many);
+  enter();
+  press('End');
+  expect(active()).toBe('Sticky note “n 4999”');
+  press('PageUp');
+  expect(active()).toBe('Sticky note “n 4989”');
+  const options = screen.getAllByRole('option');
+  expect(options).toHaveLength(21);
+  expect(options[10]?.getAttribute('aria-posinset')).toBe('4990');
+  expect(options[10]?.getAttribute('aria-setsize')).toBe('5000');
+});
