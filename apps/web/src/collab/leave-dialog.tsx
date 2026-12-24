@@ -35,6 +35,8 @@ export function LeaveDialog({
   const blocker = useBlocker(() => {
     // The Back button does not take the focus from the editor, which is what normally closes it.
     engine.finishEditing();
+    // Nor does it release an arrow key that is moving something.
+    engine.finishNudge();
     // Read when it is needed, because an edit can be newer than the last render. With a
     // connection, wait also for the edits that are on disk, so that others get them now.
     const { status } = connection.getState();

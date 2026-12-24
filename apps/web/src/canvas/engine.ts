@@ -245,14 +245,19 @@ export class CanvasEngine {
     this.#invalidateScene();
   }
 
-  /**
-   * Shows where the keyboard is in the list of elements: outlined, and in view. Without animation,
-   * so there is nothing to reduce for people who ask for less motion.
-   */
+  /** Outlines the element that the keyboard is on in the list of elements. */
   focusElement(id: string | null): void {
     this.#focused = id;
-    if (id !== null) this.#reveal(id);
     this.#requestFrame();
+  }
+
+  /**
+   * Also brings it into view. Without animation, so there is nothing to reduce for people who ask
+   * for less motion.
+   */
+  goToElement(id: string): void {
+    this.#reveal(id);
+    this.focusElement(id);
   }
 
   /** As the document has them, without the preview of a gesture. */
@@ -498,7 +503,9 @@ export class CanvasEngine {
     const isTaken = (middle: Point) =>
       Math.abs(middle.x - place.x) < NEW_ELEMENT_OFFSET &&
       Math.abs(middle.y - place.y) < NEW_ELEMENT_OFFSET;
-    while (middles.some(isTaken))
+    // Each element takes at most two of these places, so one of them is free. The limit is for
+    // coordinates so large that adding the offset does not change them.
+    for (let tries = 0; tries < 2 * middles.length && middles.some(isTaken); tries++)
       place = { x: place.x + NEW_ELEMENT_OFFSET, y: place.y + NEW_ELEMENT_OFFSET };
     return place;
   }

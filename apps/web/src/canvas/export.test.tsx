@@ -123,11 +123,13 @@ test.each([
 
 test('says why there is no file, until it is dismissed or an export works', async () => {
   const engine = open([rectangle, { ...rectangle, id: 'far', x: 1e9 }]);
-  render(<ExportNotice />);
+  const onDismiss = vi.fn();
+  render(<ExportNotice onDismiss={onDismiss} />);
   await act(() => exportBoard(engine, 'png'));
   expect(screen.getByRole('alert').textContent).toMatch(/too large for a PNG.*SVG/);
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
   expect(screen.queryByRole('alert')).toBeNull();
+  expect(onDismiss).toHaveBeenCalledOnce();
 
   toBlob.mockImplementation(() => {
     throw new Error('Canvas is tainted');

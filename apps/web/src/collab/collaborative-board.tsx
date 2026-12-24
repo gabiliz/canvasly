@@ -80,11 +80,12 @@ export function CollaborativeBoard({
 
 interface BoardProps {
   readonly session: Session;
+  readonly readOnly: boolean;
   readonly email: string;
   readonly onDiscard: () => void;
 }
 
-function Board({ session, readOnly, ...props }: BoardProps & { readonly readOnly: boolean }) {
+function Board({ session, readOnly, email, onDiscard }: BoardProps) {
   const loaded = useStore(session.connection, (state) => state.loaded);
   const status = useStore(session.connection, (state) => state.status);
   const refused = useStore(session.connection, (state) => state.refusal !== null);
@@ -100,18 +101,17 @@ function Board({ session, readOnly, ...props }: BoardProps & { readonly readOnly
       </p>
     );
   return (
-    <CanvasView document={session.document} readOnly={readOnly}>
-      {(engine) => <Collaboration engine={engine} session={session} {...props} />}
+    <CanvasView
+      document={session.document}
+      readOnly={readOnly}
+      notices={<UnsentNotice session={session} email={email} onDiscard={onDiscard} />}
+    >
+      {(engine) => <Collaboration engine={engine} session={session} />}
     </CanvasView>
   );
 }
 
-function Collaboration({
-  engine,
-  session,
-  email,
-  onDiscard,
-}: BoardProps & { readonly engine: CanvasEngine }) {
+function Collaboration({ engine, session }: { engine: CanvasEngine; session: Session }) {
   const { connection, presence } = session;
   const cursors = useRef<HTMLDivElement>(null);
   const [following, setFollowing] = useState<Following | null>(null);
@@ -140,7 +140,6 @@ function Collaboration({
         <ConnectionStatus connection={connection} copy={session.copy} />
         {following && <PeopleList presence={presence} following={following} />}
       </div>
-      <UnsentNotice session={session} email={email} onDiscard={onDiscard} />
       <LeaveDialog engine={engine} session={session} />
     </>
   );

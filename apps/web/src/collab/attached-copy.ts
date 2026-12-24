@@ -5,6 +5,7 @@ import {
   type CopyId,
   CUSTOM_STORE,
   copyName,
+  deleteMarks,
   type Mark,
   markKey,
   type StoredBoard,
@@ -35,7 +36,13 @@ export async function attachCopy(
 ): Promise<AttachedCopy> {
   const persistence = new IndexeddbPersistence(copyName(id), doc);
   // Closing a database that did not open fails too, and there is nothing to do about it.
-  const detach = () => void persistence.destroy().catch(() => {});
+  const detach = () => {
+    // `y-indexeddb` may be replacing all the updates with this document. Once destroyed it no longer
+    // reads those of other tabs into the document, but would still delete them. It only replaces
+    // them when there are many.
+    Object.defineProperty(persistence, '_dbsize', { get: () => 0, set: () => {} });
+    void persistence.destroy().catch(() => {});
+  };
   signal.addEventListener('abort', detach, { once: true });
   await Promise.race([
     persistence.whenSynced,
@@ -81,15 +88,7 @@ export async function attachCopy(
   return {
     putBoard: (board) => write((custom) => custom.put(board, BOARD_KEY)),
     putMark: ({ tab, edits }) => write((custom) => custom.put(edits, markKey(tab))),
-    removeMarks: (marks) =>
-      write((custom) => {
-        for (const { tab, edits } of marks) {
-          const request = custom.get(markKey(tab));
-          request.onsuccess = () => {
-            if (request.result === edits) custom.delete(markKey(tab));
-          };
-        }
-      }),
+    removeMarks: (marks) => write((custom) => deleteMarks(custom, marks)),
     detach,
   };
 }

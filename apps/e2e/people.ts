@@ -10,6 +10,10 @@ export interface Point {
   readonly y: number;
 }
 
+/** What the board says for screen readers. */
+export const elementCount = (count: number) =>
+  `${count} ${count === 1 ? 'element' : 'elements'} on the board`;
+
 /** Someone with a browser of their own, connected to one instance. */
 export class Person {
   readonly name: string;
@@ -65,7 +69,7 @@ export class Person {
   }
 
   async expectElements(count: number): Promise<void> {
-    await expect(this.page.getByText(`${count} elements on the board`)).toBeAttached();
+    await expect(this.page.getByText(elementCount(count))).toBeAttached();
   }
 
   /** The server confirmed every edit: this browser has no mark of an unsent one. See ADR 0008. */

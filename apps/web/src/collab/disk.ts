@@ -33,6 +33,8 @@ export interface Disk {
   /** Ids of the boards that this user has a copy of. */
   boards(userId: string): Promise<string[]>;
   read(id: CopyId): Promise<StoredCopy | null>;
+  /** For a copy that is not open here. Leaves the marks that have newer edits than these. */
+  removeMarks(id: CopyId, marks: readonly Mark[]): Promise<void>;
   /** Other tabs that have the copy open lose it, and are told. */
   remove(id: CopyId): Promise<void>;
 }
@@ -89,10 +91,27 @@ const indexedDbDisk: Disk = {
     }
   },
 
+  removeMarks: async (id, marks) => {
+    const db = await openExisting(copyName(id));
+    if (!db) return;
+    deleteMarks(db.transaction(CUSTOM_STORE, 'readwrite').objectStore(CUSTOM_STORE), marks);
+    // It waits for the transaction.
+    db.close();
+  },
+
   remove: async (id) => {
     await settled(indexedDB.deleteDatabase(copyName(id)));
   },
 };
+
+export function deleteMarks(custom: IDBObjectStore, marks: readonly Mark[]): void {
+  for (const { tab, edits } of marks) {
+    const request = custom.get(markKey(tab));
+    request.onsuccess = () => {
+      if (request.result <= edits) custom.delete(markKey(tab));
+    };
+  }
+}
 
 /** Without creating it, which is what opening a database that does not exist does. */
 function openExisting(name: string): Promise<IDBDatabase | null> {

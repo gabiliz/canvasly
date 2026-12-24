@@ -80,10 +80,13 @@ export class ElementNavigator {
     if (this.#focused) this.#engine.focusElement(null);
   }
 
+  /** Does not move the camera, because people also pass by with Tab. */
   focus(): void {
-    this.#focused = true;
     this.#isOrderOld = true;
     this.#followsSelection = true;
+    this.#refresh();
+    if (!this.#isSelectedOrInView()) this.#active = this.#firstInView();
+    this.#focused = true;
     this.#refresh();
     this.#anchor = this.#active;
     this.#engine.focusElement(this.#active);
@@ -122,7 +125,7 @@ export class ElementNavigator {
       this.#select(this.#order.slice(Math.min(from, to), Math.max(from, to) + 1));
     }
     this.#refresh();
-    if (this.#focused) this.#engine.focusElement(id);
+    if (this.#focused) this.#engine.goToElement(id);
   }
 
   /** Adds the active element to the selection, or takes it out. */
@@ -192,7 +195,9 @@ export class ElementNavigator {
       active: this.#active,
       focused: this.#focused,
     });
-    if (this.#focused && this.#active !== before) this.#engine.focusElement(this.#active);
+    if (!this.#focused || this.#active === before) return;
+    if (this.#active === null) this.#engine.focusElement(null);
+    else this.#engine.goToElement(this.#active);
   }
 
   #sort(): void {
@@ -216,7 +221,14 @@ export class ElementNavigator {
     );
   }
 
-  /** Starting where the person looks means that passing by with Tab does not move the camera. */
+  #isSelectedOrInView(): boolean {
+    return (
+      this.#active !== null &&
+      (this.#engine.store.getState().selection.has(this.#active) ||
+        this.#engine.elementsInView.some(({ id }) => id === this.#active))
+    );
+  }
+
   #firstInView(): string | null {
     const visible = new Set(this.#engine.elementsInView.map(({ id }) => id));
     return this.#order.find((id) => visible.has(id)) ?? this.#order[0] ?? null;

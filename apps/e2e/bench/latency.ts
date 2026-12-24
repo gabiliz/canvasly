@@ -34,7 +34,7 @@ test('sync latency', async ({ arrive, browser }) => {
       new Promise<number[]>((resolve) => {
         const { clock } = window as unknown as { clock: () => number };
         const label = [...document.querySelectorAll('p')].find((node) =>
-          node.textContent?.endsWith('elements on the board'),
+          node.textContent?.endsWith(' on the board'),
         );
         if (!label) throw new Error('Missing the element count');
         const times: number[] = [];

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, type Person, test } from '../people.ts';
+import { elementCount, expect, type Person, test } from '../people.ts';
 
 // The app itself needs a connection to open. These are about what happens to the edits.
 
@@ -31,7 +31,7 @@ const copies = (page: Page) =>
   page.evaluate(async () => (await indexedDB.databases()).map(({ name }) => name));
 
 const visibleCount = (page: Page, count: number) =>
-  expect(page.getByText(`${count} elements on the board`)).toBeAttached();
+  expect(page.getByText(elementCount(count))).toBeAttached();
 
 test('edits made offline survive closing the tab, and are sent the next time', async ({
   arrive,
@@ -78,6 +78,39 @@ test('without storage in the browser, closing the tab asks first', async ({ arri
   await ana.page.getByRole('link', { name: 'Back to your boards' }).click();
   await expect(ana.page.getByRole('dialog', { name: 'Leave without saving?' })).toBeVisible();
   await ana.page.getByRole('button', { name: 'Stay on the board' }).click();
+  expect(await closeTab(ana.page)).toBe(true);
+});
+
+test('when the disk fails, closing the tab asks first', async ({ arrive }) => {
+  const ana = await (await arrive('Ana', 0)).register();
+  await ana.context.addInitScript(() => {
+    const { add } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.add = function (...values) {
+      const request = add.apply(this, values);
+      // What the browser does when there is no space left.
+      if ('diskIsFull' in window) this.transaction.abort();
+      return request;
+    };
+  });
+  await ana.open(await ana.createBoard());
+  await drawOffline(ana, { x: 300, y: 300 });
+  await ana.page.evaluate(() => Object.assign(window, { diskIsFull: true }));
+  await ana.draw({ x: 600, y: 300 });
+  await expect(ana.page.getByText('Changes will be sent later')).toBeVisible();
+  await ana.expectElements(2);
+  expect(await closeTab(ana.page)).toBe(true);
+});
+
+test('when another tab deletes the copy, closing the tab asks first', async ({ arrive }) => {
+  const ana = await (await arrive('Ana', 0)).register();
+  await ana.open(await ana.createBoard());
+  const other = await ana.context.newPage();
+  await other.goto('/');
+  await drawOffline(ana, { x: 300, y: 300 });
+  const [name = ''] = await copies(other);
+  await other.evaluate((copy) => void indexedDB.deleteDatabase(copy), name);
+  await expect(ana.page.getByText('Changes will be sent later')).toBeVisible();
+  await ana.expectElements(1);
   expect(await closeTab(ana.page)).toBe(true);
 });
 

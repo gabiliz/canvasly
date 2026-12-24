@@ -7,6 +7,7 @@ import { CommandPalette } from './command-palette.tsx';
 import { nudgeOf, runShortcut } from './commands.ts';
 import { AddHint, Toolbar, ViewControls } from './controls.tsx';
 import type { BoardDocument } from './document.ts';
+import { countElements } from './element-labels.ts';
 import { ElementList } from './element-list.tsx';
 import { CanvasEngine, type Rendering } from './engine.ts';
 import { ExportNotice } from './export-notice.tsx';
@@ -15,11 +16,13 @@ import { TextEditor } from './text-editor.tsx';
 interface CanvasViewProps {
   document: BoardDocument;
   readOnly?: boolean;
+  /** Messages that stay until something is done about them. They must not cover each other. */
+  notices?: ReactNode;
   /** More interface on top of the board. */
   children?: (engine: CanvasEngine) => ReactNode;
 }
 
-export function CanvasView({ document, readOnly = false, children }: CanvasViewProps) {
+export function CanvasView({ document, readOnly = false, notices, children }: CanvasViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const layers = useRef<HTMLDivElement>(null);
   const [engine, setEngine] = useState<CanvasEngine | null>(null);
@@ -50,7 +53,7 @@ export function CanvasView({ document, readOnly = false, children }: CanvasViewP
     <div ref={root} className={styles.root}>
       <div ref={layers} />
       {engine && children?.(engine)}
-      {engine && <Interface engine={engine} />}
+      {engine && <Interface engine={engine} notices={notices} />}
     </div>
   );
 }
@@ -61,7 +64,7 @@ function createLayer(...classNames: (string | undefined)[]): HTMLCanvasElement {
   return canvas;
 }
 
-function Interface({ engine }: { engine: CanvasEngine }) {
+function Interface({ engine, notices }: { engine: CanvasEngine; notices: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const count = useStore(engine.store, (state) => state.elementCount);
@@ -122,8 +125,12 @@ function Interface({ engine }: { engine: CanvasEngine }) {
       <Toolbar engine={engine} onOpenPalette={() => setPaletteOpen(true)} onAdd={add} />
       <AddHint engine={engine} onAdd={add} />
       <ViewControls engine={engine} />
-      <ExportNotice />
-      <p className="visually-hidden">{`${count} elements on the board`}</p>
+      <div className={styles.notices}>
+        {notices}
+        {/* The button goes away with the focus. */}
+        <ExportNotice onDismiss={() => list.current?.focus({ preventScroll: true })} />
+      </div>
+      <p className="visually-hidden">{`${countElements(count)} on the board`}</p>
       <Announcements engine={engine} />
       <CommandPalette engine={engine} open={paletteOpen} onOpenChange={setPaletteOpen} />
     </>

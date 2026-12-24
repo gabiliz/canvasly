@@ -100,6 +100,14 @@ test('checks who is signed in before it sends what was on disk', async () => {
   expect(state(again)).toMatchObject({ refusal: 'otherAccount', unsaved: true });
 });
 
+test('checks who is signed in before the first connection too', async () => {
+  const server = stubServer();
+  const { checkAccess, connection } = await open({ access: 'otherAccount' });
+  expect(checkAccess).toHaveBeenCalledOnce();
+  expect(server.sockets).toHaveLength(0);
+  expect(connection.getState()).toMatchObject({ loaded: false, refusal: 'otherAccount' });
+});
+
 test('the copy of one user is not for another', async () => {
   stubDisk();
   const server = stubServer();
@@ -203,6 +211,27 @@ test('a copy deleted by another tab leaves the board working, with the warnings'
   expect(drawn(tab)).toEqual(['one', 'two']);
   // Signing out deleted it, so it must not come back.
   expect(disk.copies.size).toBe(0);
+});
+
+test('after the disk fails, what the server confirms does not stay unsent on it', async () => {
+  const disk = stubDisk();
+  const server = stubServer();
+  const session = await open();
+  server.accept();
+  await wait();
+  server.close(1006);
+  draw(session, 'stored');
+  await wait();
+  disk.full = true;
+  draw(session, 'not stored');
+  await wait();
+  expect(session.copy.getState().keeps).toBe(false);
+  expect(disk.marks(COPY)).toHaveLength(1);
+  await wait(1_000);
+  server.accept();
+  await wait(400);
+  expect(stored(server)).toEqual(['not stored', 'stored']);
+  expect(disk.marks(COPY)).toEqual([]);
 });
 
 test('one tab confirms the edits that it read, and not the newer ones of another', async () => {

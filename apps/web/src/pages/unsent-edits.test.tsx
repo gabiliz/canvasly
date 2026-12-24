@@ -54,7 +54,8 @@ async function openWithEdits({ edit = true } = {}) {
   return { ...page, api, server };
 }
 
-const elements = (count: number) => screen.getByText(`${count} elements on the board`);
+const elements = (count: number) =>
+  screen.getByText(`${count} element${count === 1 ? '' : 's'} on the board`);
 /** The person looks at this tab again. */
 const comeBack = () => act(async () => void window.dispatchEvent(new Event('focus')));
 

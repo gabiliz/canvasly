@@ -267,9 +267,9 @@ describe('without a pointer', () => {
   test('the element with the focus comes into view, and one in view does not move the camera', () => {
     const { camera, engine } = setup();
     const before = camera();
-    engine.focusElement('middle');
+    engine.goToElement('middle');
     expect(camera()).toBe(before);
-    engine.focusElement('left');
+    engine.goToElement('left');
     // Its left side is 80 pixels from the edge of the screen.
     expect(camera()).toEqual({ x: -80, y: -250, zoom: 1 });
     // Also while it moves.

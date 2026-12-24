@@ -138,6 +138,9 @@ function useReturnFocus(
   useEffect(() => {
     const unsubscribe = engine.store.subscribe(({ editing }, before) => {
       if (editing && !before.editing) returnFocus.current = navigator.store.getState().focused;
+      // Someone else deleted it, and the focus would go away with the editor.
+      const isGone = before.editing && !editing && !engine.savedElements.has(before.editing.id);
+      if (isGone && returnFocus.current) list.current?.focus({ preventScroll: true });
     });
     // After the editor's own handler. A click elsewhere also ends the text, and keeps its focus.
     const onKeyDown = ({ key, target }: globalThis.KeyboardEvent) => {
@@ -161,7 +164,7 @@ function helpFor({ readOnly, isEmpty }: { readOnly: boolean; isEmpty: boolean })
       : 'This board is empty. Choose a tool, then press Enter to add something.';
   const alt = isMac ? 'Option' : 'Alt';
   const mod = isMac ? '⌘' : 'Ctrl';
-  const select = `Arrow keys: go through. Shift: select several. ${mod}: go without selecting, and Space to add or remove.`;
+  const select = `Arrow keys: go through. Shift: select several. ${mod} and arrow keys: go without selecting, then Space alone to add or remove.`;
   return readOnly
     ? select
     : `${select} ${alt} and arrow keys: move, with Shift for more. Enter: edit text.`;

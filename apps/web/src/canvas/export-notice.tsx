@@ -7,7 +7,7 @@ import styles from './export-notice.module.css';
 const dismiss = () => exportFailure.setState(null, true);
 
 /** Says why there is no file. When there is one, the browser shows the download itself. */
-export function ExportNotice() {
+export function ExportNotice({ onDismiss }: { onDismiss: () => void }) {
   const failure = useStore(exportFailure);
   // It is about this board, and not about the next one that opens.
   useEffect(() => dismiss, []);
@@ -15,7 +15,14 @@ export function ExportNotice() {
   return (
     <div className={styles.notice}>
       <p role="alert">{failure}</p>
-      <Button variant="outline" size="sm" onClick={dismiss}>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => {
+          dismiss();
+          onDismiss();
+        }}
+      >
         Dismiss
       </Button>
     </div>

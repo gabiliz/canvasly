@@ -248,3 +248,32 @@ test('a big board has a few options, with their place in the whole', () => {
   expect(options[10]?.getAttribute('aria-posinset')).toBe('4990');
   expect(options[10]?.getAttribute('aria-setsize')).toBe('5000');
 });
+
+test('someone else deletes the note while its text is open: the focus goes back to the list', () => {
+  const { active, enter, list, other, press } = setup();
+  enter();
+  press('Enter');
+  expect(document.activeElement).toBeInstanceOf(HTMLTextAreaElement);
+  other((theirs) => theirs.change([], ['a']));
+  expect(document.activeElement).toBe(list);
+  expect(active()).toBe('Sticky note “b”');
+});
+
+test('reaching the list does not move the camera, and going through it does', () => {
+  const { active, engine, enter, press } = setup([note('left', 0), note('right', 5_000)]);
+  act(() => engine.showView({ x: 5_050, y: 0, zoom: 1 }));
+  const { camera } = engine.store.getState();
+  enter();
+  expect(active()).toBe('Sticky note “right”');
+  expect(engine.store.getState().camera).toBe(camera);
+  press('ArrowUp');
+  expect(engine.store.getState().camera).not.toBe(camera);
+});
+
+test('adds with Enter where numbers are too large to move by a little', () => {
+  const { board, engine, press } = setup([{ ...sticky, x: 1e18, y: 1e18 }]);
+  act(() => engine.zoomToFit());
+  press('r');
+  press('Enter');
+  expect(board.elements.size).toBe(2);
+});

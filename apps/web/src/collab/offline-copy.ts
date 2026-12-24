@@ -107,7 +107,12 @@ export class OfflineCopy {
     if (this.#marks.size === 0) return;
     const marks = [...this.#marks.values()];
     this.#marks.clear();
-    this.#write((attached) => attached.removeMarks(marks));
+    if (this.#attached) this.#write((attached) => attached.removeMarks(marks));
+    // The disk failed after it stored them, and they would say that these edits are unsent.
+    else
+      getDisk()
+        ?.removeMarks(this.#options.id, marks)
+        .catch(() => {});
   }
 
   /** Stops storing. What was already being written still gets to the disk. */

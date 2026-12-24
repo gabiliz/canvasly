@@ -14,6 +14,11 @@ interface FakeCopy {
   readonly onLost: Set<() => void>;
 }
 
+function deleteMarks(copy: FakeCopy, marks: readonly Mark[]): void {
+  for (const { tab, edits } of marks)
+    if ((copy.marks.get(tab) ?? Number.POSITIVE_INFINITY) <= edits) copy.marks.delete(tab);
+}
+
 /** IndexedDB as the app sees it, in memory. */
 export class FakeDisk implements Disk {
   readonly copies = new Map<string, FakeCopy>();
@@ -52,6 +57,11 @@ export class FakeDisk implements Disk {
     return copy ? { board: copy.board, marks: this.marks(id) } : null;
   }
 
+  async removeMarks(id: CopyId, marks: readonly Mark[]): Promise<void> {
+    const copy = this.copies.get(copyName(id));
+    if (copy) deleteMarks(copy, marks);
+  }
+
   async remove(id: CopyId): Promise<void> {
     const copy = this.copies.get(copyName(id));
     this.copies.delete(copyName(id));
@@ -85,11 +95,7 @@ export class FakeDisk implements Disk {
           copy.board = board;
         }),
       putMark: ({ tab, edits }) => write(() => copy.marks.set(tab, edits)),
-      removeMarks: (marks) =>
-        write(() => {
-          for (const { tab, edits } of marks)
-            if (copy.marks.get(tab) === edits) copy.marks.delete(tab);
-        }),
+      removeMarks: (marks) => write(() => deleteMarks(copy, marks)),
       detach: () => {
         copy.onLost.delete(onLost);
         doc.off('update', store);

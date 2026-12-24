@@ -150,10 +150,7 @@ export class Provider {
     window.addEventListener('offline', () => this.#onOffline(), { signal });
     window.addEventListener('focus', () => this.#onFocus(), { signal });
     // Not right now, because React's strict mode mounts everything twice.
-    // And what comes from this device needs the same check as after losing a connection.
-    this.#reconnectTimer = setTimeout(() =>
-      loaded || unsaved ? void this.#reconnect() : this.#connect(),
-    );
+    this.#reconnectTimer = setTimeout(() => void this.#reconnect());
   }
 
   destroy(): void {
@@ -276,9 +273,8 @@ export class Provider {
   }
 
   /**
-   * The browser sends the cookies of whoever is signed in now, who may not be the person who made
-   * the edits. So the page checks before every connection, except the first one of a board that is
-   * still empty here.
+   * The browser sends the cookies of whoever is signed in now, who may not be the person on this
+   * page. So the page checks before every connection, also the first.
    */
   async #reconnect(): Promise<void> {
     clearTimeout(this.#reconnectTimer);
