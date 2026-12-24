@@ -178,7 +178,7 @@ function MemberItem({
             />
           </div>
           <Button
-            variant="ghost"
+            variant="outline"
             size="sm"
             aria-label={`Remove ${user.name}`}
             aria-disabled={change.isPending}
