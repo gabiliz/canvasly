@@ -12,7 +12,6 @@
   "devDependencies": {
     "@canvasly/config": "workspace:^",
     "@canvasly/shared": "workspace:^",
-    "@canvasly/web": "workspace:^",
     "@playwright/test": "^1.66.1",
     "@types/node": "^24",
     "lib0": "^0.2.121",

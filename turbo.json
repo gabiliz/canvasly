@@ -19,12 +19,10 @@
     },
     "e2e": {
       "cache": false,
-      "dependsOn": ["^build"],
       "passThroughEnv": ["DOCKER_HOST"]
     },
     "latency": {
       "cache": false,
-      "dependsOn": ["^build"],
       "passThroughEnv": ["DOCKER_HOST"]
     },
     "generate": {

@@ -1,5 +1,4 @@
 import { defineConfig, devices } from '@playwright/test';
-import { INSTANCES } from './stack.ts';
 
 export default defineConfig({
   testDir: 'tests',
@@ -16,12 +15,4 @@ export default defineConfig({
     ...devices['Desktop Chrome'],
     trace: 'retain-on-failure',
   },
-  // One web server for each instance, so the address decides which one a browser uses. Vite has a
-  // lock against starting twice by mistake.
-  webServer: INSTANCES.map(({ api, web }) => ({
-    command: `pnpm --filter @canvasly/web exec vite preview --port ${new URL(web).port} --strictPort --bypass-lock`,
-    env: { API_URL: api },
-    url: web,
-    reuseExistingServer: false,
-  })),
 });

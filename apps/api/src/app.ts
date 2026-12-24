@@ -8,6 +8,7 @@ import { accountRoutes } from './accounts/routes.ts';
 import type { Deps } from './deps.ts';
 import { HttpError } from './errors.ts';
 import { realtimeRoutes } from './realtime/routes.ts';
+import { isPage, serveWebApp } from './web-app.ts';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -39,11 +40,25 @@ export async function buildApp(deps: Deps) {
     request.log.error({ err: error }, 'unexpected error');
     return send(500, { error: 'internal_error', message: 'Something went wrong.' });
   });
-  app.setNotFoundHandler((_request, reply) =>
-    reply.code(404).send({ error: 'not_found', message: 'Not found.' } satisfies ErrorResponse),
-  );
+  app.setNotFoundHandler((request, reply) => {
+    if (config.WEB_ROOT && isPage(request)) return reply.sendFile('index.html');
+    const body: ErrorResponse = { error: 'not_found', message: 'Not found.' };
+    return reply.code(404).send(body);
+  });
 
-  await app.register(fastifyHelmet);
+  const isHttps = config.PUBLIC_ORIGIN.startsWith('https:');
+  await app.register(fastifyHelmet, {
+    contentSecurityPolicy: {
+      directives: {
+        // Not every browser counts a WebSocket of the same host as 'self'.
+        'connect-src': ["'self'", config.PUBLIC_ORIGIN.replace(/^http/, 'ws')],
+        // Safari would also upgrade localhost, where there is no HTTPS.
+        'upgrade-insecure-requests': isHttps ? [] : null,
+      },
+    },
+  });
+  // Before the rate limit, which only covers what comes after it: one page needs many files.
+  if (config.WEB_ROOT) await serveWebApp(app, config.WEB_ROOT);
   await app.register(fastifyRateLimit, { max: 300, timeWindow: '1 minute' });
   await app.register(fastifyCookie);
 
@@ -57,7 +72,7 @@ export async function buildApp(deps: Deps) {
   });
 
   // Liveness only: it says the process is up, not that Postgres or Redis are reachable.
-  app.get('/health', async (): Promise<HealthResponse> => ({ status: 'ok' }));
+  app.get('/health', { logLevel: 'warn' }, async (): Promise<HealthResponse> => ({ status: 'ok' }));
   await app.register(accountRoutes(deps), { prefix: '/api' });
   await app.register(realtimeRoutes(deps));
 
