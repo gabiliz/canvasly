@@ -34,7 +34,11 @@ interface Drag {
 
 export type Gesture =
   | (Drag & { readonly type: 'marquee' })
-  | (Drag & { readonly type: 'moving' })
+  | (Drag & {
+      readonly type: 'moving';
+      /** With the arrow keys, so there is no button to release. */
+      readonly byKeys?: true;
+    })
   | (Drag & { readonly type: 'resizing'; readonly handle: ResizeHandle })
   | (Drag & { readonly type: 'rotating' })
   | (Drag & { readonly type: 'connecting'; readonly end: 'start' | 'end' })
@@ -71,6 +75,9 @@ export type Event =
   | { readonly type: 'up'; readonly pointer: Pointer }
   | { readonly type: 'edit'; readonly element: EditableElement; readonly isNew: boolean }
   | { readonly type: 'input'; readonly element: EditableElement }
+  /** An arrow key moves the selection, by a distance in world units. */
+  | { readonly type: 'nudge'; readonly delta: Point }
+  /** Ends the text or the arrow keys, and keeps the result. */
   | { readonly type: 'submit' }
   | { readonly type: 'cancel' };
 
@@ -94,6 +101,13 @@ export interface Transition {
 export const IDLE: State = { type: 'idle' };
 /** In screen pixels, so a shaky click does not move things. */
 const DRAG_THRESHOLD = 4;
+/** Where arrow keys start from. Only the distance matters, and it is exact, so nothing snaps. */
+const NO_POINTER: Pointer = {
+  screen: { x: 0, y: 0 },
+  world: { x: 0, y: 0 },
+  shift: false,
+  mod: true,
+};
 
 export function isGesture(state: State): state is Gesture {
   return !['idle', 'panning', 'pressing', 'editing'].includes(state.type);
@@ -104,6 +118,10 @@ export function isEditing(state: State): boolean {
   return state.type === 'editing' || (isGesture(state) && state.type !== 'marquee');
 }
 
+export function isMovingByKeys(state: State): boolean {
+  return state.type === 'moving' && state.byKeys === true;
+}
+
 export function transition(state: State, event: Event): Transition {
   if (event.type === 'cancel') return to(IDLE);
   switch (state.type) {
@@ -111,6 +129,10 @@ export function transition(state: State, event: Event): Transition {
       if (event.type === 'down') return press(event);
       if (event.type === 'edit')
         return to({ type: 'editing', element: event.element, isNew: event.isNew });
+      if (event.type === 'nudge')
+        return to(
+          nudge({ type: 'moving', byKeys: true, start: NO_POINTER, current: NO_POINTER }, event),
+        );
       return to(state);
 
     case 'panning':
@@ -135,6 +157,10 @@ export function transition(state: State, event: Event): Transition {
       return to(state);
 
     default:
+      if (state.type === 'moving' && state.byKeys) {
+        if (event.type === 'nudge') return to(nudge(state, event));
+        if (event.type === 'submit') return to(IDLE, { type: 'finishGesture', gesture: state });
+      }
       if (event.type === 'move') return to(continueDrag(state, event.pointer, event.path));
       if (event.type === 'up')
         return to(IDLE, {
@@ -191,6 +217,17 @@ function startDrag(
   if (handle === 'rotate') return { type: 'rotating', ...drag };
   if (handle === 'start' || handle === 'end') return { type: 'connecting', end: handle, ...drag };
   return { type: 'resizing', handle, ...drag };
+}
+
+function nudge(
+  state: Extract<Gesture, { type: 'moving' }>,
+  { delta }: Extract<Event, { type: 'nudge' }>,
+): Gesture {
+  const { x, y } = state.current.world;
+  return {
+    ...state,
+    current: { ...state.current, world: { x: x + delta.x, y: y + delta.y } },
+  };
 }
 
 function continueDrag(gesture: Gesture, current: Pointer, path: readonly Point[]): Gesture {

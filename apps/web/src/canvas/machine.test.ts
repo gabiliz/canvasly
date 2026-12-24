@@ -27,6 +27,8 @@ const down = (target: Target, pointer = at(0), tool: Tool = 'select', pan = fals
 const move = (pointer: Pointer): Event => ({ type: 'move', pointer, path: [pointer.world] });
 const up = (pointer: Pointer): Event => ({ type: 'up', pointer });
 
+const nudge = (x: number, y = 0): Event => ({ type: 'nudge', delta: { x, y } });
+
 const canvas: Target = { type: 'canvas' };
 const element = (selected: boolean): Target => ({ type: 'element', id: 'a', selected });
 
@@ -126,5 +128,24 @@ test('drawing tells a click from a drag, and only freehand collects a path', () 
       { x: 5, y: 0 },
       { x: 9, y: 0 },
     ],
+  });
+});
+
+describe('arrow keys', () => {
+  test('steps add up to one move, which ends when the key is released', () => {
+    const { state, commands } = run(nudge(5), nudge(5), nudge(0, 20));
+    expect(state).toMatchObject({ type: 'moving', current: { world: { x: 10, y: 20 } } });
+    expect(commands).toEqual([]);
+    const done = transition(state, { type: 'submit' });
+    expect(done.state).toEqual(IDLE);
+    expect(done.commands).toMatchObject([
+      { type: 'finishGesture', gesture: { current: { world: { x: 10, y: 20 } } } },
+    ]);
+  });
+
+  test('do nothing during a drag with the pointer', () => {
+    const { state } = run(down(element(true)), move(at(50)));
+    expect(transition(state, nudge(5)).state).toBe(state);
+    expect(transition(state, { type: 'submit' }).state).toMatchObject({ type: 'moving' });
   });
 });

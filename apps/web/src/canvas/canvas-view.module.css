@@ -56,6 +56,39 @@
   inset-inline-start: var(--forge-space-4);
 }
 
+.hint {
+  inset-block-start: 5rem;
+  inset-inline: var(--forge-space-4);
+  align-items: center;
+  inline-size: fit-content;
+  margin-inline: auto;
+  font-size: var(--forge-font-size-sm);
+}
+
+.hint p {
+  margin: 0;
+  padding-inline: var(--forge-space-2);
+  color: var(--forge-color-fg-muted);
+}
+
+/* In the row of the controls at the bottom, where it does not cover the element that has the focus. */
+.help {
+  inset-block-end: var(--forge-space-4);
+  inset-inline-end: var(--forge-space-4);
+  /* The middle is for who is being followed. */
+  max-inline-size: calc(50vw - 11rem);
+  box-sizing: border-box;
+  margin: 0;
+  padding-inline: var(--forge-space-3);
+  color: var(--forge-color-fg-muted);
+  font-size: var(--forge-font-size-xs);
+}
+
+.list {
+  inset-block-start: 0;
+  left: 0;
+}
+
 .group {
   display: flex;
   gap: var(--forge-space-1);
@@ -93,8 +126,36 @@
   white-space: pre;
 }
 
+/* The title of the board and the people on it move under the toolbar. */
+@media (max-width: 70rem) {
+  .hint {
+    inset-block-start: 8.25rem;
+  }
+
+  .help {
+    max-inline-size: calc(100vw - 29rem);
+  }
+}
+
+/* No space for it, and it would hide the board. Screen readers still have it. */
+@media (max-width: 50rem) {
+  .help {
+    clip-path: inset(50%);
+  }
+}
+
+@media (max-width: 40rem) {
+  .hint {
+    inset-block-start: 11.5rem;
+  }
+}
+
 /* Too narrow for the normal size, so the buttons share the width that there is. */
 @media (max-width: 30rem) {
+  .hint p {
+    display: none;
+  }
+
   .controls {
     box-sizing: border-box;
     max-inline-size: calc(100% - 2 * var(--forge-space-4));
