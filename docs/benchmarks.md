@@ -14,31 +14,31 @@ The target is 60 FPS with 5,000 elements. The app draws in a worker when the bro
 
 | Elements            | Drawing in | FPS | Frame p95 (ms) | Main thread p50 / p95 (ms) | Draw p50 (ms) | Request to drawn p50 / p95 (ms) |
 | ------------------- | ---------- | --: | -------------: | -------------------------: | ------------: | ------------------------------: |
-| 1,000, all in view  | main       | 119 |            9.9 |                  1.0 / 1.3 |           1.0 |                       1.0 / 1.3 |
-| 1,000, all in view  | worker     | 119 |           11.3 |                  0.1 / 0.2 |           1.6 |                       1.8 / 2.5 |
-| 5,000, all in view  | main       | 119 |           10.0 |                  2.4 / 2.7 |           2.4 |                       2.4 / 2.7 |
-| 5,000, all in view  | worker     | 120 |           11.2 |                  0.0 / 0.1 |           3.4 |                       3.5 / 4.0 |
-| 10,000, all in view | main       | 119 |            9.9 |                  4.9 / 5.4 |           4.9 |                       4.9 / 5.4 |
-| 10,000, all in view | worker     | 120 |           11.1 |                  0.0 / 0.1 |           5.9 |                       6.1 / 7.8 |
-| 20,000, all in view | main       |  75 |           14.8 |                10.5 / 11.3 |          10.5 |                     10.5 / 11.3 |
-| 20,000, all in view | worker     |  66 |           16.2 |                  0.0 / 0.1 |          12.2 |                     18.9 / 22.8 |
-| 1,000, at 100%      | main       | 120 |           10.5 |                  0.3 / 0.6 |           0.2 |                       0.2 / 0.4 |
-| 1,000, at 100%      | worker     | 120 |           11.3 |                  0.2 / 0.3 |           0.3 |                       0.7 / 1.2 |
-| 5,000, at 100%      | main       | 119 |           10.1 |                  0.3 / 0.5 |           0.2 |                       0.2 / 0.4 |
-| 5,000, at 100%      | worker     | 119 |           11.3 |                  0.2 / 0.3 |           0.3 |                       0.7 / 1.2 |
-| 10,000, at 100%     | main       | 120 |           10.2 |                  0.3 / 0.5 |           0.2 |                       0.2 / 0.4 |
-| 10,000, at 100%     | worker     | 120 |           11.3 |                  0.2 / 0.3 |           0.3 |                       0.8 / 1.3 |
-| 20,000, at 100%     | main       | 120 |           10.2 |                  0.3 / 0.5 |           0.2 |                       0.2 / 0.4 |
-| 20,000, at 100%     | worker     | 120 |           11.3 |                  0.2 / 0.3 |           0.3 |                       0.7 / 1.2 |
+| 1,000, all in view  | main       | 119 |            9.7 |                  1.0 / 1.6 |           1.0 |                       1.0 / 1.6 |
+| 1,000, all in view  | worker     | 120 |           11.0 |                  0.0 / 0.3 |           1.7 |                       1.9 / 3.1 |
+| 5,000, all in view  | main       | 119 |            9.2 |                  2.4 / 2.6 |           2.4 |                       2.4 / 2.6 |
+| 5,000, all in view  | worker     | 120 |           11.0 |                  0.0 / 0.1 |           3.5 |                       3.6 / 4.1 |
+| 10,000, all in view | main       | 119 |            9.5 |                  5.0 / 5.6 |           5.0 |                       5.0 / 5.6 |
+| 10,000, all in view | worker     | 120 |           10.0 |                  0.0 / 0.1 |           6.0 |                       6.1 / 7.2 |
+| 20,000, all in view | main       |  76 |           14.4 |                10.3 / 11.1 |          10.3 |                     10.3 / 11.1 |
+| 20,000, all in view | worker     |  66 |           16.2 |                  0.0 / 0.1 |          12.4 |                     19.3 / 23.3 |
+| 1,000, at 100%      | main       | 119 |           10.3 |                  0.3 / 0.9 |           0.3 |                       0.3 / 0.8 |
+| 1,000, at 100%      | worker     | 119 |           10.7 |                  0.1 / 0.3 |           0.3 |                       0.7 / 2.1 |
+| 5,000, at 100%      | main       | 120 |           10.1 |                  0.3 / 0.8 |           0.2 |                       0.2 / 0.6 |
+| 5,000, at 100%      | worker     | 120 |           10.8 |                  0.1 / 0.4 |           0.3 |                       0.7 / 2.1 |
+| 10,000, at 100%     | main       | 119 |           10.3 |                  0.3 / 0.6 |           0.2 |                       0.2 / 0.5 |
+| 10,000, at 100%     | worker     | 119 |           10.8 |                  0.1 / 0.3 |           0.3 |                       0.7 / 2.1 |
+| 20,000, at 100%     | main       | 119 |           10.2 |                  0.3 / 0.7 |           0.3 |                       0.3 / 0.6 |
+| 20,000, at 100%     | worker     | 119 |           10.8 |                  0.1 / 0.3 |           0.3 |                       0.8 / 2.1 |
 
 | Gesture                      | Drawing in | FPS | Frame p95 (ms) | Main thread p50 / p95 (ms) | Draw p50 (ms) | Request to drawn p50 / p95 (ms) | Release (ms) |
 | ---------------------------- | ---------- | --: | -------------: | -------------------------: | ------------: | ------------------------------: | -----------: |
-| move one, 5,000 on the board | main       | 120 |           10.4 |                  0.4 / 0.8 |           0.2 |                       0.2 / 0.4 |          3.5 |
-| move one, 5,000 on the board | worker     | 119 |           11.5 |                  0.3 / 0.5 |           0.3 |                       0.7 / 1.3 |          0.8 |
-| move all, 5,000 in view      | main       | 120 |            9.9 |                  4.8 / 5.2 |           2.6 |                       2.6 / 2.7 |         17.3 |
-| move all, 5,000 in view      | worker     | 117 |            9.9 |                  2.6 / 2.8 |           3.4 |                     10.9 / 13.1 |         15.5 |
-| marquee, 5,000 in view       | main       | 119 |           10.2 |                  1.6 / 2.7 |           0.5 |                       0.5 / 0.9 |          1.4 |
-| marquee, 5,000 in view       | worker     | 120 |           11.6 |                  1.4 / 2.1 |           0.7 |                       1.3 / 1.8 |          1.3 |
+| move one, 5,000 on the board | main       | 120 |           10.6 |                  0.4 / 1.0 |           0.2 |                       0.2 / 0.6 |          3.7 |
+| move one, 5,000 on the board | worker     | 119 |           11.3 |                  0.2 / 0.6 |           0.3 |                       0.8 / 2.3 |          0.8 |
+| move all, 5,000 in view      | main       | 120 |            8.7 |                  4.8 / 5.0 |           2.6 |                       2.6 / 2.7 |         16.9 |
+| move all, 5,000 in view      | worker     | 118 |            9.7 |                  2.5 / 2.7 |           3.4 |                     11.1 / 13.1 |         14.7 |
+| marquee, 5,000 in view       | main       | 119 |           10.1 |                  1.8 / 2.8 |           0.6 |                       0.6 / 1.0 |          1.8 |
+| marquee, 5,000 in view       | worker     | 119 |           11.3 |                  1.3 / 2.2 |           0.6 |                       1.2 / 1.8 |          1.7 |
 
 <!-- results:end -->
 
@@ -66,7 +66,7 @@ It builds the app, opens the installed Google Chrome in a window for about a min
 ### What we learned
 
 - **The worker does not make the board faster. It gives the main thread back.** Both draw at the refresh rate of the display up to 10,000 elements. With 5,000 elements in view, the engine keeps the main thread busy for 2.4 ms per frame when it draws there, and for less than 0.1 ms with the worker. The price is about one more millisecond until a frame is drawn.
-- **Beyond what one frame can hold, the worker is slower.** With 20,000 elements in view it draws 66 frames per second, and the main thread 75. Drawing itself takes longer there, 12.2 ms instead of 10.5 ms. We did not look into why.
+- **Beyond what one frame can hold, the worker is slower.** With 20,000 elements in view it draws 66 frames per second, and the main thread 76. Drawing itself takes longer there, 12.4 ms instead of 10.3 ms. We did not look into why.
 - **Waiting for the next animation frame in the worker costs a whole frame.** Our first version did, as the main thread does, and took 11.2 ms from request to drawn with 5,000 elements in view. Drawing as soon as the message arrives took 3.5 ms (2026-12-24, same machine).
 - **Moving everything was limited by the spatial index, not by drawing.** Each frame rebuilt it for 5,000 elements, on both threads, to search it once. Now one search after a big change looks at every element instead, and the index is built when a second search comes. In the worker this went from 89 to 115 FPS, and on the main thread the engine's time per frame went from 6.3 to 4.8 ms (2026-12-24, same machine).
 - **`closePath` on a big path is slow.** Moving 5,000 selected elements ran at 25 FPS at first. A profile showed 35 of the 42 ms per frame inside `closePath`, because the outlines of the selection share one path and each call takes longer as the path grows. Ending each outline with `lineTo` instead brought it to 120 FPS (2026-12-23, same machine as above).
