@@ -4,6 +4,7 @@ export {
   type ArrowElement,
   type BoxElement,
   type CanvasElement,
+  type CodeElement,
   type EllipseElement,
   elementSchema,
   type FreehandElement,

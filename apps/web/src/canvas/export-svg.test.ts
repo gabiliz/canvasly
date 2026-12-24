@@ -30,6 +30,7 @@ function renderWith(more: Partial<SvgStyle>, ...elements: CanvasElement[]) {
       // Every character is 10 wide.
       measure: (value) => value.length * 10,
       baseline: (fontSize) => fontSize,
+      codeBaseline: (fontSize) => fontSize,
       ...more,
     },
   );
@@ -145,4 +146,19 @@ test('draws by hand, with the fill apart from its lines, and brings the font', (
   expect(fills).toEqual(['#ffffff', 'none', 'none', 'none', '#ffffff']);
   expect(paths[0]?.getAttribute('stroke')).toBeNull();
   expect(paths[4]?.getAttribute('d')).toMatch(/^M12 0L88 0Q100 0 100 12/);
+});
+
+test('code has its theme, and what people wrote in it stays text', () => {
+  const { root, lines } = render({
+    ...rectangle,
+    id: 'code',
+    type: 'code',
+    fontSize: 16,
+    text: '<script>\n\n  "&"',
+    language: 'xml',
+    theme: 'light',
+  });
+  expect(root.querySelector('script')).toBeNull();
+  expect(lines.map((line) => line.textContent)).toEqual(['<script>', '  "&"']);
+  expect(lines[1]?.getAttribute('y')).toBe('80');
 });

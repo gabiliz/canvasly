@@ -2,6 +2,7 @@ import type { CanvasElement } from '@canvasly/shared';
 import { createStore } from 'zustand/vanilla';
 import { releaseBindings } from './bindings.ts';
 import { MIN_ZOOM } from './camera.ts';
+import { CODE_LINE_HEIGHT, codeFont, prepareCode } from './code.ts';
 import { readableOn } from './colors.ts';
 import { elementBounds } from './elements.ts';
 import type { CanvasEngine } from './engine.ts';
@@ -60,13 +61,18 @@ export async function exportBoard(engine: CanvasEngine, format: ExportFormat): P
     const name = fileName(document.title, format);
     const { settings } = engine.store.getState();
     const { background, font } = settings;
-    await loadFont(font);
+    const hasCode = elements.some(({ type }) => type === 'code');
+    await Promise.all([loadFont(font), hasCode && prepareCode()]);
+    const fonts = [font, ...(hasCode ? (['mono'] as const) : [])];
     const style = {
       ...(background === 'auto' ? LIGHT : { background, text: readableOn(background) }),
       fontFamily: engine.fontFamily,
       look: lookOf(settings),
       // Without the font, the text is only less pretty.
-      fontCss: format === 'svg' ? await embeddedFont(font).catch(() => '') : '',
+      fontCss:
+        format === 'svg'
+          ? (await Promise.all(fonts.map(embeddedFont)).catch(() => [])).join('')
+          : '',
     };
     download(await createFile(elements, style, format), name);
   } catch (error) {
@@ -97,6 +103,10 @@ async function createFile(
     context.font = `${fontSize}px ${fontFamily}`;
     return baselineOffset(context, fontSize);
   };
+  const codeBaseline = (fontSize: number) => {
+    context.font = `${fontSize}px ${codeFont().fontFamily}`;
+    return baselineOffset(context, fontSize, CODE_LINE_HEIGHT);
+  };
   const svg = toSvg(elements, bounds, {
     fontFamily,
     textColor,
@@ -105,6 +115,7 @@ async function createFile(
     fontCss,
     measure,
     baseline,
+    codeBaseline,
   });
   return new Blob([svg], { type: 'image/svg+xml' });
 }

@@ -9,7 +9,7 @@ import {
   isHighlighter,
   strokeWidthOf,
 } from './elements.ts';
-import type { Point } from './geometry.ts';
+import { clamp, type Point } from './geometry.ts';
 
 /** What a shape is traced on: a canvas, or the path of an SVG file. */
 export type PathSink = Pick<
@@ -48,6 +48,10 @@ export function tracePath(path: PathSink, element: CanvasElement, { radius }: Lo
     case 'rectangle':
     case 'sticky':
       traceBox(path, element, radius);
+      break;
+    case 'code':
+      // Code starts close to the corners, so they cannot be very round.
+      traceBox(path, element, clamp(radius, 6, 16));
       break;
     default:
       traceBox(path, element, 0);

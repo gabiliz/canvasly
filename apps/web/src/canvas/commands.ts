@@ -50,6 +50,7 @@ export const TOOL_COMMANDS = [
   tool('highlighter', 'Highlighter', 'h'),
   tool('text', 'Text', 't'),
   tool('sticky', 'Sticky note', 's'),
+  tool('code', 'Code', 'c'),
 ];
 
 /** Whether the current tool can work without a pointer. A brush cannot. */

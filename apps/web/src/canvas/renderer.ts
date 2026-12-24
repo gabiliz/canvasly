@@ -1,5 +1,7 @@
-import type { CanvasElement } from '@canvasly/shared';
+import type { CanvasElement, CodeElement } from '@canvasly/shared';
 import { type Camera, visibleBounds, worldToScreen } from './camera.ts';
+import { CODE_LINE_HEIGHT, codeFont, codePadding, linesOfCode } from './code.ts';
+import { type CodeTheme, codeTheme } from './code-themes.ts';
 import {
   arrowPoints,
   type Box,
@@ -152,6 +154,19 @@ function paint(
       );
       context.restore();
       break;
+    case 'code': {
+      const theme = codeTheme(element.theme);
+      context.beginPath();
+      tracePath(context, element, style.look);
+      context.fillStyle = theme.background;
+      context.fill();
+      context.strokeStyle = theme.border;
+      context.lineWidth = 1;
+      context.stroke();
+      // Also while it is edited: the text field on top shows only its caret.
+      drawCode(context, element, theme);
+      break;
+    }
     case 'text':
       if (hideText) break;
       context.fillStyle = textColorOf(element, style.textColor);
@@ -194,6 +209,23 @@ function drawLines(
   lines.forEach((line, index) => {
     context.fillText(line, origin.x, origin.y + index * lineHeight + baseline);
   });
+}
+
+function drawCode(context: Context2D, element: CodeElement, theme: CodeTheme): void {
+  const { fontSize } = element;
+  context.font = `${fontSize}px ${codeFont().fontFamily}`;
+  const padding = codePadding(element);
+  const lineHeight = fontSize * CODE_LINE_HEIGHT;
+  let y = element.y + padding + baselineOffset(context, fontSize, CODE_LINE_HEIGHT);
+  for (const line of linesOfCode(element)) {
+    let x = element.x + padding;
+    for (const { text, kind } of line) {
+      context.fillStyle = theme[kind];
+      context.fillText(text, x, y);
+      x += context.measureText(text).width;
+    }
+    y += lineHeight;
+  }
 }
 
 /** Elements never change in place, so a path that takes long to compute is kept with each. */

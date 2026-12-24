@@ -1,7 +1,9 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import { useStore } from 'zustand';
 import { worldToScreen } from './camera.ts';
 import styles from './canvas-view.module.css';
+import { CODE_LINE_HEIGHT, codeFont, codePadding } from './code.ts';
+import { codeTheme } from './code-themes.ts';
 import { boxCenter } from './elements.ts';
 import type { CanvasEngine } from './engine.ts';
 import { LINE_HEIGHT, STICKY_PADDING, TEXT_SIZE, textColorOf } from './text.ts';
@@ -14,6 +16,7 @@ export function TextEditor({ engine }: { engine: CanvasEngine }) {
 
   const { width, height, rotation } = element;
   const isSticky = element.type === 'sticky';
+  const isCode = element.type === 'code';
   const center = worldToScreen(camera, boxCenter(element));
   const style: CSSProperties = {
     // The text field is laid out in world units and scaled, so lines break as on the canvas.
@@ -21,11 +24,14 @@ export function TextEditor({ engine }: { engine: CanvasEngine }) {
     // An empty text still needs room for the caret.
     width: isSticky ? width : width + 2,
     height,
-    padding: isSticky ? STICKY_PADDING : 0,
-    fontFamily: engine.fontFamily,
+    padding: isSticky ? STICKY_PADDING : isCode ? codePadding(element) : 0,
+    fontFamily: isCode ? codeFont().fontFamily : engine.fontFamily,
     fontSize: isSticky ? TEXT_SIZE : element.fontSize,
-    lineHeight: LINE_HEIGHT,
-    color: textColorOf(element, engine.colors.text),
+    lineHeight: isCode ? CODE_LINE_HEIGHT : LINE_HEIGHT,
+    // The canvas draws the code under this, in color, while it is typed.
+    ...(isCode
+      ? { color: 'transparent', caretColor: codeTheme(element.theme).plain, tabSize: 2 }
+      : { color: textColorOf(element, engine.colors.text) }),
     ...(isSticky && { whiteSpace: 'pre-wrap' }),
   };
   return (
@@ -34,18 +40,36 @@ export function TextEditor({ engine }: { engine: CanvasEngine }) {
       ref={focusAtEnd}
       className={styles.editor}
       style={style}
-      aria-label={isSticky ? 'Note text' : 'Text'}
+      aria-label={isSticky ? 'Note text' : isCode ? 'Code' : 'Text'}
+      spellCheck={!isCode}
+      autoCapitalize={isCode ? 'off' : undefined}
       maxLength={10_000}
       value={element.text}
       onChange={(event) => engine.updateText(event.target.value)}
       onBlur={() => engine.finishEditing()}
       onKeyDown={(event) => {
         // Escape also closes an IME's suggestions, which must not end the editing.
-        if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
-        engine.finishEditing();
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === 'Escape') engine.finishEditing();
+        else if (isCode) indent(event);
       }}
     />
   );
+}
+
+/** Tab adds two spaces, and Enter starts where the last line did. Escape leaves the field. */
+function indent(event: KeyboardEvent<HTMLTextAreaElement>): void {
+  const { shiftKey, key, currentTarget: field } = event;
+  if (shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+  let text: string;
+  if (key === 'Tab') text = '  ';
+  else if (key === 'Enter') {
+    const line = field.value.slice(0, field.selectionStart).split('\n').at(-1) ?? '';
+    text = `\n${/^[ \t]*/.exec(line)?.[0] ?? ''}`;
+  } else return;
+  event.preventDefault();
+  // Deprecated, but nothing else keeps the undo of the field.
+  document.execCommand('insertText', false, text);
 }
 
 function focusAtEnd(field: HTMLTextAreaElement | null): void {

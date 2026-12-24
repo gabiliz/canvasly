@@ -1,4 +1,4 @@
-import type { StickyElement, TextElement } from '@canvasly/shared';
+import type { CodeElement, StickyElement, TextElement } from '@canvasly/shared';
 import { distance, type Point } from './geometry.ts';
 import type { ResizeHandle } from './transform.ts';
 
@@ -10,9 +10,9 @@ import type { ResizeHandle } from './transform.ts';
 
 /** They draw where the pointer goes. The others make an element of the size that is dragged. */
 export type Brush = 'freehand' | 'highlighter';
-export type ShapeTool = 'rectangle' | 'ellipse' | 'sticky' | 'text' | 'arrow' | Brush;
+export type ShapeTool = 'rectangle' | 'ellipse' | 'sticky' | 'text' | 'code' | 'arrow' | Brush;
 export type Tool = 'select' | ShapeTool;
-export type EditableElement = TextElement | StickyElement;
+export type EditableElement = TextElement | StickyElement | CodeElement;
 
 export type Handle = ResizeHandle | 'rotate' | 'start' | 'end' | 'bend';
 

@@ -151,5 +151,5 @@ export const isInDialog = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest('[role="dialog"]') !== null;
 
 export function isTextField(target: EventTarget | null): boolean {
-  return target instanceof Element && target.matches('input, textarea, [contenteditable]');
+  return target instanceof Element && target.matches('input, textarea, select, [contenteditable]');
 }

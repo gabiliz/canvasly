@@ -220,6 +220,7 @@ function draw(
   const { newElement, styles } = context;
   switch (tool) {
     case 'text':
+    case 'code':
       // Starts empty where the pointer is released. Typing gives it a size.
       return NOTHING;
     case 'freehand':

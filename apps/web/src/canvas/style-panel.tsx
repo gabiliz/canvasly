@@ -1,6 +1,7 @@
 import { Button } from '@gabiliz/forge-react/button';
 import { useEffect, useId, useReducer, useState } from 'react';
 import { useStore } from 'zustand';
+import { CODE_THEMES, LANGUAGES } from './code-themes.ts';
 import { ColorPicker, keepFocus } from './color-picker.tsx';
 import type { CanvasEngine } from './engine.ts';
 import type { ShapeTool } from './machine.ts';
@@ -133,6 +134,22 @@ export function StylePanel({ engine }: { engine: CanvasEngine }) {
               </div>
             </fieldset>
           )}
+          {has('language') && (
+            <Choice
+              label="Language"
+              options={LANGUAGES}
+              value={style.language}
+              onChange={(language) => set({ language })}
+            />
+          )}
+          {has('theme') && (
+            <Choice
+              label="Code theme"
+              options={THEMES}
+              value={style.theme}
+              onChange={(theme) => set({ theme })}
+            />
+          )}
           {has('color') && (
             <ColorPicker
               label="Text"
@@ -144,6 +161,37 @@ export function StylePanel({ engine }: { engine: CanvasEngine }) {
         </div>
       )}
     </section>
+  );
+}
+
+const THEMES = Object.entries(CODE_THEMES).map(([value, { label }]) => ({ value, label }));
+
+function Choice({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: readonly { readonly value: string; readonly label: string }[];
+  value: string | undefined;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className={styles.choice}>
+      {label}
+      <select value={value ?? ''} onChange={(event) => onChange(event.target.value)}>
+        {/* Several blocks with different ones, or one that only a newer version has. */}
+        {!options.some((option) => option.value === value) && (
+          <option value={value ?? ''}>{value ?? 'Mixed'}</option>
+        )}
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

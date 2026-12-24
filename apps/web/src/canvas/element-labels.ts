@@ -7,6 +7,7 @@ const NAMES: Record<CanvasElement['type'], string> = {
   arrow: 'Arrow',
   freehand: 'Drawing',
   text: 'Text',
+  code: 'Code',
   sticky: 'Sticky note',
 };
 /** Enough of a long note to know which one an arrow points at. */

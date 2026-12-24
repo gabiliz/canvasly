@@ -77,6 +77,25 @@
   font-weight: var(--forge-font-weight-medium);
 }
 
+.choice {
+  display: grid;
+  gap: var(--forge-space-2);
+  color: var(--forge-color-fg-muted);
+  font-size: var(--forge-font-size-xs);
+  font-weight: var(--forge-font-weight-medium);
+}
+
+.choice select {
+  min-inline-size: 0;
+  padding: var(--forge-space-2);
+  border: 1px solid var(--forge-color-border-strong);
+  border-radius: var(--forge-radius-sm);
+  background: var(--forge-color-bg-canvas);
+  color: var(--forge-color-fg-default);
+  font: inherit;
+  font-size: var(--forge-font-size-sm);
+}
+
 .swatches {
   display: grid;
   grid-template-columns: repeat(auto-fill, 1.75rem);

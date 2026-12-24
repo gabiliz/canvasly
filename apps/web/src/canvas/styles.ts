@@ -13,6 +13,9 @@ export interface ElementStyle {
   readonly dash: Dash;
   /** Of an arrow. See `arrowSchema`. */
   readonly bend: number;
+  /** Of code. The names are in `code-themes.ts`. */
+  readonly language: string;
+  readonly theme: string;
   /** Of the text. */
   readonly color: string;
 }
@@ -26,6 +29,7 @@ export type ToolStyles = {
   readonly freehand: Pick<ElementStyle, 'stroke' | 'strokeWidth'>;
   readonly highlighter: Pick<ElementStyle, 'stroke' | 'strokeWidth'>;
   readonly text: Pick<ElementStyle, 'color'>;
+  readonly code: Pick<ElementStyle, 'language' | 'theme'>;
   readonly sticky: Pick<ElementStyle, 'fill' | 'color'>;
 };
 
@@ -38,6 +42,7 @@ export const DEFAULT_STYLES: ToolStyles = {
   freehand: { stroke: '#7c3aed', strokeWidth: 5 },
   highlighter: { stroke: '#facc15', strokeWidth: HIGHLIGHTER_WIDTH },
   text: { color: 'auto' },
+  code: { language: 'typescript', theme: 'dark' },
   sticky: { fill: '#fde68a', color: 'auto' },
 };
 
@@ -49,6 +54,7 @@ export const WIDTHS: Readonly<Record<ShapeTool, readonly [number, number, number
   freehand: [2.5, 5, 10],
   highlighter: [12, 20, 36],
   text: [2, 4, 8],
+  code: [2, 4, 8],
   sticky: [2, 4, 8],
 };
 
@@ -68,6 +74,8 @@ export function styleOf(element: CanvasElement): Partial<ElementStyle> {
       return { color: element.color ?? 'auto' };
     case 'sticky':
       return { fill: element.fill, color: element.color ?? 'auto' };
+    case 'code':
+      return { language: element.language, theme: element.theme };
     case 'freehand':
       return { stroke: element.stroke, strokeWidth: strokeWidthOf(element) };
     case 'arrow':

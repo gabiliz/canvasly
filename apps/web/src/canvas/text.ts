@@ -1,4 +1,5 @@
-import type { StickyElement, TextElement } from '@canvasly/shared';
+import type { CodeElement, StickyElement, TextElement } from '@canvasly/shared';
+import { codeBoxSize } from './code.ts';
 import { readableOn } from './colors.ts';
 import { boxCenter } from './elements.ts';
 import { type FontName, fontFamily } from './fonts.ts';
@@ -46,10 +47,14 @@ export function createMeasureText(fontFamily: string): MeasureText {
  * From the top of a line to its baseline, for the current font of the context. It is where CSS would
  * put it, so text does not jump when the editor opens.
  */
-export function baselineOffset(context: Context2D, fontSize: number): number {
+export function baselineOffset(
+  context: Context2D,
+  fontSize: number,
+  lineHeight = LINE_HEIGHT,
+): number {
   const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent } =
     context.measureText('x');
-  return (fontSize * LINE_HEIGHT - ascent - descent) / 2 + ascent;
+  return (fontSize * lineHeight - ascent - descent) / 2 + ascent;
 }
 
 /** Breaks lines between words, and inside a word only when it is wider than the whole line. */
@@ -91,13 +96,17 @@ export function linesOfSticky(element: StickyElement, measure: MeasureText): str
   return lines;
 }
 
-/** Sets the text. A text element takes its size from it, and a note grows when it does not fit. */
-export function withText<T extends TextElement | StickyElement>(
+/** Sets the text. Text and code take their size from it, and a note grows when it does not fit. */
+export function withText<T extends TextElement | StickyElement | CodeElement>(
   element: T,
   text: string,
   measure: MeasureText,
 ): T {
-  const next: TextElement | StickyElement = { ...element, text };
+  const next: TextElement | StickyElement | CodeElement = { ...element, text };
+  if (next.type === 'code') {
+    const { width, height } = codeBoxSize(text, next.fontSize);
+    return growFromTopLeft(next, width, height) as T;
+  }
   if (next.type === 'text') {
     const lines = text.split('\n');
     const width = Math.max(1, ...lines.map((line) => measure(line, next.fontSize)));
@@ -108,7 +117,7 @@ export function withText<T extends TextElement | StickyElement>(
 }
 
 /** Keeps the top-left corner in place, also when the element is rotated around its center. */
-function growFromTopLeft<T extends TextElement | StickyElement>(
+function growFromTopLeft<T extends TextElement | StickyElement | CodeElement>(
   element: T,
   width: number,
   height: number,

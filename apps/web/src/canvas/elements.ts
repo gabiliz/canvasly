@@ -27,6 +27,7 @@ export function strokeWidthOf(element: CanvasElement): number {
   switch (element.type) {
     case 'sticky':
     case 'text':
+    case 'code':
       return STROKE_WIDTH;
     case 'freehand':
       return element.strokeWidth ?? (isHighlighter(element) ? HIGHLIGHTER_WIDTH : PEN_WIDTH);
@@ -187,6 +188,7 @@ export function hitsElement(
       );
     case 'sticky':
     case 'text':
+    case 'code':
       return isInside(element, local, reach);
     case 'freehand':
       return hitsLine(local, freehandPoints(element), reach);

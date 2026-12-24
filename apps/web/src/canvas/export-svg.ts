@@ -1,4 +1,6 @@
 import type { CanvasElement } from '@canvasly/shared';
+import { CODE_LINE_HEIGHT, codeFont, codePadding, linesOfCode } from './code.ts';
+import { codeTheme } from './code-themes.ts';
 import { boxCenter, isBox, isHighlighter, strokeWidthOf } from './elements.ts';
 import type { Bounds, Point } from './geometry.ts';
 import { HIGHLIGHTER_OPACITY } from './renderer.ts';
@@ -32,6 +34,7 @@ export interface SvgStyle {
   readonly measure: MeasureText;
   /** From the top of a line to its baseline. */
   readonly baseline: (fontSize: number) => number;
+  readonly codeBaseline: (fontSize: number) => number;
 }
 
 /** An SVG file with the elements, which come in paint order and with their arrows resolved. */
@@ -120,6 +123,31 @@ function shape(element: CanvasElement, clipId: string, style: SvgStyle): string 
       if (lines === '') return note;
       const clip = `<clipPath${attributes({ id: clipId })}><rect${area}/></clipPath>`;
       return `${note}${clip}<g${attributes({ 'clip-path': `url(#${clipId})` })}>${lines}</g>`;
+    }
+    case 'code': {
+      const theme = codeTheme(element.theme);
+      const { fontSize } = element;
+      const padding = codePadding(element);
+      const first = element.y + padding + style.codeBaseline(fontSize);
+      const lines = linesOfCode(element).map((line, index) => {
+        const y = first + index * fontSize * CODE_LINE_HEIGHT;
+        const runs = line.map(
+          ({ text, kind }) =>
+            `<tspan${attributes({ fill: theme[kind] })}>${escapeXml(text)}</tspan>`,
+        );
+        const position = { x: element.x + padding, y, 'font-size': fontSize };
+        return runs.length === 0
+          ? ''
+          : `<text${attributes({ ...position, 'xml:space': 'preserve' })}>${runs.join('')}</text>`;
+      });
+      const box = attributes({
+        d: pathData(tracePath, element, look),
+        fill: theme.background,
+        stroke: theme.border,
+        'stroke-width': 1,
+      });
+      const family = attributes({ 'font-family': codeFont().fontFamily });
+      return `<path${box}/><g${family}>${lines.join('')}</g>`;
     }
     case 'text':
       return textLines(

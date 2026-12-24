@@ -13,6 +13,7 @@ import {
   zoomAt,
 } from './camera.ts';
 import { cloneElements } from './clipboard.ts';
+import { CODE_SIZE, needsCode, prepareCode } from './code.ts';
 import { type BoardColors, boardColors } from './colors.ts';
 import type { BoardDocument, DocumentChange } from './document.ts';
 import { boxCenter, isBox, STROKE_WIDTH, shapeBounds } from './elements.ts';
@@ -188,6 +189,7 @@ export class CanvasEngine {
         ? new WorkerPainter(layers, { onPaint, onError: onRenderingError })
         : new MainPainter(layers, this.#scene, () => this.#font, onPaint);
     this.#painter.apply(document.elements.values(), []);
+    this.#prepareCode(document.elements.values());
     this.store = createStore<BoardState>(() => ({
       camera: { x: 0, y: 0, zoom: 1 },
       size: { width: 0, height: 0 },
@@ -321,6 +323,8 @@ export class CanvasEngine {
     if (this.store.getState().readOnly && tool !== 'select') return;
     this.#settle();
     this.store.setState({ tool });
+    // So that the first block already has the right size.
+    if (tool === 'code') void prepareCode();
     this.#requestFrame();
   }
 
@@ -619,7 +623,7 @@ export class CanvasEngine {
   }
 
   #edit(element: CanvasElement, isNew = false): void {
-    if (element.type !== 'text' && element.type !== 'sticky') return;
+    if (!isEditable(element)) return;
     this.#originalText = element.text;
     this.#send({ type: 'edit', element, isNew });
   }
@@ -733,6 +737,27 @@ export class CanvasEngine {
     // Drawing many strokes in a row is common. Many boxes are not.
     if (drawn && !isBrush(gesture.tool)) this.store.setState({ tool: 'select' });
 
+    if (drawn && gesture.tool === 'code') {
+      const { x, y } = gesture.current.world;
+      const box = { x, y, width: 0, height: 0, rotation: 0 };
+      const { styles } = this.store.getState();
+      this.#edit(
+        withText(
+          {
+            ...session.context.newElement,
+            type: 'code',
+            ...box,
+            fontSize: CODE_SIZE,
+            text: '',
+            ...styles.code,
+          },
+          '',
+          this.#font.measure,
+        ),
+        true,
+      );
+      return;
+    }
     if (drawn && gesture.tool === 'text') {
       const { x, y } = gesture.current.world;
       this.#edit(
@@ -775,8 +800,8 @@ export class CanvasEngine {
 
   #finishEditing(element: EditableElement, isNew: boolean): void {
     this.#previewed = new Set();
-    // A text with nothing in it would be there but impossible to see.
-    if (element.type === 'text' && element.text.trim() === '') {
+    // A text with nothing in it would be there but impossible to see, and empty code is of no use.
+    if (element.type !== 'sticky' && element.text.trim() === '') {
       this.#applyToScene([], [element.id]);
       if (!isNew) {
         this.#select([element.id]);
@@ -810,6 +835,13 @@ export class CanvasEngine {
   #applyToScene(changed: readonly CanvasElement[], removed: readonly string[]): void {
     this.#scene.apply(changed, removed);
     this.#painter.apply(changed, removed);
+    this.#prepareCode(changed);
+  }
+
+  /** Code is plain until its font and its colors arrive. A worker does the same for itself. */
+  #prepareCode(elements: Iterable<CanvasElement>): void {
+    if (!needsCode(elements)) return;
+    void prepareCode().then(() => !this.#abort.signal.aborted && this.#invalidateScene());
   }
 
   #originals(ids: readonly string[]): DocumentChange {
@@ -873,7 +905,7 @@ export class CanvasEngine {
     const { id, text } = this.#state.element;
     const theirs = changed.find((element) => element.id === id);
     if (!theirs && !removed.has(id)) return;
-    if (theirs?.type !== 'text' && theirs?.type !== 'sticky') {
+    if (!theirs || !isEditable(theirs)) {
       this.#send({ type: 'cancel' });
       return;
     }
@@ -1192,6 +1224,10 @@ export class CanvasEngine {
 function marqueeBounds({ start, current }: Gesture): Bounds {
   // Two points always have bounds.
   return boundsOfPoints([start.world, current.world]) as Bounds;
+}
+
+function isEditable(element: CanvasElement): element is EditableElement {
+  return element.type === 'text' || element.type === 'sticky' || element.type === 'code';
 }
 
 function isControl(target: EventTarget | null): boolean {

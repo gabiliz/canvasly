@@ -89,6 +89,18 @@ export const arrowSchema = z
   })
   .readonly();
 
+export const codeSchema = z
+  .object({
+    ...box,
+    type: z.literal('code'),
+    text,
+    fontSize: z.number().positive().max(10_000),
+    /** The client shows a language or a theme that it does not know as plain text, or in its own. */
+    language: z.string().max(40),
+    theme: z.string().max(40),
+  })
+  .readonly();
+
 export const elementSchema = z.discriminatedUnion('type', [
   rectangleSchema,
   ellipseSchema,
@@ -96,6 +108,7 @@ export const elementSchema = z.discriminatedUnion('type', [
   textSchema,
   freehandSchema,
   arrowSchema,
+  codeSchema,
 ]);
 
 export type RectangleElement = z.infer<typeof rectangleSchema>;
@@ -104,5 +117,6 @@ export type StickyElement = z.infer<typeof stickySchema>;
 export type TextElement = z.infer<typeof textSchema>;
 export type FreehandElement = z.infer<typeof freehandSchema>;
 export type ArrowElement = z.infer<typeof arrowSchema>;
+export type CodeElement = z.infer<typeof codeSchema>;
 export type CanvasElement = z.infer<typeof elementSchema>;
 export type BoxElement = Exclude<CanvasElement, ArrowElement>;
