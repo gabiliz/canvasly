@@ -1,7 +1,7 @@
 import { Combobox } from '@gabiliz/forge-react/combobox';
 import { Dialog, DialogContent, DialogTitle } from '@gabiliz/forge-react/dialog';
 import { useRef } from 'react';
-import { COMMANDS, isEnabled, shortcutLabel } from './commands.ts';
+import { type BoardCommand, COMMANDS, isEnabled, shortcutLabel } from './commands.ts';
 import type { CanvasEngine } from './engine.ts';
 
 interface CommandPaletteProps {
@@ -10,12 +10,17 @@ interface CommandPaletteProps {
   onOpenChange: (open: boolean) => void;
 }
 
+function withShortcut(command: BoardCommand): string {
+  const shortcut = shortcutLabel(command);
+  return shortcut ? `${command.label} (${shortcut})` : command.label;
+}
+
 export function CommandPalette({ engine, open, onOpenChange }: CommandPaletteProps) {
   const input = useRef<HTMLInputElement>(null);
   const state = engine.store.getState();
   const items = COMMANDS.filter(({ edits }) => !(edits && state.readOnly)).map((command) => ({
     value: command.id,
-    label: `${command.label} (${shortcutLabel(command)})`,
+    label: withShortcut(command),
     disabled: !isEnabled(command, state),
   }));
   return (

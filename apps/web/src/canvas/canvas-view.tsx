@@ -6,6 +6,7 @@ import { CommandPalette } from './command-palette.tsx';
 import { runShortcut } from './commands.ts';
 import { Toolbar, ViewControls } from './controls.tsx';
 import type { BoardDocument } from './document.ts';
+import { ElementList } from './element-list.tsx';
 import { CanvasEngine, type Rendering } from './engine.ts';
 import { TextEditor } from './text-editor.tsx';
 
@@ -101,6 +102,7 @@ function Interface({ engine }: { engine: CanvasEngine }) {
   return (
     <>
       <TextEditor engine={engine} />
+      <ElementList engine={engine} />
       <Toolbar engine={engine} onOpenPalette={() => setPaletteOpen(true)} />
       <ViewControls engine={engine} />
       <p className="visually-hidden">{`${count} elements on the board`}</p>

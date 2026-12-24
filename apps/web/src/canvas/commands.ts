@@ -1,4 +1,5 @@
 import type { BoardState, CanvasEngine } from './engine.ts';
+import { exportBoard } from './export.ts';
 import type { Tool } from './machine.ts';
 
 interface Shortcut {
@@ -13,7 +14,7 @@ interface Shortcut {
 export interface BoardCommand {
   readonly id: string;
   readonly label: string;
-  /** The first one is shown. The others are common alternatives. */
+  /** The first one is shown, if any. The others are common alternatives. */
   readonly shortcuts: readonly Shortcut[];
   readonly run: (engine: CanvasEngine) => void;
   readonly isEnabled?: (state: BoardState) => boolean;
@@ -26,6 +27,7 @@ export function isEnabled({ edits, isEnabled }: BoardCommand, state: BoardState)
 }
 
 const ZOOM_STEP = 1.25;
+const hasElements = ({ elementCount }: BoardState) => elementCount > 0;
 const hasSelection = ({ selection }: BoardState) => selection.size > 0;
 
 const tool = (value: Tool, label: string, key: string): BoardCommand & { tool: Tool } => ({
@@ -142,6 +144,20 @@ export const COMMANDS: readonly BoardCommand[] = [
   ZOOM_RESET,
   ZOOM_FIT,
   TOGGLE_GRID,
+  {
+    id: 'export-png',
+    label: 'Export as PNG',
+    shortcuts: [],
+    run: (engine) => void exportBoard(engine, 'png'),
+    isEnabled: hasElements,
+  },
+  {
+    id: 'export-svg',
+    label: 'Export as SVG',
+    shortcuts: [],
+    run: (engine) => void exportBoard(engine, 'svg'),
+    isEnabled: hasElements,
+  },
 ];
 
 const PALETTE_SHORTCUT: Shortcut = { key: 'k', mod: true };
