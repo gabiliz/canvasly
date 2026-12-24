@@ -68,15 +68,29 @@ export class Person {
     await expect(this.page.getByText(`${count} elements on the board`)).toBeAttached();
   }
 
-  /** The server confirmed every edit, so closing the tab would not ask first. */
+  /** The server confirmed every edit: this browser has no mark of an unsent one. See ADR 0008. */
   async expectSent(): Promise<void> {
     await expect
       .poll(() =>
-        this.page.evaluate(() =>
-          window.dispatchEvent(new Event('beforeunload', { cancelable: true })),
-        ),
+        this.page.evaluate(async () => {
+          let marks = 0;
+          for (const { name = '' } of await indexedDB.databases()) {
+            const db = await new Promise<IDBDatabase>((resolve, reject) => {
+              const request = indexedDB.open(name);
+              request.onsuccess = () => resolve(request.result);
+              request.onerror = () => reject(request.error);
+            });
+            const keys = await new Promise<IDBValidKey[]>((resolve) => {
+              const request = db.transaction('custom').objectStore('custom').getAllKeys();
+              request.onsuccess = () => resolve(request.result);
+            });
+            db.close();
+            marks += keys.filter(Array.isArray).length;
+          }
+          return marks;
+        }),
       )
-      .toBe(true);
+      .toBe(0);
   }
 
   /** A new rectangle with its corner here. */

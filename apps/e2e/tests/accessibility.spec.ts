@@ -14,6 +14,11 @@ interface AxeResults {
 
 /** In a real browser, axe also measures contrast. */
 async function expectNoViolations(page: Page): Promise<void> {
+  // Colors that are still changing, after a new theme, have a contrast that nobody gets to read.
+  await page.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    await Promise.all(document.getAnimations().map(({ finished }) => finished.catch(() => {})));
+  });
   await page.addScriptTag({ path: axePath });
   const violations = await page.evaluate(async () => {
     const { axe } = globalThis as unknown as { axe: { run: () => Promise<AxeResults> } };
