@@ -56,17 +56,17 @@ test('a board is made with only the keyboard, and someone else gets it', async (
   await expect.poll(() => activeOption(page)).toBe('Sticky note “Plan”');
 
   // Held for a moment, which is one step to undo.
+  const left = async () => ((await bruno.elements()) as { x: number }[])[0]?.x;
+  await bruno.expectElements(1);
+  const start = (await left()) ?? 0;
   await keyboard.down('Alt');
   await keyboard.down('Shift');
   for (let repeat = 0; repeat < 30; repeat++) await keyboard.down('ArrowLeft');
   for (const key of ['ArrowLeft', 'Shift', 'Alt']) await keyboard.up(key);
-  await bruno.expectElements(1);
-  const [moved] = (await bruno.elements()) as { x: number }[];
+  await expect.poll(left).toBe(start - 600);
   await page.getByRole('listbox').focus();
   await keyboard.press('Control+z');
-  await expect
-    .poll(async () => ((await bruno.elements()) as { x: number }[])[0]?.x)
-    .toBe((moved?.x ?? 0) + 600);
+  await expect.poll(left).toBe(start);
   await page.getByRole('listbox').focus();
   await keyboard.press('Control+Shift+z');
 
