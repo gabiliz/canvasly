@@ -1,6 +1,7 @@
 import type { StickyElement, TextElement } from '@canvasly/shared';
 import { boxCenter } from './elements.ts';
 import { rotatePoint } from './geometry.ts';
+import type { Context2D } from './renderer.ts';
 
 export const TEXT_SIZE = 20;
 export const STICKY_PADDING = 16;
@@ -11,7 +12,10 @@ export const STICKY_TEXT_COLOR = '#1f2937';
 export type MeasureText = (text: string, fontSize: number) => number;
 
 export function createMeasureText(fontFamily: string): MeasureText {
-  const context = document.createElement('canvas').getContext('2d');
+  // A worker has no document, and older browsers have no `OffscreenCanvas`.
+  const canvas =
+    typeof document === 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas');
+  const context = canvas.getContext('2d') as Context2D | null;
   return (text, fontSize) => {
     if (!context) return 0;
     context.font = `${fontSize}px ${fontFamily}`;

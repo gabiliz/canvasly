@@ -3,34 +3,33 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { build, preview } from 'vite';
 import { dateAndMachine, saveResults } from '../../../scripts/benchmarks.ts';
-import type { BenchReport } from '../src/bench/main.ts';
+import type { BenchReport, BenchResult } from '../src/bench/main.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
-function toMarkdown(report: BenchReport, browser: string): string {
-  const ms = (value: number) => value.toFixed(1);
-  const rows = report.results.map(
-    (r) =>
-      `| ${r.elements.toLocaleString('en')} | ${r.view} | ${r.drawn.toLocaleString('en')} | ${r.fps.toFixed(0)} | ${ms(r.frameP50)} / ${ms(r.frameP95)} | ${ms(r.drawP50)} / ${ms(r.drawP95)} |`,
-  );
-  return [
+const ms = (value: number) => value.toFixed(1);
+const range = (p50: number, p95: number) => `${ms(p50)} / ${ms(p95)}`;
+
+const HEADERS =
+  'Drawing in | FPS | Frame p95 (ms) | Main thread p50 / p95 (ms) | Draw p50 (ms) | Request to drawn p50 / p95 (ms)';
+const cells = (r: BenchResult) =>
+  `${r.name} | ${r.rendering} | ${r.fps.toFixed(0)} | ${ms(r.frameP95)} | ${range(r.mainP50, r.mainP95)} | ${ms(r.drawP50)} | ${range(r.latencyP50, r.latencyP95)}`;
+
+const toMarkdown = (report: BenchReport, browser: string) =>
+  [
     ...dateAndMachine(),
     `- **GPU:** ${report.gpu}`,
     `- **Browser:** Chrome ${browser}`,
-    `- **Display:** ${report.refreshRate.toFixed(0)} Hz measured, device pixel ratio ${report.pixelRatio}`,
+    `- **Display:** ${report.refreshRate} Hz measured, device pixel ratio ${report.pixelRatio}`,
     '',
-    '| Elements | View | Drawn per frame | FPS | Frame p50 / p95 (ms) | Draw p50 / p95 (ms) |',
-    '| ---: | --- | ---: | ---: | ---: | ---: |',
-    ...rows,
+    `| Elements | ${HEADERS} |`,
+    '| --- | --- | ---: | ---: | ---: | ---: | ---: |',
+    ...report.views.map((result) => `| ${cells(result)} |`),
     '',
-    '| Gesture | FPS | Frame p50 / p95 (ms) | Release (ms) |',
-    '| --- | ---: | ---: | ---: |',
-    ...report.gestures.map(
-      (g) =>
-        `| ${g.gesture} | ${g.fps.toFixed(0)} | ${ms(g.frameP50)} / ${ms(g.frameP95)} | ${ms(g.release)} |`,
-    ),
+    `| Gesture | ${HEADERS} | Release (ms) |`,
+    '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |',
+    ...report.gestures.map((result) => `| ${cells(result)} | ${ms(result.release)} |`),
   ].join('\n');
-}
 
 await build({ root, logLevel: 'warn' });
 const server = await preview({ root, preview: { port: 4174, strictPort: true } });

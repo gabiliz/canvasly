@@ -8,7 +8,7 @@ interface Entry extends Bounds {
   readonly element: CanvasElement;
 }
 
-/** Above this share of changed elements, rebuilding the index is faster than updating it. */
+/** Above this share of changed elements, the whole index is built again instead of updating it. */
 const REBUILD_SHARE = 0.25;
 
 /**
@@ -20,7 +20,10 @@ export class Scene {
   readonly #sources = new Map<string, CanvasElement>();
   /** The same elements with their arrows resolved, in the index. */
   readonly #entries = new Map<string, Entry>();
+  /** Use `#search`, because it can be behind. */
   readonly #index = new RBush<Entry>();
+  #indexed = true;
+  #searches = 0;
   /** Arrows attached to each element. */
   readonly #arrows = new Map<string, Set<string>>();
 
@@ -68,10 +71,13 @@ export class Scene {
       for (const arrow of this.#arrows.get(id) ?? []) touched.add(arrow);
     }
 
-    const rebuild = touched.size > this.#entries.size * REBUILD_SHARE;
+    if (touched.size > this.#entries.size * REBUILD_SHARE) {
+      this.#indexed = false;
+      this.#searches = 0;
+    }
     for (const id of touched) {
       const old = this.#entries.get(id);
-      if (old && !rebuild) this.#index.remove(old);
+      if (old && this.#indexed) this.#index.remove(old);
       const source = this.#sources.get(id);
       if (!source) {
         this.#entries.delete(id);
@@ -83,15 +89,13 @@ export class Scene {
           : source;
       const entry = { ...elementBounds(element), element };
       this.#entries.set(id, entry);
-      if (!rebuild) this.#index.insert(entry);
+      if (this.#indexed) this.#index.insert(entry);
     }
-    if (rebuild) this.#index.clear().load([...this.#entries.values()]);
   }
 
   /** Elements whose bounds touch the area, in paint order. */
   query(area: Bounds): CanvasElement[] {
-    return this.#index
-      .search(area)
+    return this.#search(area)
       .map((entry) => entry.element)
       .sort(comparePaintOrder);
   }
@@ -107,7 +111,7 @@ export class Scene {
       tolerance,
     );
     let top: CanvasElement | null = null;
-    for (const { element } of this.#index.search(area)) {
+    for (const { element } of this.#search(area)) {
       if (
         (!top || comparePaintOrder(element, top) > 0) &&
         accept(element) &&
@@ -116,6 +120,21 @@ export class Scene {
         top = element;
     }
     return top;
+  }
+
+  /**
+   * Building the index costs more than looking at every element once. A gesture that moves most of
+   * the board changes it on every frame and searches it once, so the index waits for a second search.
+   */
+  #search(area: Bounds): Entry[] {
+    if (!this.#indexed) {
+      this.#searches++;
+      if (this.#searches === 1)
+        return [...this.#entries.values()].filter((entry) => intersects(entry, area));
+      this.#index.clear().load([...this.#entries.values()]);
+      this.#indexed = true;
+    }
+    return this.#index.search(area);
   }
 
   #link(element: CanvasElement): void {
@@ -134,6 +153,10 @@ export class Scene {
       if (target !== null) this.#arrows.get(target)?.delete(id);
     }
   }
+}
+
+function intersects(a: Bounds, b: Bounds): boolean {
+  return a.minX <= b.maxX && a.minY <= b.maxY && a.maxX >= b.minX && a.maxY >= b.minY;
 }
 
 export function comparePaintOrder(a: CanvasElement, b: CanvasElement): number {

@@ -23,8 +23,11 @@ import {
   TEXT_SIZE,
 } from './text.ts';
 
+/** The same methods, on this thread or in a worker. */
+export type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
 export interface Surface {
-  readonly context: CanvasRenderingContext2D;
+  readonly context: Context2D;
   /** In CSS pixels. */
   readonly size: Size;
   readonly pixelRatio: number;
@@ -43,14 +46,14 @@ export interface SceneOptions {
   readonly editingId?: string | null;
 }
 
-/** Clears the surface and draws the elements in view. Returns how many it drew. */
+/** Clears the surface and draws the elements in view. */
 export function drawScene(
   surface: Surface,
   scene: Scene,
   camera: Camera,
   style: SceneStyle,
   { grid = false, editingId = null }: SceneOptions = {},
-): number {
+): void {
   const { context } = surface;
   beginFrame(surface);
   if (grid) drawGrid(surface, camera, style.gridColor);
@@ -66,11 +69,10 @@ export function drawScene(
       paint(context, element, style, element.id === editingId);
     }
   }
-  return visible.length;
 }
 
 function paint(
-  context: CanvasRenderingContext2D,
+  context: Context2D,
   element: CanvasElement,
   style: SceneStyle,
   hideText: boolean,
@@ -123,7 +125,7 @@ function paint(
 
 /** Puts each baseline where CSS would, so text does not jump when the editor opens. */
 function drawLines(
-  context: CanvasRenderingContext2D,
+  context: Context2D,
   lines: readonly string[],
   origin: Point,
   fontSize: number,
@@ -289,7 +291,7 @@ function setWorldUnits({ context, pixelRatio }: Surface, camera: Camera): void {
   context.lineWidth = STROKE_WIDTH;
 }
 
-function rotateContext(context: CanvasRenderingContext2D, box: Box): void {
+function rotateContext(context: Context2D, box: Box): void {
   const { x, y } = boxCenter(box);
   context.translate(x, y);
   context.rotate(box.rotation);
@@ -300,14 +302,14 @@ function rotateContext(context: CanvasRenderingContext2D, box: Box): void {
  * Ends with a line and not with `closePath`, which takes longer the bigger the path is. With 5,000
  * selected elements in one path, it took 35 ms per frame in Chrome.
  */
-function tracePolygon(context: CanvasRenderingContext2D, points: readonly Point[]): void {
+function tracePolygon(context: Context2D, points: readonly Point[]): void {
   const last = points.at(-1);
   if (!last) return;
   context.moveTo(last.x, last.y);
   for (const { x, y } of points) context.lineTo(x, y);
 }
 
-function tracePath(context: CanvasRenderingContext2D, element: CanvasElement): void {
+function tracePath(context: Context2D, element: CanvasElement): void {
   switch (element.type) {
     case 'ellipse': {
       const radiusX = element.width / 2;

@@ -2,11 +2,11 @@
 
 A real-time collaborative whiteboard: an infinite canvas with live cursors, offline editing and conflict-free merging.
 
-> In progress: the canvas, the editing tools and real-time collaboration work. Next come rendering in a worker, then saving offline edits on disk, export, accessibility and a public demo. See [docs/SPEC.md](docs/SPEC.md) for the scope and milestones.
+> In progress: the canvas, the editing tools and real-time collaboration work. Next come saving offline edits on disk, export, accessibility and a public demo. See [docs/SPEC.md](docs/SPEC.md) for the scope and milestones.
 
 ## What works now
 
-- **Drawing:** shapes, arrows that stay attached, freehand, text and notes, with snapping, undo and a command palette. It runs at 119 FPS with 5,000 elements in view, on a 120 Hz screen ([benchmarks](docs/benchmarks.md)).
+- **Drawing:** shapes, arrows that stay attached, freehand, text and notes, with snapping, undo and a command palette. A worker draws the board at 120 FPS with 5,000 elements in view, on a 120 Hz screen, and leaves the main thread almost free ([benchmarks](docs/benchmarks.md)).
 - **Together:** accounts, boards shared by email with an editor or viewer role, live cursors, a list of who is here, and following someone.
 - **Bad connections:** you can keep drawing while disconnected, and the changes merge when you are back. The tab must stay open until then.
 - **Several servers:** people connected to different API instances share a board through Redis. An edit takes 8.7 ms (p50) and 12.0 ms (p95) to reach the other person, with everything on one computer ([how it was measured](docs/benchmarks.md#sync-latency-between-two-people)).
@@ -82,6 +82,7 @@ pnpm e2e
 - [0004. Sign in with a short access token and a rotating refresh token, both in cookies](docs/adr/0004-sessions-and-cookies.md)
 - [0005. Share boards between instances with Redis pub/sub](docs/adr/0005-scaling-websockets-with-redis.md)
 - [0006. Merge concurrent edits with a CRDT, using Yjs](docs/adr/0006-crdt-with-yjs.md)
+- [0007. Draw the board in a worker](docs/adr/0007-draw-in-a-worker.md)
 
 ## License
 

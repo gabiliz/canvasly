@@ -19,6 +19,6 @@ Store the elements in a Yjs document now, only in memory. There is no network, p
 ## Consequences
 
 - Milestone 3 connected a provider to the document without changing the tools. [ADR 0006](0006-crdt-with-yjs.md) has the reasons for a CRDT and the rules for changes that meet.
-- Saving a change costs more than with plain objects. Moving 5,000 elements at once takes about 30 ms on release, once per gesture. See [benchmarks.md](../benchmarks.md).
+- Saving a change costs more than with plain objects. Moving 5,000 elements at once takes about 17 ms on release, once per gesture. See [benchmarks.md](../benchmarks.md).
 - Undo does not bring back the previous selection.
 - Elements that arrive from other people, or from the clipboard, are validated with the schemas in `packages/shared`. The user's own changes are not, so a drag does not pay for it.
