@@ -141,6 +141,15 @@ importers:
       '@canvasly/shared':
         specifier: workspace:^
         version: link:../../packages/shared
+      '@fontsource/jetbrains-mono':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/nunito':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/patrick-hand':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@gabiliz/forge-react':
         specifier: ^0.1.1
         version: 0.1.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -488,6 +497,15 @@ packages:
 
   '@floating-ui/utils@0.2.13':
     resolution: {integrity: sha512-5dSoJ3TQsGLtUbvINWs/cpQv8VIzMF7s3axJYsYdhE7D8CFVwT60c3RTEuXZVCmwlIp36dqaeBQ5mvy4c0A2jg==}
+
+  '@fontsource/jetbrains-mono@5.3.1':
+    resolution: {integrity: sha512-3OfoLKmS/+uhTMWUhJRlrzkw/1L0fFQ76nMa6KEa4XooF2vI1h8kFIf2G7LOt9GMiYnXWHBfFKwDjrpjqy/5bQ==}
+
+  '@fontsource/nunito@5.3.1':
+    resolution: {integrity: sha512-3/rJbalkzyF1Hj6lXnS15AJc+B8fLWLmSGtseDLYFKaNyamJXz6fMNUMbvpnkAQShRaLiS+su5t7oap4UpvlIA==}
+
+  '@fontsource/patrick-hand@5.3.1':
+    resolution: {integrity: sha512-09gcMbAZtSC6L2zNQbG8gzk/F/899zlTAHTaKZk0J3YepQf0q1XLgWlWztijKfXyg/wTOG2psBgsMd+aPMAkAw==}
 
   '@gabiliz/forge-hooks@0.1.0':
     resolution: {integrity: sha512-fQkgALjTlyp2HjdoAFE2kmPvOLv/pOQbVsOeKmq0r31V2Er9EQwIC7N+XJrEMtXyihlTBW91cDR++Kns8sxMCw==}
@@ -3005,6 +3023,12 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
 
   '@floating-ui/utils@0.2.13': {}
+
+  '@fontsource/jetbrains-mono@5.3.1': {}
+
+  '@fontsource/nunito@5.3.1': {}
+
+  '@fontsource/patrick-hand@5.3.1': {}
 
   '@gabiliz/forge-hooks@0.1.0(react@19.3.1)':
     dependencies:

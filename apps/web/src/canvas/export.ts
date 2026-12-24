@@ -6,21 +6,26 @@ import { readableOn } from './colors.ts';
 import { elementBounds } from './elements.ts';
 import type { CanvasEngine } from './engine.ts';
 import { toSvg } from './export-svg.ts';
+import { embeddedFont, loadFont } from './fonts.ts';
 import { type Bounds, expandBounds, unionBounds } from './geometry.ts';
 import { drawScene } from './renderer.ts';
 import { comparePaintOrder, Scene } from './scene.ts';
+import { type Look, lookOf } from './shapes.ts';
 import { baselineOffset, createMeasureText, type MeasureText, withText } from './text.ts';
 
 export type ExportFormat = 'png' | 'svg';
 
-interface ExportColors {
+interface ExportStyle {
   readonly background: string;
   readonly text: string;
+  readonly fontFamily: string;
+  readonly look: Look;
+  readonly fontCss: string;
 }
 
 const MARGIN = 20;
 /** For a board without a color of its own, which on screen follows the theme. */
-const LIGHT: ExportColors = {
+const LIGHT = {
   background: '#ffffff',
   /** `--forge-color-fg-default` of the light theme, which may not be the one on screen. */
   text: '#181b21',
@@ -53,9 +58,17 @@ export async function exportBoard(engine: CanvasEngine, format: ExportFormat): P
     if (elements.length === 0) return;
     // The title can change while the file is made.
     const name = fileName(document.title, format);
-    const { background } = engine.store.getState().settings;
-    const colors = background === 'auto' ? LIGHT : { background, text: readableOn(background) };
-    download(await createFile(elements, engine.fontFamily, colors, format), name);
+    const { settings } = engine.store.getState();
+    const { background, font } = settings;
+    await loadFont(font);
+    const style = {
+      ...(background === 'auto' ? LIGHT : { background, text: readableOn(background) }),
+      fontFamily: engine.fontFamily,
+      look: lookOf(settings),
+      // Without the font, the text is only less pretty.
+      fontCss: format === 'svg' ? await embeddedFont(font).catch(() => '') : '',
+    };
+    download(await createFile(elements, style, format), name);
   } catch (error) {
     const reason =
       error instanceof ExportError
@@ -67,16 +80,16 @@ export async function exportBoard(engine: CanvasEngine, format: ExportFormat): P
 
 async function createFile(
   elements: readonly CanvasElement[],
-  fontFamily: string,
-  colors: ExportColors,
+  style: ExportStyle,
   format: ExportFormat,
 ): Promise<Blob> {
+  const { fontFamily, background, text: textColor, look, fontCss } = style;
   const measure = createMeasureText(fontFamily);
   const bounds = exportBounds(elements, measure);
   // Coordinates can be any number, and the distance between two of them can be infinite.
   if (!Number.isFinite(bounds.maxX - bounds.minX) || !Number.isFinite(bounds.maxY - bounds.minY))
     throw new ExportError(TOO_LARGE[format]);
-  if (format === 'png') return toPng(elements, bounds, fontFamily, colors, measure);
+  if (format === 'png') return toPng(elements, bounds, style, measure);
 
   const context = document.createElement('canvas').getContext('2d');
   if (!context) throw new Error('No 2D context');
@@ -84,9 +97,16 @@ async function createFile(
     context.font = `${fontSize}px ${fontFamily}`;
     return baselineOffset(context, fontSize);
   };
-  const { background, text: textColor } = colors;
-  const style = { fontFamily, textColor, background, measure, baseline };
-  return new Blob([toSvg(elements, bounds, style)], { type: 'image/svg+xml' });
+  const svg = toSvg(elements, bounds, {
+    fontFamily,
+    textColor,
+    background,
+    look,
+    fontCss,
+    measure,
+    baseline,
+  });
+  return new Blob([svg], { type: 'image/svg+xml' });
 }
 
 function exportBounds(elements: readonly CanvasElement[], measure: MeasureText): Bounds {
@@ -102,13 +122,12 @@ function exportBounds(elements: readonly CanvasElement[], measure: MeasureText):
 async function toPng(
   elements: readonly CanvasElement[],
   bounds: Bounds,
-  fontFamily: string,
-  { background, text: textColor }: ExportColors,
+  { background, text: textColor, fontFamily, look }: ExportStyle,
   measure: MeasureText,
 ): Promise<Blob> {
   // The arrows are already resolved, and what they point at may not be in the selection.
   const scene = new Scene(elements.map((element) => releaseBindings(element, new Set())));
-  const style = { fontFamily, textColor, gridColor: '', gridMajor: false, measure };
+  const style = { fontFamily, textColor, gridColor: '', gridMajor: false, look, measure };
   // Browsers do not say what their limit is, and it can also depend on the memory that is left.
   for (let scale = pngScale(bounds); scale >= MIN_ZOOM; scale /= 2) {
     const canvas = drawAt(scale, scene, bounds, style, background);

@@ -1,4 +1,5 @@
 import type { CanvasElement } from '@canvasly/shared';
+import { seededRandom } from './shapes.ts';
 import { DEFAULT_STYLES } from './styles.ts';
 
 const PALETTE = [
@@ -37,15 +38,4 @@ export function createDemoScene(count: number): CanvasElement[] {
     const type = kind === 0 ? 'rectangle' : 'ellipse';
     return { id, z: index, type, x, y, width, height, rotation: 0, ...colors };
   });
-}
-
-/** Mulberry32, because `Math.random` cannot be seeded. */
-function seededRandom(seed: number): () => number {
-  let state = seed;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
-  };
 }

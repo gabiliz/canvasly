@@ -37,6 +37,8 @@
   gap: var(--forge-space-4);
   inline-size: 17.5rem;
   max-inline-size: calc(100vw - 3rem);
+  max-block-size: min(38rem, calc(100vh - 7rem));
+  overflow: auto;
 }
 
 .note {
@@ -49,6 +51,15 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--forge-space-2);
+}
+
+.presets:has(> :nth-child(3):last-child) {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.presets [aria-pressed="true"] {
+  border-color: var(--forge-color-accent-fg);
+  color: var(--forge-color-accent-fg);
 }
 
 .field {
@@ -150,6 +161,8 @@
   border-radius: var(--forge-radius-sm);
   background: transparent;
   color: var(--forge-color-fg-default);
+  font: inherit;
+  font-size: var(--forge-font-size-sm);
   cursor: pointer;
 }
 

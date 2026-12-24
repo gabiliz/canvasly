@@ -6,3 +6,33 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/*
+ * The board can choose the corners and the font of the interface too. The names here keep what Forge
+ * UI had, because a variable cannot be changed from its own value.
+ */
+:root {
+  --interface-font: var(--forge-font-family-sans);
+  --interface-radius-sm: var(--forge-radius-sm);
+  --interface-radius-md: var(--forge-radius-md);
+  --interface-radius-lg: var(--forge-radius-lg);
+}
+
+body[data-board-corners="round"] {
+  --forge-radius-sm: calc(1.75 * var(--interface-radius-sm));
+  --forge-radius-md: calc(1.75 * var(--interface-radius-md));
+  --forge-radius-lg: calc(1.75 * var(--interface-radius-lg));
+}
+
+/* The same families as in `canvas/fonts.ts`, which loads them. */
+body[data-board-font] {
+  font-family: var(--forge-font-family-sans);
+}
+
+body[data-board-font="hand"] {
+  --forge-font-family-sans: "Patrick Hand", "Comic Sans MS", cursive;
+}
+
+body[data-board-font="rounded"] {
+  --forge-font-family-sans: "Nunito", ui-rounded, system-ui, sans-serif;
+}

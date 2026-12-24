@@ -81,6 +81,11 @@ export const arrowSchema = z
     endBinding: z.string().nullable(),
     stroke: color,
     ...line,
+    /**
+     * How far the middle of the arrow is from the straight line between its ends, as a share of the
+     * length of that line. Positive is to the right of someone walking along the arrow.
+     */
+    bend: z.number().min(-5).max(5).optional(),
   })
   .readonly();
 

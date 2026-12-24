@@ -111,7 +111,7 @@ test('settings are shared and can be undone, and values that make no sense do no
 
   doc.getMap('settings').set('background', 'url(https://example.com)');
   doc.getMap('settings').set('grid', 1);
-  expect(document.settings).toEqual({ background: 'auto', gridColor: 'auto', grid: false });
+  expect(document.settings).toMatchObject({ background: 'auto', gridColor: 'auto', grid: false });
   document.undo();
   expect(document.canUndo).toBe(false);
 });

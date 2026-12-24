@@ -1,14 +1,17 @@
 import type { CanvasElement } from '@canvasly/shared';
 import { boxCenter, isBox, isHighlighter, strokeWidthOf } from './elements.ts';
 import type { Bounds, Point } from './geometry.ts';
+import { HIGHLIGHTER_OPACITY } from './renderer.ts';
 import {
-  HIGHLIGHTER_OPACITY,
+  type Look,
   type PathSink,
   traceArrowHead,
   traceArrowLine,
   traceFreehand,
   tracePath,
-} from './renderer.ts';
+  traceSketch,
+  traceSketchedHead,
+} from './shapes.ts';
 import { dashPattern } from './styles.ts';
 import {
   LINE_HEIGHT,
@@ -23,6 +26,9 @@ export interface SvgStyle {
   readonly fontFamily: string;
   readonly textColor: string;
   readonly background: string;
+  readonly look: Look;
+  /** `@font-face` rules, so the text looks the same where the font is not installed. */
+  readonly fontCss: string;
   readonly measure: MeasureText;
   /** From the top of a line to its baseline. */
   readonly baseline: (fontSize: number) => number;
@@ -41,6 +47,7 @@ export function toSvg(elements: readonly CanvasElement[], bounds: Bounds, style:
       height,
       viewBox: [minX, minY, width, height].map(round).join(' '),
     })}>`,
+    ...(style.fontCss ? [`<style>${style.fontCss}</style>`] : []),
     `<rect${attributes({ ...area, fill: style.background })}/>`,
     `<g${attributes({
       'stroke-linecap': 'round',
@@ -63,36 +70,46 @@ function rotated(element: CanvasElement, content: string): string {
 }
 
 function shape(element: CanvasElement, clipId: string, style: SvgStyle): string {
+  const { look } = style;
   switch (element.type) {
     case 'rectangle':
-    case 'ellipse':
-      return `<path${attributes({
-        d: pathData(tracePath, element),
-        fill: element.fill,
-        ...lineAttributes(element),
-      })}/>`;
+    case 'ellipse': {
+      const { fill } = element;
+      const line = lineAttributes(element);
+      const d = pathData(tracePath, element, look);
+      if (!look.sketch) return `<path${attributes({ d, fill, ...line })}/>`;
+      const sketch = pathData(traceSketch, element, look);
+      const inside = fill === 'none' ? '' : `<path${attributes({ d, fill })}/>`;
+      return `${inside}<path${attributes({ d: sketch, fill: 'none', ...line })}/>`;
+    }
     case 'arrow': {
       const { dash = 'solid' } = element;
       const solid = { fill: 'none', ...lineAttributes({ ...element, dash: 'solid' }) };
-      if (dash === 'solid')
-        return `<path${attributes({ d: pathData(tracePath, element), ...solid })}/>`;
+      const trace = look.sketch
+        ? { line: traceSketch, head: traceSketchedHead }
+        : { line: traceArrowLine, head: traceArrowHead };
+      const [d, head] = [pathData(trace.line, element, look), pathData(trace.head, element, look)];
+      if (dash === 'solid') return `<path${attributes({ d: d + head, ...solid })}/>`;
       // Only the line has dashes.
       const line = { ...solid, ...lineAttributes(element) };
       return [
-        `<path${attributes({ d: pathData(traceArrowLine, element), ...line })}/>`,
-        `<path${attributes({ d: pathData(traceArrowHead, element), ...solid })}/>`,
+        `<path${attributes({ d, ...line })}/>`,
+        `<path${attributes({ d: head, ...solid })}/>`,
       ].join('');
     }
     case 'freehand':
       return `<path${attributes({
-        d: pathData(traceFreehand, element),
+        d: pathData(traceFreehand, element, look),
         fill: element.stroke,
         ...(isHighlighter(element) && { 'fill-opacity': HIGHLIGHTER_OPACITY }),
       })}/>`;
     case 'sticky': {
       const { x, y, width, height, fill } = element;
       const area = attributes({ x, y, width, height });
-      const note = `<rect${area}${attributes({ fill })}/>`;
+      const note =
+        look.radius === 0
+          ? `<rect${area}${attributes({ fill })}/>`
+          : `<path${attributes({ d: pathData(tracePath, element, look), fill })}/>`;
       const lines = textLines(
         linesOfSticky(element, style.measure),
         { x: x + STICKY_PADDING, y: y + STICKY_PADDING },
@@ -146,9 +163,13 @@ function textLines(
     .join('');
 }
 
-function pathData<T>(trace: (path: PathSink, element: T) => void, element: T): string {
+function pathData<T>(
+  trace: (path: PathSink, element: T, look: Look) => void,
+  element: T,
+  look: Look,
+): string {
   const path = new SvgPath();
-  trace(path, element);
+  trace(path, element, look);
   return path.data;
 }
 
@@ -162,6 +183,10 @@ class SvgPath implements PathSink {
 
   lineTo(x: number, y: number): void {
     this.data += `L${round(x)} ${round(y)}`;
+  }
+
+  quadraticCurveTo(controlX: number, controlY: number, x: number, y: number): void {
+    this.data += `Q${round(controlX)} ${round(controlY)} ${round(x)} ${round(y)}`;
   }
 
   closePath(): void {

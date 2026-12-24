@@ -14,7 +14,7 @@ export type ShapeTool = 'rectangle' | 'ellipse' | 'sticky' | 'text' | 'arrow' | 
 export type Tool = 'select' | ShapeTool;
 export type EditableElement = TextElement | StickyElement;
 
-export type Handle = ResizeHandle | 'rotate' | 'start' | 'end';
+export type Handle = ResizeHandle | 'rotate' | 'start' | 'end' | 'bend';
 
 export type Target =
   | { readonly type: 'canvas' }
@@ -44,6 +44,7 @@ export type Gesture =
   | (Drag & { readonly type: 'resizing'; readonly handle: ResizeHandle })
   | (Drag & { readonly type: 'rotating' })
   | (Drag & { readonly type: 'connecting'; readonly end: 'start' | 'end' })
+  | (Drag & { readonly type: 'bending' })
   | (Drag & {
       readonly type: 'drawing';
       readonly tool: ShapeTool;
@@ -221,6 +222,7 @@ function startDrag(
   if (target.type === 'element') return { type: 'moving', ...drag };
   const { handle } = target;
   if (handle === 'rotate') return { type: 'rotating', ...drag };
+  if (handle === 'bend') return { type: 'bending', ...drag };
   if (handle === 'start' || handle === 'end') return { type: 'connecting', end: handle, ...drag };
   return { type: 'resizing', handle, ...drag };
 }

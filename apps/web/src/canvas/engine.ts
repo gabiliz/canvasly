@@ -16,6 +16,7 @@ import { cloneElements } from './clipboard.ts';
 import { type BoardColors, boardColors } from './colors.ts';
 import type { BoardDocument, DocumentChange } from './document.ts';
 import { boxCenter, isBox, STROKE_WIDTH, shapeBounds } from './elements.ts';
+import { isLoaded, loadFont } from './fonts.ts';
 import {
   type Bounds,
   boundsOfPoints,
@@ -47,6 +48,7 @@ import {
 import { type Canvases, MainPainter, type Painter, type PaintTime } from './painter.ts';
 import { rebase } from './rebase.ts';
 import { Scene } from './scene.ts';
+import { lookOf } from './shapes.ts';
 import {
   DEFAULT_STYLES,
   type ElementStyle,
@@ -55,7 +57,7 @@ import {
   toolOf,
   WIDTHS,
 } from './styles.ts';
-import { createMeasureText, LINE_HEIGHT, type MeasureText, TEXT_SIZE, withText } from './text.ts';
+import { type BoardFont, createBoardFont, LINE_HEIGHT, TEXT_SIZE, withText } from './text.ts';
 import { selectionFrame } from './transform.ts';
 import { canPaintInWorker, WorkerPainter } from './worker-painter.ts';
 
@@ -137,12 +139,12 @@ interface Session {
  */
 export class CanvasEngine {
   readonly store: StoreApi<BoardState>;
-  readonly fontFamily: string;
+  readonly #sansFont: string;
   readonly #document: BoardDocument;
   readonly #scene: Scene;
   readonly #painter: Painter;
   readonly #layers: Layers;
-  readonly #measure: MeasureText;
+  #font: BoardFont;
   readonly #abort = new AbortController();
   readonly #resizeObserver: ResizeObserver;
   readonly #unsubscribe: () => void;
@@ -179,12 +181,12 @@ export class CanvasEngine {
     this.#document = document;
     this.#layers = layers;
     this.#scene = new Scene(document.elements.values());
-    this.fontFamily = getComputedStyle(layers.overlay).fontFamily;
-    this.#measure = createMeasureText(this.fontFamily);
+    this.#sansFont = getComputedStyle(layers.overlay).fontFamily;
+    this.#font = createBoardFont(document.settings.font, this.#sansFont);
     this.#painter =
       rendering === 'worker'
         ? new WorkerPainter(layers, { onPaint, onError: onRenderingError })
-        : new MainPainter(layers, this.#scene, this.#measure, onPaint);
+        : new MainPainter(layers, this.#scene, () => this.#font, onPaint);
     this.#painter.apply(document.elements.values(), []);
     this.store = createStore<BoardState>(() => ({
       camera: { x: 0, y: 0, zoom: 1 },
@@ -206,6 +208,7 @@ export class CanvasEngine {
     this.#resizeObserver.observe(layers.overlay);
     this.#resize();
     this.#listen();
+    this.#applyFont();
   }
 
   destroy(): void {
@@ -230,6 +233,10 @@ export class CanvasEngine {
   zoomToFit(): void {
     const { bounds } = this.#scene;
     if (bounds) this.#setCamera(fitBounds(bounds, this.#size, FIT_PADDING));
+  }
+
+  get fontFamily(): string {
+    return this.#font.fontFamily;
   }
 
   get view(): View {
@@ -416,7 +423,36 @@ export class CanvasEngine {
     this.#settle();
     // What was just chosen has to show, also if the grid was hidden before.
     if (settings.grid !== undefined) this.#gridChoice = null;
-    this.#write((document) => document.changeSettings(settings));
+    const { font } = settings;
+    if (font === undefined || font === this.store.getState().settings.font) {
+      this.#write((document) => document.changeSettings(settings));
+      return;
+    }
+    // The size of a text is the size that it has in its font, so all of them change with it.
+    const change = () => {
+      const { measure } = createBoardFont(font, this.#sansFont);
+      const texts = [...this.#document.elements.values()].flatMap((element) =>
+        element.type === 'text' || element.type === 'sticky'
+          ? withText(element, element.text, measure)
+          : [],
+      );
+      this.#write((document) => document.changeSettings(settings, texts));
+    };
+    if (isLoaded(font)) change();
+    else void loadFont(font).then(() => !this.#abort.signal.aborted && change());
+  }
+
+  /** Measures with the font of the board, and again when it has loaded. */
+  #applyFont(): void {
+    const { font } = this.store.getState().settings;
+    this.#font = createBoardFont(font, this.#sansFont);
+    this.#invalidateScene();
+    if (isLoaded(font)) return;
+    void loadFont(font).then(() => {
+      if (this.#abort.signal.aborted || this.store.getState().settings.font !== font) return;
+      this.#font = createBoardFont(font, this.#sansFont);
+      this.#invalidateScene();
+    });
   }
 
   deleteSelection(): void {
@@ -473,7 +509,7 @@ export class CanvasEngine {
 
   updateText(text: string): void {
     if (this.#state.type !== 'editing') return;
-    this.#send({ type: 'input', element: withText(this.#state.element, text, this.#measure) });
+    this.#send({ type: 'input', element: withText(this.#state.element, text, this.#font.measure) });
   }
 
   finishEditing(): void {
@@ -715,7 +751,7 @@ export class CanvasEngine {
             ...this.store.getState().styles.text,
           },
           '',
-          this.#measure,
+          this.#font.measure,
         ),
         true,
       );
@@ -795,6 +831,7 @@ export class CanvasEngine {
       // Someone turned the grid of the board on or off, which counts more than an old choice.
       if (settings.grid !== settingsBefore.grid) this.#gridChoice = null;
       this.store.setState({ settings, grid: this.#gridChoice ?? settings.grid });
+      if (settings.font !== settingsBefore.font) this.#applyFont();
       this.#invalidateScene();
     }
     this.store.setState({
@@ -842,7 +879,10 @@ export class CanvasEngine {
     }
     const typed = text !== this.#originalText;
     if (!typed) this.#originalText = theirs.text;
-    this.#send({ type: 'input', element: typed ? withText(theirs, text, this.#measure) : theirs });
+    this.#send({
+      type: 'input',
+      element: typed ? withText(theirs, text, this.#font.measure) : theirs,
+    });
   }
 
   // Drawing
@@ -904,6 +944,7 @@ export class CanvasEngine {
     const { camera, size, grid, editing, selection, settings } = this.store.getState();
     // Read on every draw, because the theme can change.
     const colors = this.colors;
+    const look = lookOf(settings);
     this.#layers.root.style.backgroundColor =
       settings.background === 'auto' ? '' : settings.background;
     const selected = this.selectedElements;
@@ -917,11 +958,13 @@ export class CanvasEngine {
       scene: this.#sceneDirty
         ? {
             style: {
-              fontFamily: this.fontFamily,
               textColor: colors.text,
               gridColor: colors.grid,
               gridMajor: settings.gridColor !== 'auto',
+              look,
             },
+            font: settings.font,
+            sansFont: this.#sansFont,
             grid,
             editingId: editing?.id ?? null,
           }
@@ -936,7 +979,7 @@ export class CanvasEngine {
         handles,
         marquee: this.#state.type === 'marquee' ? marqueeBounds(this.#state) : null,
         guides: result?.guides ?? [],
-        style: { accent: colors.accent, guide: colors.guide, handleFill: colors.handle },
+        style: { accent: colors.accent, guide: colors.guide, handleFill: colors.handle, look },
       },
     });
     this.#sceneDirty = false;
@@ -967,7 +1010,12 @@ export class CanvasEngine {
   }
 
   #cursor(handle: HandlePosition | null): string {
-    if (this.#state.type === 'panning' || this.#state.type === 'rotating') return 'grabbing';
+    if (
+      this.#state.type === 'panning' ||
+      this.#state.type === 'rotating' ||
+      this.#state.type === 'bending'
+    )
+      return 'grabbing';
     if (this.#spaceHeld) return 'grab';
     if (this.#state.type === 'moving') return 'move';
     if (this.#state.type === 'resizing') return this.#layers.overlay.style.cursor;

@@ -1,6 +1,7 @@
 import type { StickyElement, TextElement } from '@canvasly/shared';
 import { readableOn } from './colors.ts';
 import { boxCenter } from './elements.ts';
+import { type FontName, fontFamily } from './fonts.ts';
 import { rotatePoint } from './geometry.ts';
 import type { Context2D } from './renderer.ts';
 
@@ -17,6 +18,17 @@ export function textColorOf(element: TextElement | StickyElement, boardText: str
 
 /** Width of one line of text, in world units. */
 export type MeasureText = (text: string, fontSize: number) => number;
+
+/** The font of the board, as this thread has it. */
+export interface BoardFont {
+  readonly fontFamily: string;
+  readonly measure: MeasureText;
+}
+
+export function createBoardFont(name: FontName, sans: string): BoardFont {
+  const family = fontFamily(name, sans);
+  return { fontFamily: family, measure: createMeasureText(family) };
+}
 
 export function createMeasureText(fontFamily: string): MeasureText {
   // A worker has no document, and older browsers have no `OffscreenCanvas`.
@@ -65,17 +77,17 @@ export function wrapText(text: string, maxWidth: number, measure: (text: string)
   return lines;
 }
 
-const stickyLines = new WeakMap<StickyElement, string[]>();
+const stickyLines = new WeakMap<StickyElement, { lines: string[]; measure: MeasureText }>();
 
 /** Elements never change in place, so the lines of one can be kept until it is replaced. */
 export function linesOfSticky(element: StickyElement, measure: MeasureText): string[] {
-  let lines = stickyLines.get(element);
-  if (!lines) {
-    lines = wrapText(element.text, element.width - 2 * STICKY_PADDING, (text) =>
-      measure(text, TEXT_SIZE),
-    );
-    stickyLines.set(element, lines);
-  }
+  const cached = stickyLines.get(element);
+  // Another font breaks the lines in other places.
+  if (cached?.measure === measure) return cached.lines;
+  const lines = wrapText(element.text, element.width - 2 * STICKY_PADDING, (text) =>
+    measure(text, TEXT_SIZE),
+  );
+  stickyLines.set(element, { lines, measure });
   return lines;
 }
 

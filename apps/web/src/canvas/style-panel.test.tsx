@@ -82,13 +82,13 @@ test('without a selection, chooses what the tool draws next', () => {
 test('the background is for everyone, and the grid can still be hidden for one', () => {
   const board = setup([]);
   const grid = () => screen.getByRole('button', { name: 'Grid' }).getAttribute('aria-pressed');
-  fireEvent.click(screen.getByRole('button', { name: 'Board background' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Board look' }));
   fireEvent.click(screen.getByRole('button', { name: 'Cutting mat' }));
-  expect(board.settings).toEqual({ background: '#1d4ed8', gridColor: '#ffffff', grid: true });
+  expect(board.settings).toMatchObject({ background: '#1d4ed8', gridColor: '#ffffff', grid: true });
   expect(grid()).toBe('true');
   fireEvent.click(screen.getByRole('button', { name: 'Grid' }));
   expect(grid()).toBe('false');
   expect(board.settings.grid).toBe(true);
   act(() => board.undo());
-  expect(board.settings).toEqual({ background: 'auto', gridColor: 'auto', grid: false });
+  expect(board.settings).toMatchObject({ background: 'auto', gridColor: 'auto', grid: false });
 });

@@ -1,6 +1,7 @@
 /** Puts frames on the two canvases of a board. The engine decides what is in a frame, and when. */
 import type { CanvasElement } from '@canvasly/shared';
 import type { Camera } from './camera.ts';
+import type { FontName } from './fonts.ts';
 import type { Size } from './geometry.ts';
 import {
   type Context2D,
@@ -12,7 +13,7 @@ import {
   type Surface,
 } from './renderer.ts';
 import type { Scene } from './scene.ts';
-import type { MeasureText } from './text.ts';
+import type { BoardFont } from './text.ts';
 
 /** Everything that a frame needs besides the elements. Plain data, so it can go to a worker. */
 export interface Frame {
@@ -25,7 +26,11 @@ export interface Frame {
 }
 
 export interface SceneFrame {
-  readonly style: Omit<SceneStyle, 'measure'>;
+  readonly style: Omit<SceneStyle, keyof BoardFont>;
+  /** By name, because each thread has to load it. */
+  readonly font: FontName;
+  /** What the page uses, for the font `sans`. */
+  readonly sansFont: string;
   readonly grid: boolean;
   readonly editingId: string | null;
 }
@@ -63,18 +68,18 @@ export interface Canvases<T = HTMLCanvasElement> {
 export class MainPainter implements Painter {
   readonly #canvases: Canvases;
   readonly #scene: Scene;
-  readonly #measure: MeasureText;
+  readonly #font: () => BoardFont;
   readonly #onPaint: ((time: PaintTime) => void) | undefined;
 
   constructor(
     canvases: Canvases,
     scene: Scene,
-    measure: MeasureText,
+    font: () => BoardFont,
     onPaint?: (time: PaintTime) => void,
   ) {
     this.#canvases = canvases;
     this.#scene = scene;
-    this.#measure = measure;
+    this.#font = font;
     this.#onPaint = onPaint;
   }
 
@@ -83,7 +88,7 @@ export class MainPainter implements Painter {
 
   draw(frame: Frame): void {
     const start = performance.now();
-    paint(this.#canvases, this.#scene, frame, this.#measure);
+    paint(this.#canvases, this.#scene, frame, this.#font());
     const draw = performance.now() - start;
     this.#onPaint?.({ draw, latency: draw });
   }
@@ -96,11 +101,11 @@ export function paint(
   canvases: Canvases<HTMLCanvasElement | OffscreenCanvas>,
   scene: Scene,
   { size, pixelRatio, camera, scene: elements, overlay }: Frame,
-  measure: MeasureText,
+  font: BoardFont,
 ): void {
   if (elements) {
     const surface = prepare(canvases.scene, size, pixelRatio);
-    if (surface) drawScene(surface, scene, camera, { ...elements.style, measure }, elements);
+    if (surface) drawScene(surface, scene, camera, { ...elements.style, ...font }, elements);
   }
   const surface = prepare(canvases.overlay, size, pixelRatio);
   if (!surface) return;

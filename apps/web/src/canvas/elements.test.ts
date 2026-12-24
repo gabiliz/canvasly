@@ -1,7 +1,8 @@
 import type { CanvasElement } from '@canvasly/shared';
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { arrow, ellipse, rectangle } from '../test-elements.ts';
-import { arrowHead, elementBounds, hitsElement } from './elements.ts';
+import { resolveArrow } from './bindings.ts';
+import { arrowHead, arrowMiddle, elementBounds, hitsElement } from './elements.ts';
 
 const INSIDE = { x: 50, y: 25 };
 
@@ -34,4 +35,32 @@ test('a thick line takes more space and has a bigger head', () => {
   };
   expect(length(arrow)).toBeCloseTo(14);
   expect(length(thick)).toBeCloseTo(26);
+});
+
+describe('a curved arrow', () => {
+  /** From left to right, passing 50 above the middle. */
+  const curved = { ...arrow, end: { x: 100, y: 0 }, bend: -0.5 };
+
+  test('is where its line is, and not where a straight one would be', () => {
+    expect(arrowMiddle(curved)).toEqual({ x: 50, y: -50 });
+    expect(hitsElement(curved, { x: 50, y: -50 }, 0)).toBe(true);
+    expect(hitsElement(curved, { x: 50, y: 0 }, 4)).toBe(false);
+    expect(elementBounds(curved).minY).toBeLessThanOrEqual(-50);
+  });
+
+  test('has a head that follows the curve', () => {
+    const [left, right] = arrowHead(curved);
+    // It arrives going down, so both sides of the head are above the end.
+    expect(left.y).toBeLessThan(0);
+    expect(right.y).toBeLessThan(0);
+  });
+
+  test('leaves the element it is attached to in the direction of the curve', () => {
+    const box = { ...rectangle, x: -50, y: -50, width: 100, height: 100 };
+    const attached = { ...curved, end: { x: 400, y: 0 }, startBinding: 'rectangle' };
+    const straight = resolveArrow({ ...attached, bend: 0 }, () => box);
+    const resolved = resolveArrow(attached, () => box);
+    expect(straight.start).toEqual({ x: 54, y: 0 });
+    expect(resolved.start.y).toBeLessThan(-25);
+  });
 });

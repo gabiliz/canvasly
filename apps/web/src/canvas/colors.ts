@@ -20,7 +20,7 @@ export interface BoardColors {
  */
 export function boardColors(
   theme: BoardColors,
-  { background, gridColor }: BoardSettings,
+  { background, gridColor }: Pick<BoardSettings, 'background' | 'gridColor'>,
 ): BoardColors {
   const grid = gridColor === 'auto' ? null : gridColor;
   if (background === 'auto') return grid ? { ...theme, grid } : theme;

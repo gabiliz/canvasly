@@ -1,25 +1,39 @@
 /** The other side of `WorkerPainter`. */
-import { type Canvases, paint } from './painter.ts';
+import { type FontName, isLoaded, loadFont } from './fonts.ts';
+import { type Canvases, type Frame, paint, type SceneFrame } from './painter.ts';
 import { Scene } from './scene.ts';
-import { createMeasureText, type MeasureText } from './text.ts';
+import { type BoardFont, createBoardFont } from './text.ts';
 import type { PaintAnswer, PaintRequest } from './worker-painter.ts';
 
 const scene = new Scene();
 let canvases: Canvases<OffscreenCanvas>;
-let measure: MeasureText = () => 0;
-let fontFamily = '';
+let fontName: FontName | null = null;
+let font: BoardFont = createBoardFont('sans', 'sans-serif');
 let selected: ReadonlySet<string> = new Set();
+/** The last frame, with the last look of the elements, to draw it again when a font arrives. */
+let last: Frame | null = null;
 
 self.onmessage = ({ data }: MessageEvent<PaintRequest>) => {
   if (data.canvases) canvases = data.canvases;
   scene.apply(data.changed, data.removed);
   const { frame } = data;
   selected = frame.overlay.selected ?? selected;
-  if (frame.scene && frame.scene.style.fontFamily !== fontFamily) {
-    fontFamily = frame.scene.style.fontFamily;
-    measure = createMeasureText(fontFamily);
-  }
+  if (frame.scene && frame.scene.font !== fontName) changeFont(frame.scene);
   const start = performance.now();
-  paint(canvases, scene, { ...frame, overlay: { ...frame.overlay, selected } }, measure);
+  const complete = { ...frame, overlay: { ...frame.overlay, selected } };
+  paint(canvases, scene, complete, font);
+  last = { ...complete, scene: frame.scene ?? last?.scene ?? null };
   self.postMessage({ draw: performance.now() - start } satisfies PaintAnswer);
 };
+
+function changeFont({ font: name, sansFont }: SceneFrame): void {
+  fontName = name;
+  font = createBoardFont(name, sansFont);
+  if (isLoaded(name)) return;
+  void loadFont(name).then(() => {
+    // Another one can have been chosen meanwhile.
+    if (fontName !== name || !last) return;
+    font = createBoardFont(name, sansFont);
+    paint(canvases, scene, last, font);
+  });
+}

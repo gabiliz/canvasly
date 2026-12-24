@@ -11,6 +11,10 @@ const color = z
  */
 export const boardSettingsSchema = z
   .object({
+    /** `sketch` draws the lines of the shapes as if by hand. */
+    lines: z.enum(['clean', 'sketch']).catch('clean').default('clean'),
+    corners: z.enum(['square', 'soft', 'round']).catch('square').default('square'),
+    font: z.enum(['sans', 'hand', 'rounded']).catch('sans').default('sans'),
     background: color,
     gridColor: color,
     /** Whether the grid shows when someone opens the board. Each person can still hide it. */

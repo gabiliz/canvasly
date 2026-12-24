@@ -83,8 +83,10 @@ export class BoardDocument {
     }, LOCAL);
   }
 
-  changeSettings(settings: Partial<BoardSettings>): void {
+  /** Some settings change elements too, and that is the same step to undo. */
+  changeSettings(settings: Partial<BoardSettings>, changed: Iterable<CanvasElement> = []): void {
     this.#doc.transact(() => {
+      for (const element of changed) this.#write(element);
       for (const [key, value] of Object.entries(settings)) this.#settingsMap.set(key, value);
     }, LOCAL);
   }

@@ -1,7 +1,7 @@
 import type { ArrowElement, CanvasElement, FreehandElement } from '@canvasly/shared';
 import { canBind, releaseBindings } from './bindings.ts';
 import { type Box, boxCenter, isBox, shapeBounds } from './elements.ts';
-import { type Bounds, boundsOfPoints, type Point, unionBounds } from './geometry.ts';
+import { type Bounds, boundsOfPoints, clamp, type Point, unionBounds } from './geometry.ts';
 import type { Gesture, Pointer } from './machine.ts';
 import type { Scene } from './scene.ts';
 import {
@@ -24,6 +24,8 @@ import {
 } from './transform.ts';
 
 const SNAP_DISTANCE = 6;
+/** What `elementSchema` accepts. */
+const MAX_BEND = 5;
 const ROTATION_STEP = Math.PI / 12;
 const SHAPE_SIZE = { width: 140, height: 90 };
 const STICKY_SIZE = { width: 200, height: 200 };
@@ -73,6 +75,10 @@ export function runGesture(gesture: Gesture, context: GestureContext): GestureRe
       return arrow?.type === 'arrow'
         ? connect(arrow, gesture.end, gesture.current, context)
         : NOTHING;
+    }
+    case 'bending': {
+      const [arrow] = context.elements;
+      return arrow?.type === 'arrow' ? bend(arrow, gesture.current, context) : NOTHING;
     }
     case 'drawing':
       return draw(gesture, context);
@@ -171,6 +177,24 @@ function connect(
       ? { ...arrow, start: point, startBinding: target }
       : { ...arrow, end: point, endBinding: target };
   return { ...NOTHING, elements: [changed], bindTarget: target };
+}
+
+/** The arrow passes under the pointer, or is straight again when that is close enough. */
+function bend(
+  arrow: ArrowElement,
+  { world, mod }: Pointer,
+  { zoom }: GestureContext,
+): GestureResult {
+  const { start, end } = arrow;
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const length = Math.hypot(dx, dy);
+  if (length === 0) return NOTHING;
+  const fromMiddle = { x: world.x - (start.x + end.x) / 2, y: world.y - (start.y + end.y) / 2 };
+  const distance = (fromMiddle.y * dx - fromMiddle.x * dy) / length;
+  const isStraight = !mod && Math.abs(distance) < SNAP_DISTANCE / zoom;
+  const bend = isStraight ? 0 : clamp(distance / length, -MAX_BEND, MAX_BEND);
+  return { ...NOTHING, elements: [{ ...arrow, bend }] };
 }
 
 /** Both ends on the same element would leave an arrow of no length. */

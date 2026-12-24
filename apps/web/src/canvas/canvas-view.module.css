@@ -13,6 +13,9 @@
 }
 
 .overlay {
+  /* What the body has can be the font of the board. */
+  font-family: var(--interface-font);
+
   /* The engine reads these, so the canvas follows the theme. */
   --canvas-accent: var(--forge-color-accent-fg);
   --canvas-guide: var(--forge-color-danger-fg);

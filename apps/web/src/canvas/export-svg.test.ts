@@ -1,7 +1,7 @@
 import type { CanvasElement, FreehandElement } from '@canvasly/shared';
 import { expect, test } from 'vitest';
 import { arrow, ellipse, rectangle, sticky, text } from '../test-elements.ts';
-import { toSvg } from './export-svg.ts';
+import { type SvgStyle, toSvg } from './export-svg.ts';
 
 const freehand: FreehandElement = {
   ...rectangle,
@@ -15,7 +15,9 @@ const freehand: FreehandElement = {
 };
 
 /** The parser of the browser refuses what is not valid XML, unlike the one for HTML. */
-function render(...elements: CanvasElement[]) {
+const render = (...elements: CanvasElement[]) => renderWith({}, ...elements);
+
+function renderWith(more: Partial<SvgStyle>, ...elements: CanvasElement[]) {
   const svg = toSvg(
     elements,
     { minX: -20, minY: -20, maxX: 120, maxY: 80 },
@@ -23,9 +25,12 @@ function render(...elements: CanvasElement[]) {
       fontFamily: 'Inter, "Segoe UI"',
       textColor: '#181b21',
       background: '#ffffff',
+      look: { sketch: false, radius: 0 },
+      fontCss: '',
       // Every character is 10 wide.
       measure: (value) => value.length * 10,
       baseline: (fontSize) => fontSize,
+      ...more,
     },
   );
   const { documentElement: root } = new DOMParser().parseFromString(svg, 'image/svg+xml');
@@ -125,4 +130,19 @@ test('text without a color can be read on the board, or on its note', () => {
   );
   const fills = lines.map((line) => line.getAttribute('fill'));
   expect(fills).toEqual(['#181b21', '#dc2626', '#ffffff', '#16a34a']);
+});
+
+test('draws by hand, with the fill apart from its lines, and brings the font', () => {
+  const { root, paths } = renderWith(
+    { look: { sketch: true, radius: 12 }, fontCss: '@font-face{font-family:"Patrick Hand"}' },
+    rectangle,
+    { ...ellipse, fill: 'none' },
+    { ...arrow, bend: 0.25 },
+    sticky,
+  );
+  expect(root.querySelector('style')?.textContent).toContain('Patrick Hand');
+  const fills = paths.map((path) => path.getAttribute('fill'));
+  expect(fills).toEqual(['#ffffff', 'none', 'none', 'none', '#ffffff']);
+  expect(paths[0]?.getAttribute('stroke')).toBeNull();
+  expect(paths[4]?.getAttribute('d')).toMatch(/^M12 0L88 0Q100 0 100 12/);
 });

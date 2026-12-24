@@ -24,6 +24,13 @@ const DASHES: readonly { value: Dash; label: string }[] = [
   { value: 'dotted', label: 'Dotted' },
 ];
 
+/** Dragging the middle of an arrow gives any curve. These need no dragging. */
+const CURVES = [
+  { value: 0, label: 'Straight', path: 'M5 8h22' },
+  { value: -0.25, label: 'Curved to the left', path: 'M5 12Q16 0 27 12' },
+  { value: 0.25, label: 'Curved to the right', path: 'M5 4Q16 16 27 4' },
+];
+
 /** The same breakpoint as in the CSS of the canvas, where the panel would hide much of the board. */
 const HAS_ROOM = '(min-width: 70rem)';
 
@@ -109,6 +116,23 @@ export function StylePanel({ engine }: { engine: CanvasEngine }) {
               </div>
             </fieldset>
           )}
+          {has('bend') && (
+            <fieldset className={styles.field}>
+              <legend>Curve</legend>
+              <div className={styles.options}>
+                {CURVES.map(({ value, label, path }) => (
+                  <LineOption
+                    key={label}
+                    label={label}
+                    width={2}
+                    path={path}
+                    pressed={style.bend !== undefined && Math.sign(style.bend) === Math.sign(value)}
+                    onClick={() => set({ bend: value })}
+                  />
+                ))}
+              </div>
+            </fieldset>
+          )}
           {has('color') && (
             <ColorPicker
               label="Text"
@@ -129,12 +153,14 @@ function LineOption({
   label,
   width,
   dash = 'solid',
+  path = 'M5 8h22',
   pressed,
   onClick,
 }: {
   label: string;
   width: number;
   dash?: Dash;
+  path?: string;
   pressed: boolean;
   onClick: () => void;
 }) {
@@ -150,7 +176,8 @@ function LineOption({
     >
       <svg aria-hidden="true" viewBox="0 0 32 16">
         <path
-          d="M5 8h22"
+          d={path}
+          fill="none"
           stroke="currentColor"
           strokeWidth={width}
           strokeLinecap="round"

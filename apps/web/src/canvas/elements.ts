@@ -56,10 +56,49 @@ export function boxCorners(box: Box): readonly [Point, Point, Point, Point] {
   return [corner(box.x, box.y), corner(right, box.y), corner(right, bottom), corner(box.x, bottom)];
 }
 
+/** Where the middle of a line with this bend is, or with twice the bend, its control point. */
+function beside(start: Point, end: Point, bend: number): Point {
+  return {
+    x: (start.x + end.x) / 2 - (end.y - start.y) * bend,
+    y: (start.y + end.y) / 2 + (end.x - start.x) * bend,
+  };
+}
+
+/** The control point of the curve, or `null` for a straight arrow. */
+export function arrowControl({
+  start,
+  end,
+  bend = 0,
+}: Pick<ArrowElement, 'start' | 'end' | 'bend'>): Point | null {
+  return bend === 0 ? null : beside(start, end, 2 * bend);
+}
+
+/** Halfway along the arrow, where its curve can be dragged. */
+export function arrowMiddle({ start, end, bend = 0 }: ArrowElement): Point {
+  return beside(start, end, bend);
+}
+
+const CURVE_STEPS = 24;
+
+/** The line of an arrow as straight pieces, short enough to look like the curve. */
+export function arrowPoints(arrow: ArrowElement): readonly Point[] {
+  const { start, end } = arrow;
+  const control = arrowControl(arrow);
+  if (!control) return [start, end];
+  return Array.from({ length: CURVE_STEPS + 1 }, (_, step) => {
+    const t = step / CURVE_STEPS;
+    const at = (axis: 'x' | 'y') =>
+      (1 - t) ** 2 * start[axis] + 2 * t * (1 - t) * control[axis] + t ** 2 * end[axis];
+    return { x: at('x'), y: at('y') };
+  });
+}
+
 /** The two outer points of the arrow's head. The third one is `end`. */
 export function arrowHead(arrow: ArrowElement): readonly [Point, Point] {
   const { start, end } = arrow;
-  const angle = Math.atan2(end.y - start.y, end.x - start.x);
+  // A curve arrives from its control point.
+  const from = arrowControl(arrow) ?? start;
+  const angle = Math.atan2(end.y - from.y, end.x - from.x);
   // A thick line would cover a small head.
   const size = ARROW_HEAD_LENGTH + 2 * Math.max(0, strokeWidthOf(arrow) - STROKE_WIDTH);
   const length = Math.min(size, Math.hypot(end.x - start.x, end.y - start.y));
@@ -73,13 +112,8 @@ export function arrowHead(arrow: ArrowElement): readonly [Point, Point] {
 /** The box around the shape itself, which is what people align and select by. */
 export function shapeBounds(element: CanvasElement): Bounds {
   if (element.type === 'arrow') {
-    const { start, end } = element;
-    return {
-      minX: Math.min(start.x, end.x),
-      minY: Math.min(start.y, end.y),
-      maxX: Math.max(start.x, end.x),
-      maxY: Math.max(start.y, end.y),
-    };
+    // An arrow always has points.
+    return boundsOfPoints(arrowPoints(element)) as Bounds;
   }
   const { x, y, width, height, rotation } = element;
   if (rotation === 0) return { minX: x, minY: y, maxX: x + width, maxY: y + height };
@@ -137,7 +171,7 @@ export function hitsElement(
   if (element.type === 'arrow') {
     const [left, right] = arrowHead(element);
     return (
-      distanceToSegment(point, element.start, element.end) <= reach ||
+      hitsLine(point, arrowPoints(element), reach) ||
       distanceToSegment(point, left, element.end) <= reach ||
       distanceToSegment(point, right, element.end) <= reach
     );
@@ -154,14 +188,15 @@ export function hitsElement(
     case 'sticky':
     case 'text':
       return isInside(element, local, reach);
-    case 'freehand': {
-      const points = freehandPoints(element);
-      return points.some(
-        (current, index) =>
-          distanceToSegment(local, points[index - 1] ?? current, current) <= reach,
-      );
-    }
+    case 'freehand':
+      return hitsLine(local, freehandPoints(element), reach);
   }
+}
+
+function hitsLine(point: Point, line: readonly Point[], reach: number): boolean {
+  return line.some(
+    (current, index) => distanceToSegment(point, line[index - 1] ?? current, current) <= reach,
+  );
 }
 
 /** Whether a point is in the shape grown by `reach` on every side, before rotating. */

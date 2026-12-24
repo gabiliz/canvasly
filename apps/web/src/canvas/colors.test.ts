@@ -21,7 +21,7 @@ test('text is dark on light colors and white on dark ones', () => {
 });
 
 test('a board without a background follows the theme, also with a color for the grid', () => {
-  const settings = { background: 'auto', gridColor: 'auto', grid: true };
+  const settings = { background: 'auto', gridColor: 'auto' };
   expect(boardColors(theme, settings)).toBe(theme);
   expect(boardColors(theme, { ...settings, gridColor: '#ff0000' })).toEqual({
     ...theme,
@@ -30,8 +30,8 @@ test('a board without a background follows the theme, also with a color for the 
 });
 
 test('what would disappear into the background changes, and the rest stays', () => {
-  const colors = boardColors(theme, { background: '#1d4ed8', gridColor: '#ffffff', grid: true });
+  const colors = boardColors(theme, { background: '#1d4ed8', gridColor: '#ffffff' });
   expect(colors).toMatchObject({ text: '#ffffff', accent: '#ffffff', grid: '#ffffff' });
-  const onCream = boardColors(theme, { background: '#fdf6e3', gridColor: 'auto', grid: true });
+  const onCream = boardColors(theme, { background: '#fdf6e3', gridColor: 'auto' });
   expect(onCream).toMatchObject({ text: '#1f2937', accent: theme.accent, guide: theme.guide });
 });

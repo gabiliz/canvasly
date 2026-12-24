@@ -1,12 +1,10 @@
-import type { ArrowElement, CanvasElement, FreehandElement } from '@canvasly/shared';
-import { getStroke } from 'perfect-freehand';
+import type { CanvasElement } from '@canvasly/shared';
 import { type Camera, visibleBounds, worldToScreen } from './camera.ts';
 import {
-  arrowHead,
+  arrowPoints,
   type Box,
   boxCenter,
   boxCorners,
-  freehandPoints,
   isBox,
   isHighlighter,
   STROKE_WIDTH,
@@ -14,7 +12,19 @@ import {
 } from './elements.ts';
 import type { Bounds, Point, Size } from './geometry.ts';
 import type { HandlePosition } from './handles.ts';
+import type { Handle } from './machine.ts';
 import type { Scene } from './scene.ts';
+import {
+  type Look,
+  type PathSink,
+  type SketchedElement,
+  traceArrowHead,
+  traceArrowLine,
+  traceFreehand,
+  tracePath,
+  traceSketch,
+  traceSketchedHead,
+} from './shapes.ts';
 import { GRID_SIZE, type Guide } from './snapping.ts';
 import { dashPattern } from './styles.ts';
 import {
@@ -29,9 +39,6 @@ import {
 
 /** The same methods, on this thread or in a worker. */
 export type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-
-/** What a shape is traced on: a canvas, or the path of an SVG file. */
-export type PathSink = Pick<CanvasPath, 'moveTo' | 'lineTo' | 'rect' | 'ellipse' | 'closePath'>;
 
 /** Seen through this, text stays readable and other strokes can still be told apart. */
 export const HIGHLIGHTER_OPACITY = 0.45;
@@ -49,6 +56,7 @@ export interface SceneStyle {
   readonly gridColor: string;
   /** Makes every fifth line of the grid stronger, as on a cutting mat. */
   readonly gridMajor: boolean;
+  readonly look: Look;
   readonly measure: MeasureText;
 }
 
@@ -93,14 +101,21 @@ function paint(
     case 'rectangle':
     case 'ellipse':
       context.beginPath();
-      tracePath(context, element);
+      tracePath(context, element, style.look);
       if (element.fill !== 'none') {
         context.fillStyle = element.fill;
         context.fill();
       }
-      strokeLine(context, element);
+      if (style.look.sketch)
+        strokeLine(context, element, element.dash, sketchPath(element, style.look));
+      else strokeLine(context, element);
       break;
     case 'arrow':
+      if (style.look.sketch) {
+        strokeLine(context, element, element.dash, sketchPath(element, style.look));
+        strokeLine(context, element, 'solid', sketchedHead(element));
+        break;
+      }
       context.beginPath();
       traceArrowLine(context, element);
       // A dashed head would not look like one.
@@ -119,7 +134,9 @@ function paint(
       break;
     case 'sticky':
       context.fillStyle = element.fill;
-      context.fillRect(element.x, element.y, element.width, element.height);
+      context.beginPath();
+      tracePath(context, element, style.look);
+      context.fill();
       if (hideText || element.text === '') break;
       context.save();
       context.beginPath();
@@ -147,18 +164,21 @@ type LinedElement = Extract<CanvasElement, { dash?: unknown }>;
 
 const isDashed = ({ dash = 'solid' }: LinedElement) => dash !== 'solid';
 
-function strokeLine(context: Context2D, element: LinedElement, dash = element.dash): void {
+/** Strokes the given path, or else the current one. */
+function strokeLine(
+  context: Context2D,
+  element: LinedElement,
+  dash = element.dash,
+  path?: Path2D,
+): void {
   const width = strokeWidthOf(element);
   context.strokeStyle = element.stroke;
   context.lineWidth = width;
   const pattern = dashPattern(dash, width);
-  if (pattern.length === 0) {
-    context.stroke();
-    return;
-  }
-  context.setLineDash([...pattern]);
-  context.stroke();
-  context.setLineDash([]);
+  if (pattern.length > 0) context.setLineDash([...pattern]);
+  if (path) context.stroke(path);
+  else context.stroke();
+  if (pattern.length > 0) context.setLineDash([]);
 }
 
 function drawLines(
@@ -176,36 +196,25 @@ function drawLines(
   });
 }
 
-const freehandPaths = new WeakMap<FreehandElement, Path2D>();
-
-/** Elements never change in place, so the outline is computed once for each. */
-function freehandPath(element: FreehandElement): Path2D {
-  let path = freehandPaths.get(element);
-  if (!path) {
-    path = new Path2D();
-    traceFreehand(path, element);
-    freehandPaths.set(element, path);
-  }
-  return path;
+/** Elements never change in place, so a path that takes long to compute is kept with each. */
+function cachedPath<T extends CanvasElement>(
+  trace: (path: PathSink, element: T, look: Look) => void,
+) {
+  const paths = new WeakMap<T, { path: Path2D; radius: number }>();
+  return (element: T, look: Look = NO_LOOK): Path2D => {
+    const cached = paths.get(element);
+    if (cached?.radius === look.radius) return cached.path;
+    const path = new Path2D();
+    trace(path, element, look);
+    paths.set(element, { path, radius: look.radius });
+    return path;
+  };
 }
 
-/** The outline of the stroke, to fill. */
-export function traceFreehand(path: PathSink, element: FreehandElement): void {
-  const outline = getStroke(
-    freehandPoints(element).map(({ x, y }) => [x, y]),
-    {
-      size: strokeWidthOf(element),
-      thinning: isHighlighter(element) ? 0 : 0.5,
-      smoothing: 0.5,
-      streamline: 0.4,
-    },
-  );
-  outline.forEach(([x = 0, y = 0], index) => {
-    if (index === 0) path.moveTo(x, y);
-    else path.lineTo(x, y);
-  });
-  path.closePath();
-}
+const NO_LOOK: Look = { sketch: false, radius: 0 };
+const freehandPath = cachedPath(traceFreehand);
+const sketchPath = cachedPath<SketchedElement>(traceSketch);
+const sketchedHead = cachedPath(traceSketchedHead);
 
 /** Lines in a grid square of the stronger lines. */
 const MAJOR_EVERY = 5;
@@ -259,7 +268,10 @@ export interface OverlayStyle {
   readonly accent: string;
   readonly guide: string;
   readonly handleFill: string;
+  readonly look: Look;
 }
+
+const ROUND_HANDLES: ReadonlySet<Handle> = new Set(['rotate', 'start', 'end', 'bend']);
 
 /** Clears the surface and draws everything that is about the interaction and not the board. */
 export function drawOverlay(
@@ -279,7 +291,7 @@ export function drawOverlay(
     context.strokeStyle = style.accent;
     context.lineWidth = strokeWidthOf(model.highlighted) + 2 / camera.zoom;
     context.beginPath();
-    tracePath(context, model.highlighted);
+    tracePath(context, model.highlighted, style.look);
     context.stroke();
     context.restore();
   }
@@ -291,10 +303,11 @@ export function drawOverlay(
   for (const element of model.selected) {
     if (isBox(element)) tracePolygon(context, boxCorners(element).map(toScreen));
     else {
-      const start = toScreen(element.start);
-      const end = toScreen(element.end);
-      context.moveTo(start.x, start.y);
-      context.lineTo(end.x, end.y);
+      arrowPoints(element).forEach((point, index) => {
+        const { x, y } = toScreen(point);
+        if (index === 0) context.moveTo(x, y);
+        else context.lineTo(x, y);
+      });
     }
   }
   if (model.frame && model.selected.length > 1)
@@ -305,8 +318,7 @@ export function drawOverlay(
   context.lineWidth = 1.5;
   for (const { handle, screen } of model.handles) {
     context.beginPath();
-    if (handle === 'rotate' || handle === 'start' || handle === 'end')
-      context.arc(screen.x, screen.y, 5, 0, 2 * Math.PI);
+    if (ROUND_HANDLES.has(handle)) context.arc(screen.x, screen.y, 5, 0, 2 * Math.PI);
     else context.rect(screen.x - 4, screen.y - 4, 8, 8);
     context.fill();
     context.stroke();
@@ -365,35 +377,4 @@ function tracePolygon(context: Context2D, points: readonly Point[]): void {
   if (!last) return;
   context.moveTo(last.x, last.y);
   for (const { x, y } of points) context.lineTo(x, y);
-}
-
-/** The lines of every element but freehand, before rotating. */
-export function tracePath(path: PathSink, element: CanvasElement): void {
-  switch (element.type) {
-    case 'ellipse': {
-      const radiusX = element.width / 2;
-      const radiusY = element.height / 2;
-      path.ellipse(element.x + radiusX, element.y + radiusY, radiusX, radiusY, 0, 0, 2 * Math.PI);
-      break;
-    }
-    case 'arrow':
-      traceArrowLine(path, element);
-      traceArrowHead(path, element);
-      break;
-    default:
-      path.rect(element.x, element.y, element.width, element.height);
-  }
-}
-
-export function traceArrowLine(path: PathSink, { start, end }: ArrowElement): void {
-  path.moveTo(start.x, start.y);
-  path.lineTo(end.x, end.y);
-}
-
-export function traceArrowHead(path: PathSink, arrow: ArrowElement): void {
-  const { end } = arrow;
-  const [left, right] = arrowHead(arrow);
-  path.moveTo(left.x, left.y);
-  path.lineTo(end.x, end.y);
-  path.lineTo(right.x, right.y);
 }

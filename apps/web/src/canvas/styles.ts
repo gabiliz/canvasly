@@ -11,6 +11,8 @@ export interface ElementStyle {
   readonly stroke: string;
   readonly strokeWidth: number;
   readonly dash: Dash;
+  /** Of an arrow. See `arrowSchema`. */
+  readonly bend: number;
   /** Of the text. */
   readonly color: string;
 }
@@ -20,7 +22,7 @@ export type StyleKey = keyof ElementStyle;
 export type ToolStyles = {
   readonly rectangle: Pick<ElementStyle, 'fill' | 'stroke' | 'strokeWidth' | 'dash'>;
   readonly ellipse: Pick<ElementStyle, 'fill' | 'stroke' | 'strokeWidth' | 'dash'>;
-  readonly arrow: Pick<ElementStyle, 'stroke' | 'strokeWidth' | 'dash'>;
+  readonly arrow: Pick<ElementStyle, 'stroke' | 'strokeWidth' | 'dash' | 'bend'>;
   readonly freehand: Pick<ElementStyle, 'stroke' | 'strokeWidth'>;
   readonly highlighter: Pick<ElementStyle, 'stroke' | 'strokeWidth'>;
   readonly text: Pick<ElementStyle, 'color'>;
@@ -32,7 +34,7 @@ const LINE = { strokeWidth: STROKE_WIDTH, dash: 'solid' } as const;
 export const DEFAULT_STYLES: ToolStyles = {
   rectangle: { fill: '#bfdbfe', stroke: '#2563eb', ...LINE },
   ellipse: { fill: '#bbf7d0', stroke: '#16a34a', ...LINE },
-  arrow: { stroke: '#8b93a1', ...LINE },
+  arrow: { stroke: '#8b93a1', ...LINE, bend: 0 },
   freehand: { stroke: '#7c3aed', strokeWidth: 5 },
   highlighter: { stroke: '#facc15', strokeWidth: HIGHLIGHTER_WIDTH },
   text: { color: 'auto' },
@@ -73,6 +75,7 @@ export function styleOf(element: CanvasElement): Partial<ElementStyle> {
         stroke: element.stroke,
         strokeWidth: strokeWidthOf(element),
         dash: element.dash ?? 'solid',
+        bend: element.bend ?? 0,
       };
     default:
       return {
