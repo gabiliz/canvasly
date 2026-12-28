@@ -102,3 +102,16 @@ describe('with other people', () => {
     expect(mine.elements.get('rectangle')).toEqual({ ...rectangle, width: 80 });
   });
 });
+
+test('settings are shared and can be undone, and values that make no sense do not count', () => {
+  const doc = new Y.Doc();
+  const document = new BoardDocument([], doc);
+  document.changeSettings({ background: '#1d4ed8', grid: true });
+  expect(new BoardDocument([], doc).settings).toEqual(document.settings);
+
+  doc.getMap('settings').set('background', 'url(https://example.com)');
+  doc.getMap('settings').set('grid', 1);
+  expect(document.settings).toMatchObject({ background: 'auto', gridColor: 'auto', grid: false });
+  document.undo();
+  expect(document.canUndo).toBe(false);
+});

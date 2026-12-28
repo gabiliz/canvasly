@@ -20,6 +20,7 @@ import {
 } from './commands.ts';
 import type { CanvasEngine } from './engine.ts';
 import { ToolIcon } from './icons.tsx';
+import { LookMenu } from './look-menu.tsx';
 import type { Tool } from './machine.ts';
 
 interface ControlsProps {
@@ -101,6 +102,7 @@ export function ViewControls({ engine }: ControlsProps) {
       <CommandButton engine={engine} command={TOGGLE_GRID} aria-pressed={grid}>
         Grid
       </CommandButton>
+      {!readOnly && <LookMenu engine={engine} />}
       {!readOnly && (
         <fieldset className={styles.group} aria-label="History">
           <CommandButton engine={engine} command={UNDO}>

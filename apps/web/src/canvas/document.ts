@@ -1,4 +1,11 @@
-import { type CanvasElement, ELEMENTS_MAP, elementSchema } from '@canvasly/shared';
+import {
+  type BoardSettings,
+  boardSettingsSchema,
+  type CanvasElement,
+  ELEMENTS_MAP,
+  elementSchema,
+  SETTINGS_MAP,
+} from '@canvasly/shared';
 import * as Y from 'yjs';
 
 export interface DocumentChange {
@@ -17,6 +24,8 @@ export class BoardDocument {
   readonly #doc: Y.Doc;
   /** Other people write here too, so an entry can be anything. */
   readonly #map: Y.Map<unknown>;
+  readonly #settingsMap: Y.Map<unknown>;
+  #settings: BoardSettings;
   readonly #elements = new Map<string, CanvasElement>();
   readonly #listeners = new Set<(change: DocumentChange) => void>();
   // No merging by time: one transaction is one gesture, and one gesture is one step.
@@ -29,12 +38,18 @@ export class BoardDocument {
   constructor(initial: Iterable<CanvasElement> = [], doc = new Y.Doc()) {
     this.#doc = doc;
     this.#map = doc.getMap(ELEMENTS_MAP);
-    this.#history = new Y.UndoManager(this.#map, {
+    this.#settingsMap = doc.getMap(SETTINGS_MAP);
+    this.#settings = boardSettingsSchema.parse(this.#settingsMap.toJSON());
+    this.#history = new Y.UndoManager([this.#map, this.#settingsMap], {
       trackedOrigins: new Set([LOCAL]),
       captureTimeout: 0,
     });
     this.#read(this.#map.keys(), false);
     this.#map.observeDeep((events, { origin }) => this.#onChange(events, origin === LOCAL));
+    this.#settingsMap.observe(() => {
+      this.#settings = boardSettingsSchema.parse(this.#settingsMap.toJSON());
+      this.#notify({ changed: [], removed: [] });
+    });
     this.#doc.transact(() => {
       for (const element of initial) this.#write(element);
     });
@@ -45,6 +60,11 @@ export class BoardDocument {
 
   get elements(): ReadonlyMap<string, CanvasElement> {
     return this.#elements;
+  }
+
+  /** A new object when something in it changes. */
+  get settings(): BoardSettings {
+    return this.#settings;
   }
 
   get canUndo(): boolean {
@@ -60,6 +80,14 @@ export class BoardDocument {
     this.#doc.transact(() => {
       for (const element of changed) this.#write(element);
       for (const id of removed) this.#map.delete(id);
+    }, LOCAL);
+  }
+
+  /** Some settings change elements too, and that is the same step to undo. */
+  changeSettings(settings: Partial<BoardSettings>, changed: Iterable<CanvasElement> = []): void {
+    this.#doc.transact(() => {
+      for (const element of changed) this.#write(element);
+      for (const [key, value] of Object.entries(settings)) this.#settingsMap.set(key, value);
     }, LOCAL);
   }
 

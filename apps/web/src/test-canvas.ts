@@ -10,6 +10,7 @@ export function stubCanvas({ width, height }: { width: number; height: number })
     ellipse: vi.fn(),
     moveTo: vi.fn(),
     lineTo: vi.fn(),
+    quadraticCurveTo: vi.fn(),
     fill: vi.fn(),
     fillRect: vi.fn(),
     strokeRect: vi.fn(),
@@ -28,6 +29,7 @@ export function stubCanvas({ width, height }: { width: number; height: number })
       fontBoundingBoxDescent: 4,
     }),
     stroke: vi.fn(),
+    setLineDash: vi.fn(),
   };
   const prototype = HTMLCanvasElement.prototype;
   vi.spyOn(prototype, 'getContext').mockReturnValue(context as unknown as null);
@@ -39,6 +41,7 @@ export function stubCanvas({ width, height }: { width: number; height: number })
     class {
       moveTo() {}
       lineTo() {}
+      quadraticCurveTo() {}
       closePath() {}
     },
   );

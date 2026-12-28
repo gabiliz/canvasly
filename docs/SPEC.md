@@ -94,6 +94,7 @@ Browser C ─┘                          └─ Fastify instance 2 ─┘
 3. **Collaboration** — Yjs, Fastify WS, Redis, awareness/cursors, auth & roles. _Post: CRDT vs OT (diagram)._
 4. **Performance** — OffscreenCanvas worker, profiling, benchmarks. _Post: before/after FPS chart._
 5. **Polish** — offline mode, export, accessibility layer, deploy. _Post: demo GIF + lessons learned._
+6. **Look** — colors and line styles, a highlighter, curved arrows, code blocks with syntax colors, and a look for the whole board: hand-drawn or clean, corners, font, background and grid. Without images, which need file storage.
 
 ## Stretch goals
 

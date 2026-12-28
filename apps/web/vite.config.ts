@@ -20,6 +20,8 @@ export default defineConfig({
     target: 'es2022',
     rolldownOptions: { input: ['index.html', 'bench.html'] },
   },
+  // The drawing worker loads the code highlighter only when there is code.
+  worker: { format: 'es' },
   test: {
     environment: 'jsdom',
   },

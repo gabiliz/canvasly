@@ -2,7 +2,7 @@ import type { CanvasElement, RectangleElement } from '@canvasly/shared';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import * as Y from 'yjs';
 import { stubCanvas } from '../test-canvas.ts';
-import { arrow, rectangle, sticky } from '../test-elements.ts';
+import { arrow, rectangle, sticky, text } from '../test-elements.ts';
 import { screenToWorld } from './camera.ts';
 import { BoardDocument } from './document.ts';
 import { CanvasEngine } from './engine.ts';
@@ -488,4 +488,54 @@ test('a view shown on another screen has the same middle', () => {
   engine.showView({ x: 100, y: 200, zoom: 2 });
   expect(camera()).toEqual({ x: -100, y: 50, zoom: 2 });
   expect(engine.view).toEqual({ x: 100, y: 200, zoom: 2 });
+});
+
+describe('looks', () => {
+  const line: CanvasElement = { ...arrow, start: { x: 0, y: 0 }, end: { x: 200, y: 0 } };
+  // The arrow is in the middle of the screen, from (300, 300) to (500, 300).
+
+  test('dragging the middle of an arrow bends it, and almost straight is straight', () => {
+    const { board, click, drag } = setup([line]);
+    click(350, 300);
+    drag([400, 300], [400, 250]);
+    expect(board.elements.get('arrow')).toMatchObject({ bend: -0.25, start: { x: 0, y: 0 } });
+    drag([400, 250], [400, 297]);
+    expect(board.elements.get('arrow')).toMatchObject({ bend: 0 });
+    board.undo();
+    expect(board.elements.get('arrow')).toMatchObject({ bend: -0.25 });
+  });
+
+  test('another font measures the text again, in the same step', () => {
+    const wide = { ...text, width: 500, height: 25 };
+    const { board, engine } = setup([wide]);
+    engine.changeSettings({ font: 'hand' });
+    // The font cannot load here, but a promise is still in between.
+    return Promise.resolve().then(() => {
+      expect(board.settings.font).toBe('hand');
+      expect(board.elements.get('text')).toMatchObject({ width: 50 });
+      engine.undo();
+      expect(board.settings.font).toBe('sans');
+      expect(board.elements.get('text')).toMatchObject({ width: 500 });
+    });
+  });
+
+  test('a shape without a fill is dragged from its inside only when it is selected', () => {
+    const { board, drag, engine, selection } = setup(
+      SQUARES.map((each) => ({ ...each, fill: 'none' })),
+    );
+    drag([400, 300], [420, 300], { ctrlKey: true });
+    expect(selection()).toEqual([]);
+    engine.select(['middle']);
+    drag([400, 300], [420, 300], { ctrlKey: true });
+    expect(board.elements.get('middle')).toMatchObject({ x: 5_020 });
+  });
+
+  test('a highlighter keeps its brush and its style for the next stroke', () => {
+    const { drag, engine, last } = setup([]);
+    engine.setTool('highlighter');
+    engine.setStyle({ stroke: '#4ade80' });
+    drag([100, 100], [200, 120]);
+    expect(last()).toMatchObject({ type: 'freehand', brush: 'highlighter', stroke: '#4ade80' });
+    expect(engine.store.getState().tool).toBe('highlighter');
+  });
 });

@@ -59,7 +59,13 @@ export class Person {
   }
 
   async open(boardId: string): Promise<void> {
-    await this.page.goto(`/boards/${boardId}`);
+    const go = () => this.page.goto(`/boards/${boardId}`);
+    // Chrome drops what it is loading when a network of the machine changes, and on Linux starting
+    // the containers of an earlier test does that. Any other error is a failure.
+    await go().catch((error) => {
+      if (!String(error).includes('ERR_NETWORK_CHANGED')) throw error;
+      return go();
+    });
     await this.expectStatus('Connected');
   }
 

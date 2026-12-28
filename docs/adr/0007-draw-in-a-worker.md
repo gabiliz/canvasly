@@ -32,5 +32,5 @@ Draw in a worker when the browser can, and on the main thread otherwise.
 - What the DOM draws on top, such as the text editor and other people's cursors, can be a frame ahead of the canvas while panning. We have not measured this.
 - Text on the canvas looks slightly heavier in Chrome on macOS, because a worker does not see the page's `font-smoothing`. The layout is the same.
 - A canvas can go to a worker only once, so every engine gets new ones. That is why `CanvasView` creates them outside of React.
-- A web font would have to be loaded in the worker too. Today the board uses the fonts of the system.
+- A web font has to be loaded in the worker too. The board has had some since [ADR 0011](0011-board-look.md).
 - We only measured on one fast computer. We expect the free main thread to matter more on slower ones, but have no number for it.

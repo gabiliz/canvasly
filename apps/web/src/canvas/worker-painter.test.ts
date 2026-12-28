@@ -4,7 +4,12 @@ import { ellipse, rectangle } from '../test-elements.ts';
 import type { Frame } from './painter.ts';
 import { type PaintRequest, WorkerPainter } from './worker-painter.ts';
 
-const style = { fontFamily: 'sans-serif', textColor: '#000', gridColor: '#000' };
+const style = {
+  textColor: '#000',
+  gridColor: '#000',
+  gridMajor: false,
+  look: { sketch: false, radius: 0 },
+};
 const frame = (x: number, overrides: Partial<Frame> = {}): Frame => ({
   size: { width: 800, height: 600 },
   pixelRatio: 1,
@@ -17,11 +22,17 @@ const frame = (x: number, overrides: Partial<Frame> = {}): Frame => ({
     handles: [],
     marquee: null,
     guides: [],
-    style: { accent: '', guide: '', handleFill: '' },
+    style: { accent: '', guide: '', handleFill: '', look: { sketch: false, radius: 0 } },
   },
   ...overrides,
 });
-const elementsFrame = { style, grid: false, editingId: null };
+const elementsFrame = {
+  style,
+  grid: false,
+  editingId: null,
+  font: 'sans' as const,
+  sansFont: 'Inter',
+};
 
 function setup() {
   const worker = {

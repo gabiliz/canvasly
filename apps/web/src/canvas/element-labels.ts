@@ -1,5 +1,5 @@
 import type { CanvasElement } from '@canvasly/shared';
-import { isBox } from './elements.ts';
+import { isBox, isHighlighter } from './elements.ts';
 
 const NAMES: Record<CanvasElement['type'], string> = {
   rectangle: 'Rectangle',
@@ -7,6 +7,7 @@ const NAMES: Record<CanvasElement['type'], string> = {
   arrow: 'Arrow',
   freehand: 'Drawing',
   text: 'Text',
+  code: 'Code',
   sticky: 'Sticky note',
 };
 /** Enough of a long note to know which one an arrow points at. */
@@ -30,7 +31,7 @@ function describeEnd(id: string | null, elements: Elements): string {
 }
 
 function nameWithText(element: CanvasElement, maxLength = Number.POSITIVE_INFINITY): string {
-  const name = NAMES[element.type];
+  const name = isHighlighter(element) ? 'Highlight' : NAMES[element.type];
   if (!('text' in element)) return name;
   const text = element.text.trim().replace(/\s+/g, ' ');
   if (text === '') return `${name}, empty`;

@@ -1,5 +1,6 @@
 import type { CanvasElement } from '@canvasly/shared';
-import { ARROW_STROKE } from './gestures.ts';
+import { seededRandom } from './shapes.ts';
+import { DEFAULT_STYLES } from './styles.ts';
 
 const PALETTE = [
   { fill: '#bfdbfe', stroke: '#2563eb' },
@@ -31,21 +32,10 @@ export function createDemoScene(count: number): CanvasElement[] {
         end: { x: x + width, y: y + (random() - 0.5) * 2 * height },
         startBinding: null,
         endBinding: null,
-        stroke: ARROW_STROKE,
+        stroke: DEFAULT_STYLES.arrow.stroke,
       };
     const colors = PALETTE[Math.floor(random() * PALETTE.length)] ?? PALETTE[0];
     const type = kind === 0 ? 'rectangle' : 'ellipse';
     return { id, z: index, type, x, y, width, height, rotation: 0, ...colors };
   });
-}
-
-/** Mulberry32, because `Math.random` cannot be seeded. */
-function seededRandom(seed: number): () => number {
-  let state = seed;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
-  };
 }

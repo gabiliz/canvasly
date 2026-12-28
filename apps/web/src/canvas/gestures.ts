@@ -1,7 +1,7 @@
-import type { ArrowElement, CanvasElement } from '@canvasly/shared';
+import type { ArrowElement, CanvasElement, FreehandElement } from '@canvasly/shared';
 import { canBind, releaseBindings } from './bindings.ts';
 import { type Box, boxCenter, isBox, shapeBounds } from './elements.ts';
-import { type Bounds, boundsOfPoints, type Point, unionBounds } from './geometry.ts';
+import { type Bounds, boundsOfPoints, clamp, type Point, unionBounds } from './geometry.ts';
 import type { Gesture, Pointer } from './machine.ts';
 import type { Scene } from './scene.ts';
 import {
@@ -13,6 +13,7 @@ import {
   snapToElements,
   snapToGrid,
 } from './snapping.ts';
+import type { ToolStyles } from './styles.ts';
 import {
   keepsAspect,
   RESIZE_HANDLES,
@@ -23,16 +24,11 @@ import {
 } from './transform.ts';
 
 const SNAP_DISTANCE = 6;
+/** What `elementSchema` accepts. */
+const MAX_BEND = 5;
 const ROTATION_STEP = Math.PI / 12;
 const SHAPE_SIZE = { width: 140, height: 90 };
 const STICKY_SIZE = { width: 200, height: 200 };
-const SHAPE_COLORS = {
-  rectangle: { fill: '#bfdbfe', stroke: '#2563eb' },
-  ellipse: { fill: '#bbf7d0', stroke: '#16a34a' },
-} as const;
-const STICKY_FILL = '#fde68a';
-const FREEHAND_STROKE = '#7c3aed';
-export const ARROW_STROKE = '#8b93a1';
 
 /** What was true when the gesture started. Every frame starts over from here. */
 export interface GestureContext {
@@ -46,6 +42,7 @@ export interface GestureContext {
   readonly scene: Scene;
   /** Identity of the element being drawn. */
   readonly newElement: { readonly id: string; readonly z: number };
+  readonly styles: ToolStyles;
 }
 
 export interface GestureResult {
@@ -78,6 +75,10 @@ export function runGesture(gesture: Gesture, context: GestureContext): GestureRe
       return arrow?.type === 'arrow'
         ? connect(arrow, gesture.end, gesture.current, context)
         : NOTHING;
+    }
+    case 'bending': {
+      const [arrow] = context.elements;
+      return arrow?.type === 'arrow' ? bend(arrow, gesture.current, context) : NOTHING;
     }
     case 'drawing':
       return draw(gesture, context);
@@ -178,6 +179,24 @@ function connect(
   return { ...NOTHING, elements: [changed], bindTarget: target };
 }
 
+/** The arrow passes under the pointer, or is straight again when that is close enough. */
+function bend(
+  arrow: ArrowElement,
+  { world, mod }: Pointer,
+  { zoom }: GestureContext,
+): GestureResult {
+  const { start, end } = arrow;
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const length = Math.hypot(dx, dy);
+  if (length === 0) return NOTHING;
+  const fromMiddle = { x: world.x - (start.x + end.x) / 2, y: world.y - (start.y + end.y) / 2 };
+  const distance = (fromMiddle.y * dx - fromMiddle.x * dy) / length;
+  const isStraight = !mod && Math.abs(distance) < SNAP_DISTANCE / zoom;
+  const bend = isStraight ? 0 : clamp(distance / length, -MAX_BEND, MAX_BEND);
+  return { ...NOTHING, elements: [{ ...arrow, bend }] };
+}
+
 /** Both ends on the same element would leave an arrow of no length. */
 function bindTargetAt(
   { world, mod }: Pointer,
@@ -185,7 +204,7 @@ function bindTargetAt(
   other: string | null,
 ): string | null {
   if (mod) return null;
-  const hit = scene.hitTest(world, 0, canBind);
+  const hit = scene.hitTest(world, 0, canBind, true);
   return hit && hit.id !== other ? hit.id : null;
 }
 
@@ -198,12 +217,14 @@ function draw(
   context: GestureContext,
 ): GestureResult {
   const { tool, start, current, moved, path } = gesture;
-  const { newElement } = context;
+  const { newElement, styles } = context;
   switch (tool) {
     case 'text':
+    case 'code':
       // Starts empty where the pointer is released. Typing gives it a size.
       return NOTHING;
-    case 'freehand': {
+    case 'freehand':
+    case 'highlighter': {
       const bounds = boundsOfPoints(path);
       if (!bounds) return NOTHING;
       const width = bounds.maxX - bounds.minX;
@@ -213,10 +234,9 @@ function draw(
         y: height === 0 ? 0 : (point.y - bounds.minY) / height,
       }));
       const box = { x: bounds.minX, y: bounds.minY, width, height, rotation: 0 };
-      return {
-        ...NOTHING,
-        elements: [{ ...newElement, type: 'freehand', ...box, points, stroke: FREEHAND_STROKE }],
-      };
+      const brush = tool === 'highlighter' ? tool : 'pen';
+      const stroke = { ...newElement, type: 'freehand', ...box, points, ...styles[tool], brush };
+      return { ...NOTHING, elements: [stroke as FreehandElement] };
     }
     case 'arrow': {
       if (!moved) return NOTHING;
@@ -228,7 +248,7 @@ function draw(
         end: current.world,
         startBinding,
         endBinding: null,
-        stroke: ARROW_STROKE,
+        ...styles.arrow,
       };
       return connect(arrow, 'end', current, context);
     }
@@ -236,8 +256,8 @@ function draw(
       const { box, guides } = drawBox(gesture, context);
       const element: CanvasElement =
         tool === 'sticky'
-          ? { ...newElement, type: 'sticky', ...box, fill: STICKY_FILL, text: '' }
-          : { ...newElement, type: tool, ...box, ...SHAPE_COLORS[tool] };
+          ? { ...newElement, type: 'sticky', ...box, ...styles.sticky, text: '' }
+          : { ...newElement, type: tool, ...box, ...styles[tool] };
       return { ...NOTHING, elements: [element], guides };
     }
   }

@@ -173,8 +173,8 @@
   gap: var(--forge-space-2);
   align-items: center;
   box-sizing: border-box;
-  /* The space beside the toolbar, which is 26rem wide and in the middle. */
-  max-inline-size: calc(50vw - 15rem);
+  /* The space beside the toolbar, which is 32rem wide and in the middle. */
+  max-inline-size: calc(50vw - 18rem);
   padding: var(--forge-space-1);
   border: 1px solid var(--forge-color-border-default);
   border-radius: var(--forge-radius-lg);
