@@ -41,6 +41,7 @@ const CURVES = [
   { value: -0.25, label: 'Curved to the left', path: 'M5 12Q16 0 27 12' },
   { value: 0.25, label: 'Curved to the right', path: 'M5 4Q16 16 27 4' },
 ];
+const RIGHT_ANGLES = 'M5 13h11v-10h11';
 
 /** Drawn at the end of a line. */
 const HEADS: readonly { value: Head; label: string; path: string; filled?: string }[] = [
@@ -176,10 +177,21 @@ export function StylePanel({ engine, onFocusLost }: StylePanelProps) {
                     label={label}
                     width={2}
                     path={path}
-                    pressed={style.bend !== undefined && Math.sign(style.bend) === Math.sign(value)}
-                    onClick={() => set({ bend: value })}
+                    pressed={
+                      style.route === null &&
+                      style.bend !== undefined &&
+                      Math.sign(style.bend) === Math.sign(value)
+                    }
+                    onClick={() => set({ bend: value, route: null })}
                   />
                 ))}
+                <LineOption
+                  label="Right angles"
+                  width={2}
+                  path={RIGHT_ANGLES}
+                  pressed={style.route === 'elbow'}
+                  onClick={() => set({ route: 'elbow' })}
+                />
               </div>
             </fieldset>
           )}
