@@ -3,6 +3,8 @@ import {
   type Command,
   type Event,
   IDLE,
+  isEditing,
+  isGesture,
   type Pointer,
   type State,
   type Target,
@@ -168,5 +170,29 @@ describe('the eraser', () => {
   test('cancelling finishes nothing, and it does not win over panning', () => {
     expect(run(press, move(at(50)), { type: 'cancel' }, up(at(50))).commands).toEqual([]);
     expect(run(down(canvas, at(0), 'eraser', true)).state.type).toBe('panning');
+  });
+});
+
+describe('two fingers', () => {
+  const pinch: Event = { type: 'pinch' };
+
+  test('nothing starts until all of the fingers are lifted', () => {
+    const { state, commands } = run(
+      pinch,
+      down(element(false)),
+      move(at(50)),
+      up(at(50)),
+      nudge(5),
+      pinch,
+    );
+    expect(state).toEqual({ type: 'pinching' });
+    expect(commands).toEqual([]);
+    expect(isGesture(state)).toBe(false);
+    expect(isEditing(state)).toBe(false);
+    expect(run(pinch, { type: 'cancel' }).state).toBe(IDLE);
+  });
+
+  test('do not take over a gesture that was not cancelled', () => {
+    expect(run(down(canvas), move(at(50)), pinch).state.type).toBe('marquee');
   });
 });

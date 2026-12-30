@@ -70,6 +70,8 @@ export type Gesture =
 export type State =
   | { readonly type: 'idle' }
   | { readonly type: 'panning'; readonly last: Point }
+  /** Two fingers move the camera, and from then on nothing starts until all of them are lifted. */
+  | { readonly type: 'pinching' }
   /** The button is down, but it is not yet clear if this is a click or a drag. */
   | { readonly type: 'pressing'; readonly start: Pointer; readonly target: Target }
   | { readonly type: 'editing'; readonly element: EditableElement; readonly isNew: boolean }
@@ -90,6 +92,8 @@ export type Event =
       readonly path: readonly Point[];
     }
   | { readonly type: 'up'; readonly pointer: Pointer }
+  /** There are two fingers. What the first one started has to be cancelled before. */
+  | { readonly type: 'pinch' }
   | { readonly type: 'edit'; readonly element: EditableElement; readonly isNew: boolean }
   | { readonly type: 'input'; readonly element: EditableElement }
   /** An arrow key moves the selection, by a distance in world units. */
@@ -137,7 +141,7 @@ export function isArrowTool(tool: Tool): tool is ArrowTool {
 }
 
 export function isGesture(state: State): state is Gesture {
-  return !['idle', 'panning', 'pressing', 'editing'].includes(state.type);
+  return !['idle', 'panning', 'pinching', 'pressing', 'editing'].includes(state.type);
 }
 
 /** Whether the state is on its way to change an element. A marquee only selects. */
@@ -154,6 +158,7 @@ export function transition(state: State, event: Event): Transition {
   switch (state.type) {
     case 'idle':
       if (event.type === 'down') return press(event);
+      if (event.type === 'pinch') return to({ type: 'pinching' });
       if (event.type === 'edit')
         return to({ type: 'editing', element: event.element, isNew: event.isNew });
       if (event.type === 'nudge')
@@ -169,6 +174,9 @@ export function transition(state: State, event: Event): Transition {
         const delta = { x: screen.x - state.last.x, y: screen.y - state.last.y };
         return to({ type: 'panning', last: screen }, { type: 'pan', delta });
       }
+      return to(state);
+
+    case 'pinching':
       return to(state);
 
     case 'editing':
