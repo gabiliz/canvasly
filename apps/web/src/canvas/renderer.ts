@@ -224,7 +224,7 @@ function drawArrow(context: Context2D, element: ArrowElement, style: SceneStyle)
   }
   if (gap) clipAround(context, element, gap, style.measure);
   context.beginPath();
-  traceArrowLine(context, element);
+  traceArrowLine(context, element, style.look);
   // A dashed head would not look like one.
   if (gap || isDashed(element)) {
     strokeLine(context, element);
@@ -693,7 +693,7 @@ export function drawOverlay(
     if (gap && highlighted.type === 'arrow') {
       clipAround(context, highlighted, gap, style.measure);
       context.beginPath();
-      traceArrowLine(context, highlighted);
+      traceArrowLine(context, highlighted, style.look);
       context.stroke();
       context.restore();
       context.beginPath();

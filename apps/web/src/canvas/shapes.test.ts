@@ -1,6 +1,7 @@
-import { boardSettingsSchema } from '@canvasly/shared';
-import { expect, test } from 'vitest';
-import { arrow, ellipse, rectangle } from '../test-elements.ts';
+import { type ArrowElement, boardSettingsSchema } from '@canvasly/shared';
+import { describe, expect, test } from 'vitest';
+import { arrow, elbow, ellipse, rectangle } from '../test-elements.ts';
+import { resolveArrow } from './bindings.ts';
 import { arrowPoints } from './elements.ts';
 import { distanceToSegment } from './geometry.ts';
 import { lookOf, type PathSink, traceArrowLine, tracePath, traceSketch } from './shapes.ts';
@@ -175,4 +176,76 @@ test('drawn by hand, a line does not go past a bar', () => {
       expect(x).toBeGreaterThanOrEqual(0);
       expect(x).toBeLessThanOrEqual(100);
     }
+});
+
+describe('right angles', () => {
+  /** From (0, 0) to (200, step), in three pieces, between two shapes that are 208 apart. */
+  const stepped = (step: number, more: Partial<ArrowElement> = {}): ArrowElement =>
+    resolveArrow({ ...elbow, ...more }, (id) => ({
+      ...rectangle,
+      x: id === 'from' ? -104 : 204,
+      y: id === 'from' ? -60 : step - 60,
+      height: 120,
+    }));
+
+  test('without round corners, only passes through its corners', () => {
+    const path = new Recorder();
+    traceArrowLine(path, stepped(10));
+    expect(path.points).toEqual([
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 10 },
+      { x: 200, y: 10 },
+    ]);
+  });
+
+  test.each([
+    [12, 80, 12],
+    // Never more than half of the piece next to it, or than what people can click.
+    [12, 10, 5],
+    [32, 80, 40],
+  ])('corners of %d on a piece of %d take at most %d', (radius, step, most) => {
+    const path = new Recorder();
+    traceArrowLine(path, stepped(step), { ...look, radius });
+    const taken = path.points
+      .filter(({ x }) => x === 100)
+      .map(({ y }) => Math.min(Math.abs(y), Math.abs(y - step)));
+    expect(taken).toHaveLength(2);
+    for (const each of taken) {
+      expect(each).toBeGreaterThan(0);
+      expect(each).toBeLessThanOrEqual(most);
+    }
+  });
+
+  test('a corner leaves the head its room', () => {
+    // The last piece is 20, and its head takes 14.
+    const short = { ...arrow, route: 'elbow', end: { x: 100, y: 20 } } as const;
+    const path = new Recorder();
+    traceArrowLine(path, short, { ...look, radius: 32 });
+    expect(Math.min(...path.points.filter(({ x }) => x === 100).map(({ y }) => y))).toBeCloseTo(6);
+  });
+
+  test.each([0, 32])('by hand, stays close to the path, with corners of %d', (radius) => {
+    for (const more of [{}, { startHead: 'bar', endHead: 'triangle' }] as const) {
+      const element = stepped(80, more);
+      const line = arrowPoints(element);
+      const { points, lines } = sketch(element, radius);
+      for (const point of points) {
+        const away = line.map((to, index) => distanceToSegment(point, line[index - 1] ?? to, to));
+        expect(Math.min(...away)).toBeLessThan(6);
+      }
+      // Twice, and with square corners each piece is a line.
+      expect(lines).toBe(radius === 0 ? 6 : 2);
+    }
+  });
+
+  test('a filled head covers the end of the line, which does not turn', () => {
+    const path = new Recorder();
+    traceArrowLine(path, stepped(80, { startHead: 'dot', endHead: 'triangle', strokeWidth: 8 }));
+    const [first, , , last] = path.points;
+    expect(first?.y).toBe(0);
+    expect(first?.x).toBeGreaterThan(8);
+    expect(last?.y).toBe(80);
+    expect(last?.x).toBeLessThan(180);
+  });
 });

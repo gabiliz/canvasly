@@ -1,7 +1,6 @@
 import type { CanvasElement } from '@canvasly/shared';
 import { createStore } from 'zustand/vanilla';
 import { boundsWithText } from './arrow-label.ts';
-import { releaseBindings } from './bindings.ts';
 import {
   BOARD_FILE_EXTENSION,
   BoardFileError,
@@ -277,8 +276,7 @@ async function toPng(
   measure: MeasureText,
 ): Promise<Blob> {
   // The arrows are already resolved, and what they point at may not be in the selection.
-  const released = elements.map((element) => releaseBindings(element, new Set()));
-  const scene = new Scene(released, measure);
+  const scene = new Scene(elements, measure, true);
   const style = { fontFamily, textColor, gridColor: '', gridMajor: false, look, measure };
   // Browsers do not say what their limit is, and it can also depend on the memory that is left.
   for (let scale = pngScale(bounds); scale >= MIN_ZOOM; scale /= 2) {

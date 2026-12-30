@@ -13,6 +13,7 @@ import {
   arrowControl,
   arrowDot,
   arrowHead,
+  arrowPoints,
   arrowStops,
   type Box,
   type Curve,
@@ -23,10 +24,13 @@ import {
   hasFilledHead,
   hasPoints,
   headOf,
+  headRoom,
   isDiamond,
+  isElbow,
   isFilledHead,
   isHighlighter,
   shortenedCurves,
+  shortenedStops,
   strokeWidthOf,
 } from './elements.ts';
 import { distance, type Point } from './geometry.ts';
@@ -57,11 +61,8 @@ export const lookOf = ({ lines, corners }: BoardSettings): Look => ({
 });
 
 /** The outline of a shape or a note, or the line and the heads of an arrow, before rotating. */
-export function tracePath(
-  path: PathSink,
-  element: CanvasElement,
-  { radius, codeRadius }: Look,
-): void {
+export function tracePath(path: PathSink, element: CanvasElement, look: Look): void {
+  const { radius, codeRadius } = look;
   switch (element.type) {
     case 'ellipse': {
       const radiusX = element.width / 2;
@@ -70,7 +71,7 @@ export function tracePath(
       break;
     }
     case 'arrow':
-      traceArrowLine(path, element);
+      traceArrowLine(path, element, look);
       traceOpenHeads(path, element);
       traceFilledHeads(path, element);
       break;
@@ -156,8 +157,16 @@ const between = (from: Point, to: Point, share: number): Point => ({
 const cornerOf = ({ width, height }: Box, radius: number) =>
   Math.min(radius, width / 2, height / 2);
 
-export function traceArrowLine(path: PathSink, arrow: ArrowElement): void {
+export function traceArrowLine(
+  path: PathSink,
+  arrow: ArrowElement,
+  { radius }: Look = SQUARE_LOOK,
+): void {
   const { start, end } = arrow;
+  if (isElbow(arrow)) {
+    traceElbow(path, elbowSides(arrow, radius));
+    return;
+  }
   if (hasFilledHead(arrow) || hasPoints(arrow)) {
     traceCurves(
       path,
@@ -170,6 +179,56 @@ export function traceArrowLine(path: PathSink, arrow: ArrowElement): void {
   if (control) path.quadraticCurveTo(control.x, control.y, end.x, end.y);
   else path.lineTo(end.x, end.y);
 }
+
+const SQUARE_LOOK: Look = { sketch: false, radius: 0, codeRadius: 0 };
+
+/**
+ * Rounder than this, a corner would be too far from where the path turns, which is what people click
+ * on and what shows when the arrow is selected.
+ */
+const ELBOW_RADIUS = 16;
+
+/**
+ * The straight parts of an arrow with right angles. A corner takes up to half of the pieces next to
+ * it, and nothing of what a head needs.
+ */
+function elbowSides(arrow: ArrowElement, radius: number, barGap = 0): readonly Side[] {
+  const stops = arrowPoints(arrow);
+  const drawn = shortenedStops(arrow, barGap);
+  const last = stops.length - 1;
+  /** Of the piece that ends at this stop. */
+  const roomIn = (index: number) => {
+    const length = distance(stops[index - 1] as Point, stops[index] as Point);
+    const heads =
+      (index === 1 ? headRoom(arrow, 'start') : 0) + (index === last ? headRoom(arrow, 'end') : 0);
+    return Math.max(0, Math.min(length / 2, length - heads));
+  };
+  const cornerAt = (index: number) =>
+    index === 0 || index === last
+      ? 0
+      : Math.min(radius, ELBOW_RADIUS, roomIn(index), roomIn(index + 1));
+  return drawn.slice(1).map((corner, index) => {
+    const from = drawn[index] as Point;
+    const length = distance(from, corner);
+    const [before, after] = [cornerAt(index), cornerAt(index + 1)];
+    return {
+      from: before === 0 ? from : between(from, corner, before / length),
+      to: after === 0 ? corner : between(corner, from, after / length),
+      corner,
+    };
+  });
+}
+
+function traceElbow(path: PathSink, sides: readonly Side[]): void {
+  sides.forEach(({ from, to }, index) => {
+    const corner = sides[index - 1]?.corner;
+    if (!corner) path.moveTo(from.x, from.y);
+    else if (!isSamePoint(corner, from)) path.quadraticCurveTo(corner.x, corner.y, from.x, from.y);
+    path.lineTo(to.x, to.y);
+  });
+}
+
+const isSamePoint = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
 
 function traceCurves(path: PathSink, curves: readonly Curve[]): void {
   curves.forEach(({ from, control1, control2, to }, index) => {
@@ -268,7 +327,7 @@ export function traceSketch(path: PathSink, element: SketchedElement, { radius }
         sketchEllipse(path, element, random);
         break;
       case 'arrow':
-        sketchArrow(path, element, random);
+        sketchArrow(path, element, radius, random);
         break;
     }
   }
@@ -322,12 +381,17 @@ const missFor = (length: number) => Math.min(MISS, length / 15);
 
 /** A slightly bent line, whose ends are not exactly where they should be. */
 function sketchLine(path: PathSink, from: Point, to: Point, random: Random): void {
-  const miss = missFor(Math.hypot(to.x - from.x, to.y - from.y));
+  const start = near(from, missFor(distance(from, to)), random);
+  path.moveTo(start.x, start.y);
+  sketchTo(path, from, to, random);
+}
+
+/** The rest of that line, from where the pen already is. */
+function sketchTo(path: PathSink, from: Point, to: Point, random: Random): void {
+  const miss = missFor(distance(from, to));
   const middle = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
-  const start = near(from, miss, random);
   const control = near(middle, 2 * miss, random);
   const end = near(to, miss, random);
-  path.moveTo(start.x, start.y);
   path.quadraticCurveTo(control.x, control.y, end.x, end.y);
 }
 
@@ -393,8 +457,12 @@ function sketchEllipse(path: PathSink, box: Box, random: Random): void {
   });
 }
 
-function sketchArrow(path: PathSink, arrow: ArrowElement, random: Random): void {
+function sketchArrow(path: PathSink, arrow: ArrowElement, radius: number, random: Random): void {
   const { start, end } = arrow;
+  if (isElbow(arrow)) {
+    sketchElbow(path, elbowSides(arrow, radius, MISS), random);
+    return;
+  }
   if (hasFilledHead(arrow) || hasBar(arrow)) {
     traceCurves(path, sketchCurves(shortenedCurves(arrow, MISS), random));
     return;
@@ -419,6 +487,21 @@ function sketchArrow(path: PathSink, arrow: ArrowElement, random: Random): void 
   const to = near(end, miss, random);
   path.moveTo(from.x, from.y);
   path.quadraticCurveTo(through.x, through.y, to.x, to.y);
+}
+
+/** As the sides of a box: one line for each piece, or without lifting the pen at round corners. */
+function sketchElbow(path: PathSink, sides: readonly Side[], random: Random): void {
+  let corner: Point | null = null;
+  for (const { from, to, corner: next } of sides) {
+    if (corner === null || isSamePoint(corner, from)) sketchLine(path, from, to, random);
+    else {
+      const miss = missFor(distance(from, to));
+      const start = near(from, miss, random);
+      path.quadraticCurveTo(corner.x, corner.y, start.x, start.y);
+      sketchTo(path, from, to, random);
+    }
+    corner = next;
+  }
 }
 
 /** Misses where the curves meet, which takes the control points along so that there are no corners. */

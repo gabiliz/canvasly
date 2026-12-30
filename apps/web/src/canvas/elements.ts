@@ -5,6 +5,7 @@ import type {
   EllipseElement,
   RectangleElement,
 } from '@canvasly/shared';
+import { elbowPath, freeEnd } from './elbow.ts';
 import {
   type Bounds,
   boundsOfPoints,
@@ -133,18 +134,57 @@ function beside(start: Point, end: Point, bend: number): Point {
   };
 }
 
-export function hasPoints({ points }: ArrowElement): boolean {
-  return points !== undefined && points.length > 0;
+/** Whether the arrow passes through its points. With right angles they are there and do not count. */
+export function hasPoints(arrow: ArrowElement): boolean {
+  return !isElbow(arrow) && arrow.points !== undefined && arrow.points.length > 0;
 }
 
-/** The control point of an arrow with a bend, or `null` for one that is straight or has points. */
+/** An arrow with right angles. */
+export function isElbow({ route }: ArrowElement): boolean {
+  return route === 'elbow';
+}
+
+/** Space between an arrow and the outline of the element it is attached to. */
+export const ARROW_GAP = 4;
+
+/**
+ * The paths of the arrows with right angles, both ends included. They are next to the arrows and not
+ * in them, so they cannot reach the document, the clipboard or a file, and a changed copy of an arrow
+ * never has the path from before.
+ */
+const elbows = new WeakMap<ArrowElement, readonly Point[]>();
+
+/** For an arrow that was just resolved, because only then are its elements known. */
+export function keepElbow(arrow: ArrowElement, path: readonly Point[]): void {
+  elbows.set(arrow, path);
+}
+
+/** The start, the corners and the end. An arrow that nobody resolved goes between its own ends. */
+export function elbowStops(arrow: ArrowElement): readonly Point[] {
+  const known = elbows.get(arrow);
+  if (known) return known;
+  const path = elbowPath(freeEnd(arrow.start), freeEnd(arrow.end), elbowSizes(arrow));
+  elbows.set(arrow, path);
+  return path;
+}
+
+/** The path is the same with any head, so that choosing another one does not move the arrow. */
+export function elbowSizes(arrow: ArrowElement): { gap: number; head: number } {
+  return { gap: ARROW_GAP, head: headLength(arrow) };
+}
+
+/** The control point of an arrow with a bend, or `null` for one that has none or does not use it. */
 export function arrowControl(arrow: ArrowElement): Point | null {
   const { start, end, bend = 0 } = arrow;
-  return bend === 0 || hasPoints(arrow) ? null : beside(start, end, 2 * bend);
+  return bend === 0 || isElbow(arrow) || hasPoints(arrow) ? null : beside(start, end, 2 * bend);
 }
 
 /** Where the arrow goes when it leaves its start, and where it comes from when it gets to its end. */
 export function arrowNeighbors(arrow: ArrowElement): { afterStart: Point; beforeEnd: Point } {
+  if (isElbow(arrow)) {
+    const stops = elbowStops(arrow);
+    return { afterStart: stops[1] ?? arrow.end, beforeEnd: stops.at(-2) ?? arrow.start };
+  }
   const { start, end, points = [] } = arrow;
   const control = arrowControl(arrow);
   return {
@@ -187,6 +227,8 @@ export function arrowStops({ start, end, points = [] }: ArrowElement): readonly 
 /** The parts of an arrow between its points, each with the place where a new one can be made. */
 export function arrowPieces(arrow: ArrowElement): readonly { middle: Point; length: number }[] {
   const { start, end, bend = 0 } = arrow;
+  // It decides by itself where it goes.
+  if (isElbow(arrow)) return [];
   if (!hasPoints(arrow))
     return [{ middle: beside(start, end, bend), length: distance(start, end) }];
   return curvesThrough(arrowStops(arrow)).map((curve) => {
@@ -219,6 +261,7 @@ const CURVE_STEPS = 24;
 /** The line of an arrow as straight pieces, short enough to look like the curve. */
 export function arrowPoints(arrow: ArrowElement): readonly Point[] {
   const { start, end } = arrow;
+  if (isElbow(arrow)) return elbowStops(arrow);
   if (hasPoints(arrow))
     return [
       start,
@@ -238,6 +281,11 @@ export function arrowPoints(arrow: ArrowElement): readonly Point[] {
   });
 }
 
+/** How long a head can be. A thick line would cover a small one. */
+function headLength(arrow: ArrowElement): number {
+  return ARROW_HEAD_LENGTH + 2 * Math.max(0, strokeWidthOf(arrow) - STROKE_WIDTH);
+}
+
 /** Where a head is, which way it points and how long it is. */
 function placeHead(arrow: ArrowElement, at: ArrowEnd): { tip: Point; angle: number; size: number } {
   const isEnd = at === 'end';
@@ -245,14 +293,14 @@ function placeHead(arrow: ArrowElement, at: ArrowEnd): { tip: Point; angle: numb
   const tip = isEnd ? arrow.end : arrow.start;
   let from = isEnd ? neighbors.beforeEnd : neighbors.afterStart;
   const other = isEnd ? arrow.start : arrow.end;
-  // A thick line would cover a small head.
-  const longest = ARROW_HEAD_LENGTH + 2 * Math.max(0, strokeWidthOf(arrow) - STROKE_WIDTH);
-  const room = distance(hasPoints(arrow) ? from : other, tip);
+  const turns = isElbow(arrow) && elbowStops(arrow).length > 2;
+  const room = distance(turns || hasPoints(arrow) ? from : other, tip);
   // The one that boards always had can be as long as the arrow. The others leave some of the line.
   const isAlone = headOf(arrow, 'start') === 'none' && headOf(arrow, 'end') === 'arrow';
-  const size = Math.min(longest, isAlone ? room : room / 2);
+  // With a corner between them, each head has a piece of its own.
+  const size = Math.min(headLength(arrow), isAlone || turns ? room : room / 2);
   const head = headOf(arrow, at);
-  if (isFilledHead(head) && (arrow.bend || hasPoints(arrow))) {
+  if (isFilledHead(head) && (arrowControl(arrow) || hasPoints(arrow))) {
     // Towards where the line goes into it, or the line of a tight curve would come out at a side.
     const curve = allCurves(arrow).at(isEnd ? -1 : 0);
     if (curve) from = pointOnCurve(curve, placeAt(curve, isEnd ? 1 : 0, depthOf(head, size)));
@@ -335,6 +383,29 @@ export function shortenedCurves(arrow: ArrowElement, barGap = 0): readonly Curve
   return curves;
 }
 
+/** The same for right angles, where only the first and the last piece get shorter. */
+export function shortenedStops(arrow: ArrowElement, barGap = 0): readonly Point[] {
+  const stops = [...elbowStops(arrow)];
+  const { afterStart, beforeEnd } = arrowNeighbors(arrow);
+  const cut = (at: ArrowEnd, towards: Point): Point => {
+    const { tip, angle } = placeHead(arrow, at);
+    const length = coveredBy(arrow, at, barGap);
+    return length === 0 ? tip : closer(tip, towards, behind(tip, angle, length));
+  };
+  stops[0] = cut('start', afterStart);
+  stops[stops.length - 1] = cut('end', beforeEnd);
+  return stops;
+}
+
+/** Rounding must not turn a piece, so it stays on its line. */
+const closer = (tip: Point, towards: Point, point: Point): Point =>
+  tip.x === towards.x ? { x: tip.x, y: point.y } : { x: point.x, y: tip.y };
+
+/** The part of the first or the last piece that a head needs, where the line cannot turn. */
+export function headRoom(arrow: ArrowElement, at: ArrowEnd): number {
+  return headOf(arrow, at) === 'none' ? 0 : placeHead(arrow, at).size;
+}
+
 function allCurves(arrow: ArrowElement): readonly Curve[] {
   if (hasPoints(arrow)) return curvesThrough(arrowStops(arrow));
   const { start, end } = arrow;
@@ -390,7 +461,8 @@ function cutCurve(curve: Curve, first: number, last: number): Curve {
 export function shapeBounds(element: CanvasElement): Bounds {
   if (element.type === 'arrow') {
     // Dragging measures every arrow on every frame, so the straight ones take the short way.
-    if (element.bend || hasPoints(element)) return boundsOfPoints(arrowPoints(element)) as Bounds;
+    if (isElbow(element) || element.bend || hasPoints(element))
+      return boundsOfPoints(arrowPoints(element)) as Bounds;
     const { start, end } = element;
     return {
       minX: Math.min(start.x, end.x),

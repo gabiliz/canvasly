@@ -2,10 +2,11 @@ import type { BoardSettings, CanvasElement } from '@canvasly/shared';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { stubCanvas } from '../test-canvas.ts';
-import { arrow, rectangle, sticky, text } from '../test-elements.ts';
+import { arrow, elbow, rectangle, sticky, text } from '../test-elements.ts';
 import { CanvasView } from './canvas-view.tsx';
 import { COMMANDS, isEnabled } from './commands.ts';
 import { BoardDocument } from './document.ts';
+import { arrowPoints } from './elements.ts';
 import { CanvasEngine } from './engine.ts';
 import {
   boardNotice,
@@ -117,6 +118,35 @@ test('exports only the selection, with its arrows where they are on the board', 
   expect(paths).toHaveLength(1);
   // It stops before the rectangle, and not at the `end` that is stored.
   expect(paths[0]?.getAttribute('d')).toMatch(/^M0 25L296 25M/);
+});
+
+test.each([
+  ['the whole board', ['from', 'to', 'elbow']],
+  ['only the arrow', ['elbow']],
+])('right angles are the same in a PNG, in an SVG and on the screen: %s', async (_, selected) => {
+  // So close to each other that the arrow goes under them, which it only knows from the two.
+  const from = { ...rectangle, id: 'from' };
+  const engine = open([from, { ...from, id: 'to', x: 110 }, { ...elbow, z: 1 }]);
+  engine.store.setState({ selection: new Set(selected) });
+  const path = arrowPoints(engine.elementOnScreen('elbow') as typeof elbow);
+  expect(path).toHaveLength(4);
+
+  const svg = await exportedSvg(engine);
+  const line = `M${path.map(({ x, y }) => `${x} ${y}`).join('L')}`;
+  const drawn = [...svg.querySelectorAll('path')].map((each) => each.getAttribute('d') ?? '');
+  expect(drawn.at(-1)?.startsWith(line)).toBe(true);
+  // The line goes lower than its ends, and nothing of it is cut.
+  const [, top = 0, , height = 0] = svg.getAttribute('viewBox')?.split(' ').map(Number) ?? [];
+  expect(top + height).toBe(70 + 1 + 20);
+
+  const context = document.createElement('canvas').getContext('2d') as unknown as {
+    lineTo: ReturnType<typeof vi.fn>;
+  };
+  context.lineTo.mockClear();
+  await exportBoard(engine, 'png');
+  const reached = context.lineTo.mock.calls.map(([x, y]) => ({ x, y }));
+  expect(reached.slice(0, 3)).toEqual(path.slice(1));
+  expect(toBlob.mock.calls.at(-1)?.[0].height).toBe(2 * height);
 });
 
 test('counts what is typed in an open text editor', async () => {
