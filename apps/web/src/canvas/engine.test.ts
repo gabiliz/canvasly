@@ -1623,6 +1623,140 @@ describe('erasing', () => {
   });
 });
 
+describe('pointing with the laser', () => {
+  /** World coordinates are the same as the ones of the screen, and there is a square at (100, 100). */
+  function pointing(readOnly = false) {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const board = setup([{ ...square('a', 100), y: 100 }], readOnly);
+    board.engine.showView({ x: 400, y: 300, zoom: 1 });
+    board.engine.setTool('laser');
+    const xs = () => board.engine.laser.points.map(({ x }) => x);
+    return { ...board, xs };
+  }
+
+  test('each part goes away after a second, also while the button is down', () => {
+    const { engine, send, xs } = pointing();
+    send('pointerdown', 150, 150);
+    vi.advanceTimersByTime(500);
+    send('pointermove', 250, 150);
+    expect(xs()).toEqual([150, 250]);
+    vi.advanceTimersByTime(600);
+    expect(xs()).toEqual([250]);
+    send('pointermove', 300, 150);
+    send('pointerup', 350, 150);
+    expect(xs()).toEqual([250, 300, 350]);
+    vi.advanceTimersByTime(1_100);
+    expect(xs()).toEqual([]);
+    expect(engine.store.getState().tool).toBe('laser');
+  });
+
+  test('touches neither the document nor the selection', () => {
+    const { board, drag, engine, last, selection } = pointing();
+    const before = last();
+    engine.select(['a']);
+    drag([150, 150], [400, 400]);
+    expect(selection()).toEqual(['a']);
+    expect(last()).toEqual(before);
+    expect(board.canUndo).toBe(false);
+    drag([600, 400], [700, 400]);
+    expect(selection()).toEqual(['a']);
+  });
+
+  test('highlights nothing under it', () => {
+    const { context, engine, send } = pointing();
+    vi.advanceTimersByTime(100);
+    context.stroke.mockClear();
+    send('pointermove', 150, 150);
+    vi.advanceTimersByTime(100);
+    send('pointerdown', 150, 150);
+    send('pointermove', 160, 160);
+    vi.advanceTimersByTime(100);
+    expect(context.stroke).not.toHaveBeenCalled();
+    // With the other tool it does.
+    send('pointerup', 160, 160);
+    engine.setTool('select');
+    vi.advanceTimersByTime(100);
+    expect(context.stroke).toHaveBeenCalled();
+  });
+
+  test('asks for no frames once the trail is gone', () => {
+    const { drag } = pointing();
+    drag([150, 150], [250, 150]);
+    vi.advanceTimersByTime(1_100);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('a new press does not continue the trail from before', () => {
+    const { drag, send, xs } = pointing();
+    drag([150, 150], [250, 150]);
+    send('pointerdown', 600, 150);
+    expect(xs()).toEqual([600]);
+  });
+
+  test('Escape drops the trail, and then the tool', () => {
+    const { engine, send, xs } = pointing();
+    send('pointerdown', 150, 150);
+    send('pointermove', 250, 150);
+    engine.cancel();
+    expect(xs()).toEqual([]);
+    expect(engine.store.getState().tool).toBe('laser');
+    engine.cancel();
+    expect(engine.store.getState().tool).toBe('select');
+  });
+
+  test('space and the middle button still pan', () => {
+    const { camera, drag, xs } = pointing();
+    drag([300, 300], [340, 290], { button: 1 });
+    expect(camera()).toMatchObject({ x: -40, y: 10 });
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
+    drag([300, 300], [340, 290]);
+    expect(camera()).toMatchObject({ x: -80, y: 20 });
+    expect(xs()).toEqual([]);
+  });
+
+  test('a pinch zooms and drops the trail, also one that was finished', () => {
+    const { camera, send, xs } = pointing();
+    const touch = (pointerId: number) => ({ pointerId, pointerType: 'touch' });
+    const pinch = () => {
+      send('pointerdown', 500, 300, touch(2));
+      expect(xs()).toEqual([]);
+      send('pointermove', 600, 300, touch(2));
+      vi.advanceTimersByTime(50);
+      expect(xs()).toEqual([]);
+      for (const id of [1, 2]) send('pointerup', 600, 300, touch(id));
+    };
+    send('pointerdown', 300, 300, touch(1));
+    send('pointermove', 400, 300, touch(1));
+    expect(xs()).toHaveLength(2);
+    pinch();
+    expect(camera().zoom).toBeCloseTo(2);
+
+    send('pointerdown', 300, 300, touch(1));
+    send('pointerup', 400, 300, touch(1));
+    expect(xs()).toHaveLength(2);
+    send('pointerdown', 400, 300, touch(1));
+    pinch();
+  });
+
+  test('a page that is hidden drops the trail, because it gets no frames', () => {
+    const { send, xs } = pointing();
+    send('pointerdown', 150, 150);
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(xs()).toEqual([]);
+  });
+
+  test('a viewer has no laser', () => {
+    const { drag, engine, xs } = pointing(true);
+    expect(engine.store.getState().tool).toBe('select');
+    drag([150, 150], [250, 150]);
+    expect(xs()).toEqual([]);
+  });
+});
+
 describe('two fingers', () => {
   /** Fingers by number, as a touch screen sends them. */
   function touching(elements?: CanvasElement[], readOnly?: boolean) {
@@ -1730,7 +1864,7 @@ describe('two fingers', () => {
     expect(camera()).toEqual({ x: 4_650, y: -250, zoom: 1 });
   });
 
-  test.each(['freehand', 'rectangle', 'arrow', 'text', 'sticky', 'eraser'] as const)(
+  test.each(['freehand', 'rectangle', 'arrow', 'text', 'sticky', 'eraser', 'laser'] as const)(
     'drop what the first one started with the tool %s',
     async (tool) => {
       const { board, engine, last, lift, put, selection, slide } = touching();

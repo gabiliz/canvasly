@@ -1,6 +1,7 @@
 import { worldToScreen } from '../canvas/camera.ts';
 import type { CanvasEngine } from '../canvas/engine.ts';
 import type { Point } from '../canvas/geometry.ts';
+import { LaserTrail } from '../canvas/laser-trail.ts';
 import styles from './collaboration.module.css';
 import { personColor } from './colors.ts';
 import { ease } from './easing.ts';
@@ -17,7 +18,8 @@ interface Cursor {
 }
 
 /**
- * Draws the cursors of the others as elements that only ever move with `transform`. They change many
+ * Draws the cursors of the others, and the trails of their lasers. The cursors only ever move with
+ * `transform`. They change many
  * times per second, so React does not know about them and no canvas is redrawn for them.
  */
 export function showCursors(
@@ -26,6 +28,7 @@ export function showCursors(
   presence: Presence,
 ): () => void {
   const cursors = new Map<number, Cursor>();
+  const trails = new Map<number, LaserTrail>();
   let frame = 0;
   let lastFrame: number | null = null;
 
@@ -47,6 +50,7 @@ export function showCursors(
       const { x, y } = worldToScreen(camera, cursor.shown);
       node.style.transform = `translate(${x}px, ${y}px)`;
     }
+    for (const [id, trail] of trails) trail.draw(presence.peers.get(id)?.laser ?? [], camera);
     // Starts the clock again after a pause, so the first step is not a jump.
     lastFrame = moving ? now : null;
     if (moving) requestFrame();
@@ -58,11 +62,26 @@ export function showCursors(
       node.remove();
       cursors.delete(id);
     }
-    for (const [id, { cursor: target, user }] of presence.peers) {
+    for (const [id, trail] of trails) {
+      if (presence.peers.get(id)?.laser?.length) continue;
+      trail.node.remove();
+      trails.delete(id);
+    }
+    for (const [id, { cursor: target, laser, user }] of presence.peers) {
+      const isPointing = laser !== undefined && laser.length > 0;
+      // Apart from the cursor, because a finger that was lifted has none and its trail is still there.
+      if (isPointing && !trails.has(id)) {
+        const trail = new LaserTrail(personColor(user.id));
+        // Under all of the cursors.
+        container.prepend(trail.node);
+        trails.set(id, trail);
+      }
       if (!target) continue;
       const cursor = cursors.get(id);
       if (cursor) {
         cursor.target = target;
+        // The trail arrives in steps, and a cursor that glides would be behind the end of it.
+        if (isPointing) cursor.shown = target;
         continue;
       }
       const node = createCursor(user.name, personColor(user.id));
@@ -75,7 +94,7 @@ export function showCursors(
   const unsubscribe = [
     presence.subscribe(update),
     engine.store.subscribe((state, before) => {
-      if (state.camera !== before.camera && cursors.size > 0) requestFrame();
+      if (state.camera !== before.camera && cursors.size + trails.size > 0) requestFrame();
     }),
   ];
   update();

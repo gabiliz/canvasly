@@ -173,6 +173,33 @@ describe('the eraser', () => {
   });
 });
 
+describe('the laser', () => {
+  const press = down(element(false), at(0), 'laser');
+
+  test('follows the pointer from the press to the release, and selects nothing', () => {
+    const { state, commands } = run(press, move(at(50)), up(at(90)));
+    expect(state).toBe(IDLE);
+    expect(commands).toEqual([
+      { type: 'point', path: [{ x: 0, y: 0 }], isNew: true },
+      { type: 'point', path: [{ x: 50, y: 0 }], isNew: false },
+      { type: 'point', path: [{ x: 90, y: 0 }], isNew: false },
+    ]);
+  });
+
+  test('changes no element, and cancelling drops the trail', () => {
+    const { state } = run(press);
+    expect(isGesture(state)).toBe(false);
+    expect(isEditing(state)).toBe(false);
+    expect(run(press, { type: 'cancel' }).commands.at(-1)).toEqual({ type: 'dropTrail' });
+    // One that was finished stays until it goes away.
+    expect(run(press, up(at(0)), { type: 'cancel' }).commands.at(-1)?.type).toBe('point');
+  });
+
+  test('does not win over panning', () => {
+    expect(run(down(canvas, at(0), 'laser', true)).state.type).toBe('panning');
+  });
+});
+
 describe('two fingers', () => {
   const pinch: Event = { type: 'pinch' };
 

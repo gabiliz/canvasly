@@ -13,6 +13,7 @@ import { ElementList } from './element-list.tsx';
 import { CanvasEngine, type Rendering } from './engine.ts';
 import { fileRequests, openBoard } from './export.ts';
 import { BoardNotice } from './export-notice.tsx';
+import { showLaser } from './laser-trail.ts';
 import { LookMenu, useBoardLook } from './look-menu.tsx';
 import { Search } from './search.tsx';
 import { StylePanel } from './style-panel.tsx';
@@ -21,6 +22,8 @@ import { TextEditor } from './text-editor.tsx';
 interface CanvasViewProps {
   document: BoardDocument;
   readOnly?: boolean;
+  /** Of this person, when the others see it too. */
+  laserColor?: string;
   /** Messages that stay until something is done about them. They must not cover each other. */
   notices?: ReactNode;
   /** The button that shares the board, which only the page knows about. */
@@ -35,6 +38,7 @@ interface CanvasViewProps {
 export function CanvasView({
   document,
   readOnly = false,
+  laserColor,
   notices,
   share,
   children,
@@ -65,6 +69,10 @@ export function CanvasView({
       setEngine(null);
     };
   }, [document, readOnly, rendering]);
+
+  useEffect(() => {
+    if (engine && layers.current) return showLaser(layers.current, engine, laserColor);
+  }, [engine, laserColor]);
 
   return (
     <div ref={root} className={styles.root}>

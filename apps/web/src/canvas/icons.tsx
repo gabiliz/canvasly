@@ -13,6 +13,8 @@ const PATHS: Record<Tool, string> = {
   code: 'M7 6l-4 4 4 4M13 6l4 4-4 4M11.500 4l-3 12',
   sticky: 'M4 4h12v8l-4 4H4zM16 12h-4v4',
   eraser: 'M9 16l-5-5 8-8 6 6-7 7zM7.500 7.500l6 6M9 16h8',
+  laser:
+    'M3 17l8-8M13.500 2v2M13.500 9v2M18 6.500h-2M16.700 3.300l-1.400 1.400M10.300 3.300l1.400 1.400M16.700 9.700l-1.400-1.400',
 };
 
 export function ToolIcon({ tool }: { tool: Tool }) {

@@ -192,10 +192,10 @@
   white-space: nowrap;
 }
 
-/* The toolbar has room for all of the tools, and is up to 35rem wide. */
+/* The toolbar has room for all of the tools, and is up to 37.5rem wide. */
 @media (min-width: 70rem) {
   .bar {
-    max-inline-size: calc(50vw - 18.5rem);
+    max-inline-size: calc(50vw - 19.75rem);
   }
 }
 
