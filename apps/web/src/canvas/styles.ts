@@ -1,5 +1,5 @@
 /** How new elements look, and how to change the look of the ones on the board. */
-import type { CanvasElement } from '@canvasly/shared';
+import type { CanvasElement, LookName } from '@canvasly/shared';
 import { CODE_SIZE } from './code.ts';
 import {
   type Head,
@@ -13,6 +13,7 @@ import {
   STROKE_WIDTH,
   strokeWidthOf,
 } from './elements.ts';
+import { LOOKS } from './looks.ts';
 import type { ShapeTool } from './machine.ts';
 import { type MeasureText, TEXT_SIZE, textSizeOf, withText } from './text.ts';
 
@@ -41,8 +42,21 @@ export type StyleKey = keyof ElementStyle;
 
 /** Everything can be see-through. Missing is 1, as in an element. */
 type Styled<K extends StyleKey> = Pick<ElementStyle, K> & Partial<Pick<ElementStyle, 'opacity'>>;
-type ShapeStyle = Styled<'fill' | 'stroke' | 'strokeWidth' | 'dash'>;
-type ArrowStyle = Styled<'stroke' | 'strokeWidth' | 'dash' | 'bend' | 'startHead' | 'endHead'>;
+
+/**
+ * The colors that the look of the board gave, as in an element. Nobody chooses these, so they are
+ * not part of `ElementStyle`. `look-colors.ts` has the rule.
+ */
+export interface LookColors {
+  readonly lookFill?: string | null | undefined;
+  readonly lookStroke?: string | null | undefined;
+}
+type LookFill = Pick<LookColors, 'lookFill'>;
+type LookStroke = Pick<LookColors, 'lookStroke'>;
+
+type ShapeStyle = Styled<'fill' | 'stroke' | 'strokeWidth' | 'dash'> & LookColors;
+type ArrowStyle = Styled<'stroke' | 'strokeWidth' | 'dash' | 'bend' | 'startHead' | 'endHead'> &
+  LookStroke;
 
 /** What each tool draws with, which is what was last chosen for it. See `toolStyle` for arrows. */
 export type ToolStyles = {
@@ -51,17 +65,20 @@ export type ToolStyles = {
   readonly ellipse: ShapeStyle;
   readonly arrow: ArrowStyle;
   readonly line: ArrowStyle;
-  readonly freehand: Styled<'stroke' | 'strokeWidth'>;
+  readonly freehand: Styled<'stroke' | 'strokeWidth'> & LookStroke;
   readonly highlighter: Styled<'stroke' | 'strokeWidth'>;
   readonly text: Styled<'color' | 'fontSize'>;
   readonly code: Styled<'language' | 'theme' | 'fontSize'>;
-  readonly sticky: Styled<'fill' | 'color' | 'fontSize'>;
+  readonly sticky: Styled<'fill' | 'color' | 'fontSize'> & LookFill;
 };
 
 const LINE = { strokeWidth: STROKE_WIDTH, dash: 'solid' } as const;
 const ARROW = { stroke: '#8b93a1', ...LINE, bend: 0, startHead: 'none', opacity: 1 } as const;
 
-/** The keys are also what each kind of element can have. */
+/**
+ * On a board without a look. The keys are also what people can choose for each kind of element, so the
+ * colors that a look gave are not here.
+ */
 export const DEFAULT_STYLES: ToolStyles = {
   rectangle: { fill: '#bfdbfe', stroke: '#2563eb', ...LINE, opacity: 1 },
   diamond: { fill: '#ddd6fe', stroke: '#7c3aed', ...LINE, opacity: 1 },
@@ -75,19 +92,19 @@ export const DEFAULT_STYLES: ToolStyles = {
   sticky: { fill: '#fde68a', color: 'auto', fontSize: TEXT_SIZE, opacity: 1 },
 };
 
-/** Thin, medium and thick. The same number would be thin for a pen and thick for a border. */
-export const WIDTHS: Readonly<Record<ShapeTool, readonly [number, number, number]>> = {
-  rectangle: [2, 4, 8],
-  diamond: [2, 4, 8],
-  ellipse: [2, 4, 8],
-  arrow: [2, 4, 8],
-  line: [2, 4, 8],
-  freehand: [2.5, 5, 10],
-  highlighter: [12, 20, 36],
-  text: [2, 4, 8],
-  code: [2, 4, 8],
-  sticky: [2, 4, 8],
-};
+/**
+ * Thin, medium and thick. The same number would be thin for a pen and thick for a border. The look
+ * decides about borders and arrows, and not about the brushes.
+ */
+export function widthsOf(
+  tool: ShapeTool,
+  look: LookName | undefined,
+): readonly [number, number, number] {
+  if (tool === 'freehand') return [2.5, 5, 10];
+  if (tool === 'highlighter') return [12, 20, 36];
+  const thin = look ? LOOKS[look].strokeWidth : STROKE_WIDTH;
+  return [thin, 2 * thin, 4 * thin];
+}
 
 /** The tool that draws this element. */
 export function toolOf(element: CanvasElement): ShapeTool {

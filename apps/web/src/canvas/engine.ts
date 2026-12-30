@@ -40,6 +40,7 @@ import {
 } from './geometry.ts';
 import { type GestureContext, type GestureResult, isSnapTarget, runGesture } from './gestures.ts';
 import { type HandlePosition, handleAt, selectionHandles } from './handles.ts';
+import { asChosen, stylesWithLook, withLook } from './look-colors.ts';
 import {
   type ArrowTool,
   type Command,
@@ -70,7 +71,8 @@ import {
   styleFor,
   type ToolStyles,
   toolOf,
-  WIDTHS,
+  toolStyle,
+  widthsOf,
   withStyle,
 } from './styles.ts';
 import { type BoardFont, createBoardFont, withText } from './text.ts';
@@ -186,6 +188,8 @@ export class CanvasEngine {
   #originalText = '';
   #activePointer: number | null = null;
   #spaceHeld = false;
+  /** The last call that changed each setting, because one that waits for a font can end late. */
+  readonly #settingCalls = new Map<string, symbol>();
 
   constructor(
     document: BoardDocument,
@@ -219,7 +223,7 @@ export class CanvasEngine {
       hasTyped: false,
       grid: document.settings.grid,
       settings: document.settings,
-      styles: DEFAULT_STYLES,
+      styles: stylesWithLook(DEFAULT_STYLES, undefined, document.settings.look),
       elementCount: document.elements.size,
       canUndo: document.canUndo,
       canRedo: document.canRedo,
@@ -463,7 +467,7 @@ export class CanvasEngine {
 
   #restyle(change: (tool: ShapeTool) => Partial<ElementStyle>): void {
     this.#settle();
-    const styleIn = (tool: ShapeTool) => styleFor(tool, change(tool));
+    const styleIn = (tool: ShapeTool) => asChosen(tool, styleFor(tool, change(tool)));
     const { selection, styles, tool } = this.store.getState();
     const elements = elementsOf(selection, this.#document.elements).filter(isUnlocked);
     const tools = tool === 'select' ? new Set(elements.map(toolOf)) : [tool];
@@ -480,30 +484,57 @@ export class CanvasEngine {
 
   /** Thin, medium or thick, which is a different number for a pen and for a border. */
   setThickness(level: number): void {
-    this.#restyle((tool) => ({ strokeWidth: WIDTHS[tool][level] ?? STROKE_WIDTH }));
+    const { look } = this.store.getState().settings;
+    this.#restyle((tool) => ({ strokeWidth: widthsOf(tool, look)[level] ?? STROKE_WIDTH }));
   }
 
+  /** Heads turn a line that is not drawn yet into an arrow, or back. The rest of its style stays. */
+  setToolHeads(heads: Partial<Pick<ElementStyle, 'startHead' | 'endHead'>>): void {
+    const { styles, tool } = this.store.getState();
+    if (!isArrowTool(tool)) return;
+    // Not with `setStyle`, which would count the color as chosen.
+    const next = { ...toolStyle(tool, styles), ...heads };
+    const turned = next.startHead === 'none' && next.endHead === 'none' ? 'line' : 'arrow';
+    this.setTool(turned);
+    this.store.setState({ styles: { ...styles, [turned]: next } });
+  }
+
+  /** A look also gives its colors to the elements whose colors nobody chose, also locked ones. */
   changeSettings(settings: Partial<BoardSettings>): void {
     this.#settle();
     // What was just chosen has to show, also if the grid was hidden before.
     if (settings.grid !== undefined) this.#gridChoice = null;
+    const call = Symbol();
+    for (const key of Object.keys(settings)) this.#settingCalls.set(key, call);
     const { font } = settings;
-    if (font === undefined || font === this.store.getState().settings.font) {
-      this.#write((document) => document.changeSettings(settings));
+    if (font === undefined || font === this.store.getState().settings.font || isLoaded(font)) {
+      this.#writeSettings(settings);
       return;
     }
+    void loadFont(font).then(() => {
+      if (this.#abort.signal.aborted) return;
+      // Without what was chosen again while the font was loading.
+      const left = Object.entries(settings).filter(([key]) => this.#settingCalls.get(key) === call);
+      if (left.length > 0) this.#writeSettings(Object.fromEntries(left));
+    });
+  }
+
+  #writeSettings(settings: Partial<BoardSettings>): void {
+    const { font, look } = settings;
     // The size of a text is the size that it has in its font, so all of them change with it.
-    const change = () => {
-      const { measure } = createBoardFont(font, this.#sansFont);
-      const texts = [...this.#document.elements.values()].flatMap((element) =>
-        element.type === 'text' || element.type === 'sticky'
-          ? withText(element, element.text, measure)
-          : [],
-      );
-      this.#write((document) => document.changeSettings(settings, texts));
-    };
-    if (isLoaded(font)) change();
-    else void loadFont(font).then(() => !this.#abort.signal.aborted && change());
+    const measure =
+      font !== undefined && font !== this.store.getState().settings.font
+        ? createBoardFont(font, this.#sansFont).measure
+        : null;
+    const changed: CanvasElement[] = [];
+    if (look || measure)
+      for (const element of this.#document.elements.values()) {
+        const colored = look ? withLook(element, look) : element;
+        const hasText = colored.type === 'text' || colored.type === 'sticky';
+        const next = measure && hasText ? withText(colored, colored.text, measure) : colored;
+        if (next !== element) changed.push(next);
+      }
+    this.#write((document) => document.changeSettings(settings, changed));
   }
 
   /** Measures with the font of the board, and again when it has loaded. */
@@ -945,6 +976,11 @@ export class CanvasEngine {
       // Someone turned the grid of the board on or off, which counts more than an old choice.
       if (settings.grid !== settingsBefore.grid) this.#gridChoice = null;
       this.store.setState({ settings, grid: this.#gridChoice ?? settings.grid });
+      // Also for a look that someone else chose, and by undoing one.
+      if (settings.look !== settingsBefore.look)
+        this.store.setState(({ styles }) => ({
+          styles: stylesWithLook(styles, settingsBefore.look, settings.look),
+        }));
       if (settings.font !== settingsBefore.font) this.#applyFont();
       this.#invalidateScene();
     }

@@ -17,7 +17,7 @@ import {
   styleOf,
   toolOf,
   toolStyle,
-  WIDTHS,
+  widthsOf,
 } from './styles.ts';
 
 const WIDTH_LABELS = ['Thin', 'Medium', 'Thick'];
@@ -65,6 +65,7 @@ export function StylePanel({ engine }: { engine: CanvasEngine }) {
   const [open, setOpen] = useState(() => window.matchMedia(HAS_ROOM).matches);
   const contentId = useId();
   const current = useCurrentStyle(engine);
+  const look = useStore(engine.store, ({ settings }) => settings.look);
   if (!current) return null;
   const { tools, style } = current;
   const has = (key: StyleKey) => tools.some((tool) => styleKeys(tool).includes(key));
@@ -78,9 +79,7 @@ export function StylePanel({ engine }: { engine: CanvasEngine }) {
       return;
     }
     // Nothing is drawn yet, so it is the tool that turns from a line into an arrow, or back.
-    const next = { ...style, ...head };
-    engine.setTool(next.startHead === 'none' && next.endHead === 'none' ? 'line' : 'arrow');
-    set(next);
+    engine.setToolHeads(head);
   };
   const color = (key: 'fill' | 'stroke' | 'color') => style[key] ?? null;
 
@@ -128,7 +127,7 @@ export function StylePanel({ engine }: { engine: CanvasEngine }) {
                     width={2 + index * 2}
                     pressed={
                       !isMixed('strokeWidth') &&
-                      tools.every((tool) => widthOf(tool, index) === style.strokeWidth)
+                      tools.every((tool) => widthsOf(tool, look)[index] === style.strokeWidth)
                     }
                     onClick={() => engine.setThickness(index)}
                   />
@@ -276,8 +275,6 @@ function Choice({
     </label>
   );
 }
-
-const widthOf = (tool: ShapeTool, index: number) => WIDTHS[tool][index];
 
 function HeadChoice({
   at,
