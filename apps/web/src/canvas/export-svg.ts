@@ -1,4 +1,5 @@
-import type { BoxElement, CanvasElement } from '@canvasly/shared';
+import type { ArrowElement, BoxElement, CanvasElement } from '@canvasly/shared';
+import { aroundLine, arrowLabel, labelGap, traceAround } from './arrow-label.ts';
 import { CODE_LINE_HEIGHT, codeFont, codePadding, linesOfCode } from './code.ts';
 import { codeTheme } from './code-themes.ts';
 import {
@@ -8,7 +9,9 @@ import {
   isBox,
   isHighlighter,
   opacityOf,
+  type ShapeElement,
   strokeWidthOf,
+  textOf,
 } from './elements.ts';
 import type { Bounds, Point } from './geometry.ts';
 import { HIGHLIGHTER_OPACITY } from './renderer.ts';
@@ -30,8 +33,10 @@ import {
   linesOfSticky,
   type MeasureText,
   STICKY_PADDING,
+  shapeText,
   textColorOf,
   textSizeOf,
+  visibleLines,
 } from './text.ts';
 
 export interface SvgStyle {
@@ -100,10 +105,11 @@ function shape(element: CanvasElement, clipId: string, style: SvgStyle): string 
       const { fill } = element;
       const line = lineAttributes(element);
       const d = pathData(tracePath, element, look);
-      if (!look.sketch) return `<path${attributes({ d, fill, ...line })}/>`;
+      const text = textInShape(element, clipId, style);
+      if (!look.sketch) return `<path${attributes({ d, fill, ...line })}/>${text}`;
       const sketch = pathData(traceSketch, element, look);
       const inside = fill === 'none' ? '' : `<path${attributes({ d, fill })}/>`;
-      return `${inside}<path${attributes({ d: sketch, fill: 'none', ...line })}/>`;
+      return `${inside}<path${attributes({ d: sketch, fill: 'none', ...line })}/>${text}`;
     }
     case 'arrow': {
       const { dash = 'solid' } = element;
@@ -112,17 +118,23 @@ function shape(element: CanvasElement, clipId: string, style: SvgStyle): string 
         ? { line: traceSketch, open: traceSketchedOpenHeads, filled: traceSketchedFilledHeads }
         : { line: traceArrowLine, open: traceOpenHeads, filled: traceFilledHeads };
       const d = pathData(trace.line, element, look);
+      const gap = labelGap(element, style.measure);
+      const text = gap ? textOnArrow(element, style) : '';
       const open = pathData(trace.open, element, look);
       const filled = hasFilledHead(element)
         ? `<path${attributes({ d: pathData(trace.filled, element, look), fill: element.stroke })}/>`
         : '';
-      if (dash === 'solid') return `<path${attributes({ d: d + open, ...solid })}/>${filled}`;
-      // Only the line has dashes.
+      if (dash === 'solid' && !gap)
+        return `<path${attributes({ d: d + open, ...solid })}/>${filled}`;
+      // Only the line has dashes, and only the line stops at the text.
       const line = { ...solid, ...lineAttributes(element) };
+      const clip = gap ? attributes({ 'clip-path': `url(#${clipId})` }) : '';
       return [
-        `<path${attributes({ d, ...line })}/>`,
+        gap ? clipAround(element, gap, clipId, style) : '',
+        `<path${attributes({ d, ...line })}${clip}/>`,
         hasOpenHead(element) ? `<path${attributes({ d: open, ...solid })}/>` : '',
         filled,
+        text,
       ].join('');
     }
     case 'freehand':
@@ -185,6 +197,37 @@ function shape(element: CanvasElement, clipId: string, style: SvgStyle): string 
   }
 }
 
+function textInShape(element: ShapeElement, clipId: string, style: SvgStyle): string {
+  if (textOf(element) === '') return '';
+  const text = shapeText(element, style.measure);
+  const color = textColorOf(element, style.textColor);
+  const lines = textLines(visibleLines(element, text), text, text.fontSize, color, style, true);
+  if (!text.isCut || lines === '') return lines;
+  const outline = `<path${attributes({ d: pathData(tracePath, element, style.look) })}/>`;
+  const clip = `<clipPath${attributes({ id: clipId })}>${outline}</clipPath>`;
+  return `${clip}<g${attributes({ 'clip-path': `url(#${clipId})` })}>${lines}</g>`;
+}
+
+function textOnArrow(element: ArrowElement, style: SvgStyle): string {
+  const label = arrowLabel(element, style.measure);
+  return textLines(
+    label.lines,
+    label,
+    label.fontSize,
+    textColorOf(element, style.textColor),
+    style,
+    true,
+  );
+}
+
+/** Everything around the line of an arrow, without the place of its text. */
+function clipAround(element: ArrowElement, gap: Bounds, id: string, { measure }: SvgStyle): string {
+  const path = new SvgPath();
+  traceAround(path, aroundLine(element, measure), gap);
+  const area = attributes({ d: path.data, 'clip-rule': 'evenodd' });
+  return `<clipPath${attributes({ id })}><path${area}/></clipPath>`;
+}
+
 function lineAttributes(
   element: Extract<CanvasElement, { dash?: unknown }>,
 ): Record<string, string | number> {
@@ -197,13 +240,14 @@ function lineAttributes(
   };
 }
 
-/** One `<text>` for each line, because SVG does not break lines. */
+/** One `<text>` for each line, because SVG does not break lines. `origin.x` can be their middle. */
 function textLines(
   lines: readonly string[],
   origin: Point,
   fontSize: number,
   fill: string,
   { baseline }: SvgStyle,
+  isCentered = false,
 ): string {
   const first = origin.y + baseline(fontSize);
   return lines
@@ -211,7 +255,9 @@ function textLines(
       if (line.trim() === '') return '';
       const y = first + index * fontSize * LINE_HEIGHT;
       const position = { x: origin.x, y, 'font-size': fontSize, fill, 'xml:space': 'preserve' };
-      return `<text${attributes(position)}>${escapeXml(line)}</text>`;
+      // The program that opens the file measures the line, so it is centered in any font.
+      const anchor = isCentered ? attributes({ 'text-anchor': 'middle' }) : '';
+      return `<text${attributes(position)}${anchor}>${escapeXml(line)}</text>`;
     })
     .join('');
 }

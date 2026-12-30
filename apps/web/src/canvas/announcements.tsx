@@ -3,7 +3,7 @@ import type { ArrangeAction } from './arrange.ts';
 import { ADD_IN_MIDDLE, canAddInMiddle, shortcutLabel, UNLOCK } from './commands.ts';
 import type { DocumentChange } from './document.ts';
 import { countElements, describeElement } from './element-labels.ts';
-import { shapeBounds } from './elements.ts';
+import { shapeBounds, textOf } from './elements.ts';
 import type { BoardState, CanvasEngine, ChangeCause } from './engine.ts';
 import { boardOpened, COPIED_MESSAGE, imageCopied } from './export.ts';
 import { unionBounds } from './geometry.ts';
@@ -143,10 +143,6 @@ class Tally {
       .map(([count, verb]) => `${countElements(count)} ${verb}`)
       .join(', ');
   }
-}
-
-function textOf(element: DocumentChange['changed'][number]): string {
-  return 'text' in element ? element.text : '';
 }
 
 function describeMove({ changed }: DocumentChange): string {

@@ -39,7 +39,7 @@ export interface SceneFrame {
 export interface OverlayFrame extends Omit<OverlayModel, 'highlighted' | 'selected'> {
   readonly highlighted: string | null;
   readonly selected: ReadonlySet<string>;
-  readonly style: OverlayStyle;
+  readonly style: Omit<OverlayStyle, 'measure'>;
 }
 
 /** How long a frame took, in milliseconds. */
@@ -112,7 +112,7 @@ export function paint(
   const selected = [...overlay.selected].flatMap((id) => scene.get(id) ?? []);
   const highlighted = overlay.highlighted === null ? null : scene.get(overlay.highlighted);
   const model = { ...overlay, selected, highlighted: highlighted ?? null };
-  drawOverlay(surface, model, camera, overlay.style);
+  drawOverlay(surface, model, camera, { ...overlay.style, measure: font.measure });
 }
 
 /** Matches the canvas to the screen's pixels. Resizing clears it, so only when needed. */

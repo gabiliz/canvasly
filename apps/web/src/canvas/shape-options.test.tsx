@@ -1,9 +1,9 @@
-import type { CanvasElement } from '@canvasly/shared';
+import type { ArrowElement, CanvasElement } from '@canvasly/shared';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, expect, test, vi } from 'vitest';
 import { stubCanvas } from '../test-canvas.ts';
-import { arrow, rectangle, sticky, text } from '../test-elements.ts';
+import { arrow, ellipse, rectangle, sticky, text } from '../test-elements.ts';
 import { CanvasView } from './canvas-view.tsx';
 import { BoardDocument } from './document.ts';
 
@@ -141,6 +141,82 @@ test('text, notes and code have a size, and one from dragging is none of them', 
   expect(marked('Text size')).toEqual([]);
   press('c');
   expect(marked('Text size')).toEqual(['Small']);
+});
+
+test('a shape has a color and a size for its text only when it has one', () => {
+  const box = { ...rectangle, width: 200 };
+  const board = setup(box, { ...ellipse, z: 1 });
+  start();
+  const has = (name: string) => screen.queryByRole('group', { name }) !== null;
+  expect([has('Text'), has('Text size')]).toEqual([false, false]);
+  act(() => board.change([{ ...box, text: 'Login' }]));
+  expect(marked('Text')).toEqual(['Automatic']);
+  expect(marked('Text size')).toEqual(['Medium']);
+  choose('Text', 'Red');
+  choose('Text size', 'Large');
+  expect(board.elements.get('rectangle')).toMatchObject({ color: '#dc2626', fontSize: 28 });
+  expect(board.elements.get('ellipse')).toEqual({ ...ellipse, z: 1 });
+  // Before drawing there is no text yet.
+  press('r');
+  expect([has('Text'), has('Text size')]).toEqual([false, false]);
+});
+
+test('an arrow has a color and a size for its text only when it has one', () => {
+  const board = setup(arrow);
+  start();
+  const has = (name: string) => screen.queryByRole('group', { name }) !== null;
+  expect([has('Text'), has('Text size')]).toEqual([false, false]);
+  press('Enter');
+  const field = screen.getByRole('textbox', { name: 'Arrow text' });
+  fireEvent.change(field, { target: { value: 'yes' } });
+  fireEvent.keyDown(field, { key: 'Escape' });
+  choose('Text', 'Red');
+  choose('Text size', 'Small');
+  const { color, fontSize, ...rest } = board.elements.get('arrow') as ArrowElement;
+  expect(rest).toEqual({ ...arrow, text: 'yes' });
+  expect(color).toBe('#dc2626');
+  expect(marked('Text size')).toEqual(['Small']);
+  expect(fontSize).toBeLessThan(20);
+});
+
+test('the text field of an attached arrow follows when someone else moves its shape', () => {
+  const box = { ...rectangle, width: 100, height: 100 };
+  const attached = { ...arrow, z: 1, start: { x: 300, y: 50 }, endBinding: 'rectangle' };
+  const board = setup(box, attached);
+  const list = screen.getByRole('listbox');
+  act(() => list.focus());
+  // From the list of elements, where the arrow is the second one.
+  for (const key of ['ArrowDown', 'Enter']) act(() => fireEvent.keyDown(list, { key }));
+  const field = screen.getByRole('textbox', { name: 'Arrow text' });
+  fireEvent.change(field, { target: { value: 'yes' } });
+  const placeOf = () => /translate\((.+?)px, (.+?)px\)/.exec(field.style.transform)?.slice(1);
+  const before = placeOf()?.map(Number) ?? [];
+  act(() => board.change([{ ...box, y: 200 }]));
+  const after = placeOf()?.map(Number) ?? [];
+  expect(after[1]).toBeGreaterThan((before[1] ?? 0) + 50);
+  fireEvent.keyDown(field, { key: 'Escape' });
+  expect(board.elements.get('arrow')).toEqual({ ...attached, text: 'yes' });
+});
+
+test('Enter opens the text of a shape, and a screen reader hears what someone else writes', async () => {
+  const board = setup(rectangle);
+  press('a', { ctrlKey: true });
+  press('Enter');
+  const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Shape text' });
+  expect(document.activeElement).toBe(field);
+  fireEvent.change(field, { target: { value: 'Login' } });
+  fireEvent.keyDown(field, { key: 'Escape' });
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(board.elements.get('rectangle')).toEqual({ ...rectangle, text: 'Login' });
+  await expectOption('Rectangle “Login”');
+
+  vi.useFakeTimers();
+  // The board does not know who this is, so it counts as someone else.
+  act(() => board.change([{ ...rectangle, text: 'Sign in' }]));
+  act(() => vi.advanceTimersByTime(5_000));
+  vi.useRealTimers();
+  const status = screen.getAllByRole('status').map(({ textContent }) => textContent);
+  expect(status).toContain('1 element changed, by someone else');
 });
 
 test('the text field of a note has the size and the opacity of its text', () => {

@@ -62,3 +62,14 @@ test('copies keep the colors that a look gave, and which ones someone chose', ()
     { stroke: arrow.stroke, lookStroke: arrow.stroke },
   ]);
 });
+
+test.each([rectangle, arrow])(
+  'copies keep the text of a $type, its color and its size',
+  (element) => {
+    const box = { ...element, text: 'Login', color: '#dc2626', fontSize: 28 };
+    const copied = parseElements(serializeElements([box])) ?? [];
+    expect(copied).toEqual([box]);
+    const [copy] = cloneElements(copied, { x: 0, y: 0 }, 0);
+    expect(copy).toEqual({ ...box, id: copy?.id, z: 1 });
+  },
+);

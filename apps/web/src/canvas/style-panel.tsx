@@ -81,8 +81,8 @@ export function StylePanel({ engine, onFocusLost }: StylePanelProps) {
   const current = useCurrentStyle(engine);
   const look = useStore(engine.store, ({ settings }) => settings.look);
   if (!current) return null;
-  const { tools, style } = current;
-  const has = (key: StyleKey) => tools.some((tool) => styleKeys(tool).includes(key));
+  const { keys, tools, style } = current;
+  const has = (key: StyleKey) => keys.has(key);
   const isOnly = (tool: ShapeTool) => tools.every((each) => each === tool);
   const isMixed = (key: StyleKey) => style[key] === undefined;
   const set = (change: Partial<ElementStyle>) => engine.setStyle(change);
@@ -407,6 +407,8 @@ function Panel({
 
 interface CurrentStyle {
   readonly tools: readonly ShapeTool[];
+  /** What there is to choose. */
+  readonly keys: ReadonlySet<StyleKey>;
   /** Without what is not the same in all of the selection. */
   readonly style: Partial<ElementStyle>;
 }
@@ -424,7 +426,8 @@ function useCurrentStyle(engine: CanvasEngine): CurrentStyle | null {
     [engine],
   );
   if (readOnly) return null;
-  if (isShapeTool(tool)) return { tools: [tool], style: toolStyle(tool, styles) };
+  if (isShapeTool(tool))
+    return { tools: [tool], keys: new Set(styleKeys(tool)), style: toolStyle(tool, styles) };
   // The eraser and the laser make nothing, so there is nothing to give a look to.
   if (tool !== 'select') return null;
   // Nothing that is chosen here would change a locked element.
@@ -438,5 +441,10 @@ function useCurrentStyle(engine: CanvasEngine): CurrentStyle | null {
     for (const [key, value] of Object.entries(styleOf(element)) as [StyleKey, unknown][])
       values.set(key, values.has(key) && values.get(key) !== value ? undefined : value);
   }
-  return tools.size === 0 ? null : { tools: [...tools], style: Object.fromEntries(values) };
+  if (tools.size === 0) return null;
+  return {
+    tools: [...tools],
+    keys: new Set(values.keys()),
+    style: Object.fromEntries(values),
+  };
 }

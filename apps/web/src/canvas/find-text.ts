@@ -1,7 +1,7 @@
 import type { CanvasElement } from '@canvasly/shared';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { visibleBounds } from './camera.ts';
-import { shapeBounds } from './elements.ts';
+import { shapeBounds, textOf } from './elements.ts';
 import type { CanvasEngine } from './engine.ts';
 import { containsBounds } from './geometry.ts';
 import { readingOrder } from './reading-order.ts';
@@ -158,7 +158,7 @@ export class TextSearch {
   #foldedText(element: CanvasElement): string {
     let folded = this.#folded.get(element);
     if (folded === undefined) {
-      folded = 'text' in element ? foldText(element.text) : '';
+      folded = foldText(textOf(element));
       this.#folded.set(element, folded);
     }
     return folded;
