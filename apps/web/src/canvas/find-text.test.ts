@@ -98,6 +98,17 @@ test('looks in texts, notes and code, in the order of the list of elements', () 
   expect(state()).toMatchObject({ results: [], current: null });
 });
 
+test('finds the text of a shape, and forgets it when the text goes away', () => {
+  const box = { ...rectangle, text: 'Login' };
+  const { search, state, other, outline } = open([box, { ...rectangle, id: 'empty', x: 200 }]);
+  search.find('login');
+  expect(state().results).toEqual(['rectangle']);
+  expect(outline).toHaveBeenLastCalledWith('rectangle');
+  other((theirs) => theirs.change([{ ...box, text: '' }]));
+  expect(state()).toMatchObject({ results: [], current: null });
+  expect(outline).toHaveBeenLastCalledWith(null);
+});
+
 test('goes to the next and the previous one, around the end', () => {
   const { search, state } = open([note('a', 0, 0), note('b', 200, 0), note('c', 400, 0)]);
   search.find('plan');

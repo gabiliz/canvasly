@@ -30,14 +30,19 @@ self.onmessage = ({ data }: MessageEvent<PaintRequest>) => {
 
 function changeFont({ font: name, sansFont }: SceneFrame): void {
   fontName = name;
-  font = createBoardFont(name, sansFont);
+  setFont(createBoardFont(name, sansFont));
   if (isLoaded(name)) return;
   void loadFont(name).then(() => {
     // Another one can have been chosen meanwhile.
     if (fontName !== name) return;
-    font = createBoardFont(name, sansFont);
+    setFont(createBoardFont(name, sansFont));
     paintAgain();
   });
+}
+
+function setFont(next: BoardFont): void {
+  font = next;
+  scene.setMeasure(next.measure);
 }
 
 function paintAgain(): void {

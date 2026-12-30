@@ -28,7 +28,15 @@ import { cloneElements } from './clipboard.ts';
 import { needsCode, prepareCode } from './code.ts';
 import { type BoardColors, boardColors } from './colors.ts';
 import type { BoardDocument, DocumentChange } from './document.ts';
-import { boxCenter, opacityOf, STROKE_WIDTH, shapeBounds } from './elements.ts';
+import {
+  boxCenter,
+  isShape,
+  opacityOf,
+  type ShapeElement,
+  STROKE_WIDTH,
+  shapeBounds,
+  textOf,
+} from './elements.ts';
 import { ERASER_CURSOR, ERASER_RADIUS, touchedBy } from './eraser.ts';
 import { isLoaded, loadFont } from './fonts.ts';
 import {
@@ -74,13 +82,20 @@ import {
   DEFAULT_STYLES,
   type ElementStyle,
   styleFor,
+  styleForElement,
   type ToolStyles,
   toolOf,
   toolStyle,
   widthsOf,
   withStyle,
 } from './styles.ts';
-import { type BoardFont, createBoardFont, withText } from './text.ts';
+import {
+  type BoardFont,
+  createBoardFont,
+  isSizedByText,
+  type MeasureText,
+  withText,
+} from './text.ts';
 import { selectionFrame } from './transform.ts';
 import { canPaintInWorker, WorkerPainter } from './worker-painter.ts';
 
@@ -117,6 +132,8 @@ export interface BoardState {
   readonly grid: boolean;
   /** Of the board, for everyone. */
   readonly settings: BoardSettings;
+  /** Of the board, as this browser has it now. It is another one when it has loaded. */
+  readonly font: BoardFont;
   /** What new elements look like. */
   readonly styles: ToolStyles;
   readonly elementCount: number;
@@ -188,7 +205,6 @@ export class CanvasEngine {
   readonly #scene: Scene;
   readonly #painter: Painter;
   readonly #layers: Layers;
-  #font: BoardFont;
   readonly #abort = new AbortController();
   readonly #resizeObserver: ResizeObserver;
   readonly #unsubscribe: () => void;
@@ -235,9 +251,9 @@ export class CanvasEngine {
   ) {
     this.#document = document;
     this.#layers = layers;
-    this.#scene = new Scene(document.elements.values());
     this.#sansFont = getComputedStyle(layers.overlay).fontFamily;
-    this.#font = createBoardFont(document.settings.font, this.#sansFont);
+    const font = createBoardFont(document.settings.font, this.#sansFont);
+    this.#scene = new Scene(document.elements.values(), font.measure);
     this.#painter =
       rendering === 'worker'
         ? new WorkerPainter(layers, { onPaint, onError: onRenderingError })
@@ -256,6 +272,7 @@ export class CanvasEngine {
       hasTyped: false,
       grid: document.settings.grid,
       settings: document.settings,
+      font,
       styles: stylesWithLook(DEFAULT_STYLES, undefined, document.settings.look),
       elementCount: document.elements.size,
       canUndo: document.canUndo,
@@ -292,6 +309,10 @@ export class CanvasEngine {
   zoomToFit(): void {
     const { bounds } = this.#scene;
     if (bounds) this.#setCamera(fitBounds(bounds, this.#size, FIT_PADDING));
+  }
+
+  get #font(): BoardFont {
+    return this.store.getState().font;
   }
 
   get fontFamily(): string {
@@ -513,20 +534,23 @@ export class CanvasEngine {
 
   #restyle(change: (tool: ShapeTool) => Partial<ElementStyle>): void {
     this.#settle();
-    const styleIn = (tool: ShapeTool) => asChosen(tool, styleFor(tool, change(tool)));
     const { selection, styles, tool } = this.store.getState();
     if (tool !== 'select' && !isShapeTool(tool)) return;
     const elements = elementsOf(selection, this.#document.elements).filter(isUnlocked);
-    const tools = tool === 'select' ? new Set(elements.map(toolOf)) : [tool];
     const next: Record<string, Partial<ElementStyle>> = { ...styles };
-    for (const each of tools) next[each] = { ...next[each], ...styleIn(each) };
+    if (tool !== 'select')
+      next[tool] = { ...next[tool], ...asChosen(tool, styleFor(tool, change(tool))) };
+    const changed =
+      tool === 'select'
+        ? elements.map((element) => {
+            const kind = toolOf(element);
+            const style = asChosen(kind, styleForElement(element, change(kind)));
+            next[kind] = { ...next[kind], ...style };
+            return withStyle(element, style, this.#font.measure);
+          })
+        : [];
     this.store.setState({ styles: next as ToolStyles });
-    if (tool !== 'select' || elements.length === 0) return;
-    this.#write((document) =>
-      document.change(
-        elements.map((element) => withStyle(element, styleIn(toolOf(element)), this.#font.measure)),
-      ),
-    );
+    if (changed.length > 0) this.#write((document) => document.change(changed));
   }
 
   /** Thin, medium or thick, which is a different number for a pen and for a border. */
@@ -573,19 +597,16 @@ export class CanvasEngine {
       font !== undefined && font !== this.store.getState().settings.font
         ? createBoardFont(font, this.#sansFont).measure
         : null;
-    const hasSize = (element: CanvasElement) =>
-      element.type === 'text' || element.type === 'sticky' ? element : null;
     const changed: CanvasElement[] = [];
     if (look || font)
       for (const element of this.#document.elements.values()) {
         const colored = look ? withLook(element, look) : element;
-        const sized = measure && hasSize(colored);
-        changed.push(sized ? withText(sized, sized.text, measure) : colored);
+        changed.push(measure ? measuredAgain(colored, measure) : colored);
       }
     // Also what stays the same, or it would go away when someone undoes the look before this one.
     const rewrite = (element: CanvasElement) => [
       ...(look ? defaultColorKeys(element) : []),
-      ...(font && hasSize(element) ? ['width', 'height'] : []),
+      ...(font && isSizedByText(element) ? ['width', 'height'] : []),
     ];
     this.#write((document) => document.changeSettings(settings, changed, rewrite));
   }
@@ -593,14 +614,21 @@ export class CanvasEngine {
   /** Measures with the font of the board, and again when it has loaded. */
   #applyFont(): void {
     const { font } = this.store.getState().settings;
-    this.#font = createBoardFont(font, this.#sansFont);
-    this.#invalidateScene();
+    this.#setFont(createBoardFont(font, this.#sansFont));
     if (isLoaded(font)) return;
     void loadFont(font).then(() => {
       if (this.#abort.signal.aborted || this.store.getState().settings.font !== font) return;
-      this.#font = createBoardFont(font, this.#sansFont);
-      this.#invalidateScene();
+      this.#setFont(createBoardFont(font, this.#sansFont));
     });
+  }
+
+  #setFont(font: BoardFont): void {
+    this.store.setState({ font });
+    this.#scene.setMeasure(font.measure);
+    // What is typed in a shape can need more room in this font.
+    if (this.#state.type === 'editing' && keepsWithoutText(this.#state.element) && this.#hasTyped)
+      this.updateText(textOf(this.#state.element));
+    this.#invalidateScene();
   }
 
   /** Or only the point that was clicked, when there is one. */
@@ -688,11 +716,7 @@ export class CanvasEngine {
     const sized =
       font === this.#document.settings.font
         ? elements
-        : elements.map((element) =>
-            element.type === 'text' || element.type === 'sticky'
-              ? withText(element, element.text, measure)
-              : element,
-          );
+        : elements.map((element) => measuredAgain(element, measure));
     // The ends of an attached arrow are where its elements are, and not where the file has them.
     const byId = new Map(sized.map((element) => [element.id, element]));
     const bounds = unionBounds(
@@ -720,7 +744,7 @@ export class CanvasEngine {
     this.#write((document) => document.redo(), 'redo');
   }
 
-  /** Opens the text editor when one text or note is selected. */
+  /** Opens the text editor when only one element is selected, and it can have text. */
   editSelection(): void {
     const [element, ...others] = this.selectedElements;
     if (element && others.length === 0) this.#edit(element);
@@ -735,7 +759,11 @@ export class CanvasEngine {
 
   updateText(text: string): void {
     if (this.#state.type !== 'editing') return;
-    this.#send({ type: 'input', element: withText(this.#state.element, text, this.#font.measure) });
+    const { element } = this.#state;
+    // A shape only gets the size that its text needs in the end, and not what it needed on the way.
+    const saved = keepsWithoutText(element) ? this.#document.elements.get(element.id) : undefined;
+    const base = saved && isEditable(saved) ? saved : element;
+    this.#send({ type: 'input', element: withText(base, text, this.#font.measure) });
   }
 
   finishEditing(): void {
@@ -870,8 +898,13 @@ export class CanvasEngine {
 
   #edit(element: CanvasElement, isNew = false): void {
     if (!isEditable(element) || element.locked) return;
-    this.#originalText = element.text;
+    this.#originalText = textOf(element);
     this.#send({ type: 'edit', element, isNew });
+  }
+
+  /** The open text editor has something else than when it opened. */
+  get #hasTyped(): boolean {
+    return this.#state.type === 'editing' && textOf(this.#state.element) !== this.#originalText;
   }
 
   #send(event: Event): void {
@@ -890,7 +923,7 @@ export class CanvasEngine {
     if (editing !== this.store.getState().editing) {
       this.store.setState({
         editing,
-        hasTyped: editing !== null && editing.text !== this.#originalText,
+        hasTyped: this.#hasTyped,
       });
       this.#invalidateScene();
     }
@@ -1072,8 +1105,12 @@ export class CanvasEngine {
 
   #finishEditing(element: EditableElement, isNew: boolean): void {
     this.#previewed = new Set();
+    if (keepsWithoutText(element)) {
+      this.#finishWriting(element);
+      return;
+    }
     // A text with nothing in it would be there but impossible to see, and empty code is of no use.
-    if (element.type !== 'sticky' && element.text.trim() === '') {
+    if (!isKeptEmpty(element) && textOf(element).trim() === '') {
       this.#applyToScene([], [element.id]);
       if (!isNew) {
         this.#select([element.id]);
@@ -1084,6 +1121,18 @@ export class CanvasEngine {
     }
     this.#write((document) => document.change([element]));
     this.#select(this.#withGroups([element.id], true));
+  }
+
+  /** Writes only the text, and the size when it needs more, on top of what is saved. */
+  #finishWriting(element: CanvasElement): void {
+    const saved = this.#document.elements.get(element.id);
+    const typed = textOf(element);
+    const text = typed.trim() === '' ? '' : typed;
+    if (!saved || !isEditable(saved)) return;
+    if (typed === this.#originalText || text === textOf(saved)) this.#applyToScene([saved], []);
+    else this.#write((document) => document.change([withText(saved, text, this.#font.measure)]));
+    this.#select(this.#withGroups([element.id], true));
+    this.#invalidateScene();
   }
 
   #preview(elements: readonly CanvasElement[]): void {
@@ -1234,17 +1283,18 @@ export class CanvasEngine {
    */
   #adaptText(changed: readonly CanvasElement[], removed: ReadonlySet<string>): void {
     if (this.#state.type !== 'editing') return;
-    const { id, text } = this.#state.element;
+    const { id } = this.#state.element;
+    const text = textOf(this.#state.element);
     const theirs = changed.find((element) => element.id === id);
     if (!theirs && !removed.has(id)) return;
-    const typed = text !== this.#originalText;
+    const typed = this.#hasTyped;
     // Saving a text with nothing in it would delete the element.
-    const isKept = typed && (theirs?.type === 'sticky' || text.trim() !== '');
+    const isKept = typed && ((theirs && isKeptEmpty(theirs)) || text.trim() !== '');
     if (!theirs || !isEditable(theirs) || (theirs.locked && !isKept)) {
       this.#send({ type: 'cancel' });
       return;
     }
-    if (!typed) this.#originalText = theirs.text;
+    if (!typed) this.#originalText = textOf(theirs);
     this.#send({
       type: 'input',
       element: typed ? withText(theirs, text, this.#font.measure) : theirs,
@@ -1259,7 +1309,7 @@ export class CanvasEngine {
     const { element } = this.#state;
     const saved = this.#document.elements.get(id);
     if (element.id !== id || !saved?.locked || !isEditable(saved)) return;
-    this.#send({ type: 'input', element: withText(saved, element.text, this.#font.measure) });
+    this.#send({ type: 'input', element: withText(saved, textOf(element), this.#font.measure) });
     this.finishEditing();
   }
 
@@ -1486,7 +1536,8 @@ export class CanvasEngine {
           if (!handle.isNew) this.#removePoint(handle.point);
           return;
         }
-        const element = this.#elementAt(world);
+        // Inside of a shape without a fill, when nothing else is there.
+        const element = this.#elementAt(world) ?? this.#scene.hitTest(world, 0, isShape, true);
         if (element) this.#edit(element);
       },
       { signal },
@@ -1712,7 +1763,27 @@ function elementsOf(
 }
 
 function isEditable(element: CanvasElement): element is EditableElement {
-  return element.type === 'text' || element.type === 'sticky' || element.type === 'code';
+  return (
+    element.type === 'text' ||
+    element.type === 'sticky' ||
+    element.type === 'code' ||
+    keepsWithoutText(element)
+  );
+}
+
+/** Text is something more on these. Most have none, and the others are made to have it. */
+function keepsWithoutText(element: CanvasElement): element is ShapeElement {
+  return isShape(element);
+}
+
+/** The others go away when their text does. */
+function isKeptEmpty(element: CanvasElement): boolean {
+  return element.type === 'sticky' || keepsWithoutText(element);
+}
+
+/** With the size that its text has in this font. */
+function measuredAgain(element: CanvasElement, measure: MeasureText): CanvasElement {
+  return isSizedByText(element) ? withText(element, textOf(element), measure) : element;
 }
 
 function isControl(target: EventTarget | null): boolean {

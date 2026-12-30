@@ -4,15 +4,29 @@ import { worldToScreen } from './camera.ts';
 import styles from './canvas-view.module.css';
 import { CODE_LINE_HEIGHT, codeFont, codePadding } from './code.ts';
 import { codeTheme } from './code-themes.ts';
-import { boxCenter, opacityOf } from './elements.ts';
+import { boxCenter, isShape, opacityOf, type ShapeElement, textOf } from './elements.ts';
 import type { CanvasEngine } from './engine.ts';
-import { LINE_HEIGHT, STICKY_PADDING, textColorOf, textSizeOf } from './text.ts';
+import type { Point } from './geometry.ts';
+import {
+  type BoardFont,
+  LINE_HEIGHT,
+  type MeasureText,
+  STICKY_PADDING,
+  shapeText,
+  textColorOf,
+  textSizeOf,
+} from './text.ts';
 
 /** A real text field on top of the element, so typing, IME, spelling and paste work natively. */
 export function TextEditor({ engine }: { engine: CanvasEngine }) {
   const element = useStore(engine.store, (state) => state.editing);
   const camera = useStore(engine.store, (state) => state.camera);
+  const font = useStore(engine.store, (state) => state.font);
   if (!element) return null;
+  if (isShape(element)) {
+    const place = placeInShape(element, font.measure);
+    return <CenteredEditor engine={engine} element={element} font={font} place={place} />;
+  }
 
   const { width, height, rotation } = element;
   const isSticky = element.type === 'sticky';
@@ -25,7 +39,7 @@ export function TextEditor({ engine }: { engine: CanvasEngine }) {
     width: isSticky ? width : width + 2,
     height,
     padding: isSticky ? STICKY_PADDING : isCode ? codePadding(element) : 0,
-    fontFamily: isCode ? codeFont().fontFamily : engine.fontFamily,
+    fontFamily: isCode ? codeFont().fontFamily : font.fontFamily,
     fontSize: textSizeOf(element),
     lineHeight: isCode ? CODE_LINE_HEIGHT : LINE_HEIGHT,
     // The canvas draws the code under this, in color, while it is typed.
@@ -52,6 +66,67 @@ export function TextEditor({ engine }: { engine: CanvasEngine }) {
         if (event.nativeEvent.isComposing) return;
         if (event.key === 'Escape') engine.finishEditing();
         else if (isCode) indent(event);
+      }}
+    />
+  );
+}
+
+/** Where the text field goes, in world units. */
+interface Place {
+  /** What it turns around. */
+  readonly center: Point;
+  readonly rotation: number;
+  /** From the center to the top of the first line. */
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** All of the text shows while it is edited, also when the shape is too small and cuts it. */
+function placeInShape(shape: ShapeElement, measure: MeasureText): Place {
+  const { y, lineWidth, height } = shapeText(shape, measure);
+  const center = boxCenter(shape);
+  return { center, rotation: shape.rotation, top: y - center.y, width: lineWidth, height };
+}
+
+/**
+ * A text field does not center its lines from top to bottom, so it is only as tall as they are, and
+ * goes where the canvas starts them.
+ */
+function CenteredEditor({
+  engine,
+  element,
+  font,
+  place: { center, rotation, top, width, height },
+}: {
+  engine: CanvasEngine;
+  element: ShapeElement;
+  font: BoardFont;
+  place: Place;
+}) {
+  const camera = useStore(engine.store, (state) => state.camera);
+  const { x, y } = worldToScreen(camera, center);
+  return (
+    <textarea
+      key={element.id}
+      ref={focusAtEnd}
+      className={`${styles.editor} ${styles.centered}`}
+      style={{
+        transform: `translate(${x}px, ${y}px) rotate(${rotation}rad) scale(${camera.zoom}) translate(-50%, ${top}px)`,
+        width,
+        height,
+        fontFamily: font.fontFamily,
+        fontSize: textSizeOf(element),
+        lineHeight: LINE_HEIGHT,
+        ...textColors(textColorOf(element, engine.colors.text), opacityOf(element)),
+      }}
+      aria-label="Shape text"
+      maxLength={10_000}
+      value={textOf(element)}
+      onChange={(event) => engine.updateText(event.target.value)}
+      onBlur={() => engine.finishEditing()}
+      onKeyDown={(event) => {
+        if (!event.nativeEvent.isComposing && event.key === 'Escape') engine.finishEditing();
       }}
     />
   );

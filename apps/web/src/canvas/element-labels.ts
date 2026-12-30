@@ -1,5 +1,5 @@
 import type { CanvasElement } from '@canvasly/shared';
-import { isBox, isDiamond, isHighlighter, isLine } from './elements.ts';
+import { isBox, isDiamond, isHighlighter, isLine, isShape, textOf } from './elements.ts';
 
 const NAMES: Record<CanvasElement['type'], string> = {
   rectangle: 'Rectangle',
@@ -38,9 +38,9 @@ function nameOf(element: CanvasElement): string {
 
 function nameWithText(element: CanvasElement, maxLength = Number.POSITIVE_INFINITY): string {
   const name = nameOf(element);
-  if (!('text' in element)) return name;
-  const text = element.text.trim().replace(/\s+/g, ' ');
-  if (text === '') return `${name}, empty`;
+  const text = textOf(element).trim().replace(/\s+/g, ' ');
+  // Most shapes have no text, and that is not worth saying.
+  if (text === '') return isShape(element) || !('text' in element) ? name : `${name}, empty`;
   return `${name} “${text.length > maxLength ? `${text.slice(0, maxLength)}…` : text}”`;
 }
 

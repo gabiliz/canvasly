@@ -1,8 +1,9 @@
 import type { CanvasElement } from '@canvasly/shared';
 import RBush from 'rbush';
 import { resolveArrow } from './bindings.ts';
-import { elementBounds, hitsElement } from './elements.ts';
-import { type Bounds, expandBounds, type Point, unionBounds } from './geometry.ts';
+import { boxCenter, elementBounds, hitsElement, isShape, textOf } from './elements.ts';
+import { type Bounds, expandBounds, type Point, rotatePoint, unionBounds } from './geometry.ts';
+import { type CenteredText, type MeasureText, shapeText } from './text.ts';
 
 interface Entry extends Bounds {
   readonly element: CanvasElement;
@@ -29,8 +30,17 @@ export class Scene {
   /** Ids of the elements in each group. */
   readonly #groups = new Map<string, Set<string>>();
 
-  constructor(elements: Iterable<CanvasElement> = []) {
+  #measure: MeasureText;
+
+  /** Without `measure`, text has no width, which is enough for a scene that has none. */
+  constructor(elements: Iterable<CanvasElement> = [], measure: MeasureText = () => 0) {
+    this.#measure = measure;
     this.apply(elements);
+  }
+
+  /** For another font, or the same one once it has loaded. */
+  setMeasure(measure: MeasureText): void {
+    this.#measure = measure;
   }
 
   get size(): number {
@@ -132,7 +142,8 @@ export class Scene {
       if (
         (!top || comparePaintOrder(element, top) > 0) &&
         accept(element) &&
-        hitsElement(element, point, tolerance, solid)
+        (hitsElement(element, point, tolerance, solid) ||
+          hitsText(element, point, tolerance, this.#measure))
       )
         top = element;
     }
@@ -179,6 +190,30 @@ export class Scene {
       if (target !== null) this.#arrows.get(target)?.delete(id);
     }
   }
+}
+
+/** The text of a shape counts as part of it, also where the shape has no fill. */
+function hitsText(
+  element: CanvasElement,
+  point: Point,
+  tolerance: number,
+  measure: MeasureText,
+): boolean {
+  if (!isShape(element) || element.fill !== 'none' || textOf(element) === '') return false;
+  const local = rotatePoint(point, boxCenter(element), -element.rotation);
+  // What is cut at the outline cannot be seen.
+  return (
+    isInText(shapeText(element, measure), local, tolerance) &&
+    hitsElement(element, point, tolerance, true)
+  );
+}
+
+function isInText({ x, y, width, height }: CenteredText, point: Point, reach: number): boolean {
+  return (
+    Math.abs(point.x - x) <= width / 2 + reach &&
+    point.y >= y - reach &&
+    point.y <= y + height + reach
+  );
 }
 
 function intersects(a: Bounds, b: Bounds): boolean {

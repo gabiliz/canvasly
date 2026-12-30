@@ -1,9 +1,12 @@
-import type { CanvasElement } from '@canvasly/shared';
+import { type CanvasElement, elementSchema, type RectangleElement } from '@canvasly/shared';
 import { describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { rectangle, sticky } from '../test-elements.ts';
 import { BoardDocument } from './document.ts';
+import { textOf } from './elements.ts';
 import { seededRandom } from './shapes.ts';
+import { withStyle } from './styles.ts';
+import { isSizedByText, withText } from './text.ts';
 
 /** Undo and redo while others change the same things without having seen it. See ADR 0016. */
 
@@ -16,8 +19,12 @@ interface Person {
 
 /** Yjs lets the higher number win when two people write at the same time. */
 function people(...clientIds: number[]): Person[] {
+  return peopleWith([rectangle, { ...sticky, z: 1 }], clientIds);
+}
+
+function peopleWith(elements: CanvasElement[], clientIds: readonly number[]): Person[] {
   const start = new Y.Doc();
-  new BoardDocument([rectangle, { ...sticky, z: 1 }], start);
+  new BoardDocument(elements, start);
   start.getMap('settings').set('background', '#000001');
   return clientIds.map((clientId) => {
     const doc = new Y.Doc();
@@ -48,10 +55,12 @@ function missing({ doc }: Person): string[] {
   );
 }
 
-describe.each([
+const BOTH_ORDERS = [
   { who: 'wins', ids: [20, 10] },
   { who: 'loses', ids: [10, 20] },
-])('two people at the same time, and Ana $who', ({ ids }) => {
+];
+
+describe.each(BOTH_ORDERS)('two people at the same time, and Ana $who', ({ ids }) => {
   function meeting() {
     const [ana, bruno] = people(...ids) as [Person, Person];
     const both = [ana, bruno];
@@ -183,10 +192,166 @@ describe.each([
   });
 });
 
+/** Every character is as wide as half of the size. */
+const measure = (line: string, fontSize: number) => (line.length * fontSize) / 2;
+/** The letters of another font. */
+const wider = (line: string, fontSize: number) => line.length * fontSize;
+
+describe.each(BOTH_ORDERS)('two people and the text of a shape, and Ana $who', ({ ids }) => {
+  const LONG = 'one two three four five six seven eight';
+
+  function meeting(more: Partial<RectangleElement> = {}) {
+    const start: RectangleElement = { ...rectangle, ...more };
+    const [ana, bruno] = peopleWith([start], ids) as [Person, Person];
+    const get = ({ board }: Person) => board.elements.get('rectangle') as RectangleElement;
+    /** The same valid board for both, also in the document itself. Returns the shape. */
+    const settle = () => {
+      meet([ana, bruno]);
+      expect(ana.board.elements).toEqual(bruno.board.elements);
+      expect(ana.board.settings).toEqual(bruno.board.settings);
+      for (const { board, doc } of [ana, bruno]) {
+        const saved = Object.values(doc.getMap('elements').toJSON());
+        expect(saved).toHaveLength(board.elements.size);
+        for (const element of saved) expect(elementSchema.parse(element)).toEqual(element);
+        expect(typeof textOf(get({ board, doc }) ?? start)).toBe('string');
+      }
+      return get(ana);
+    };
+    const write = (person: Person, text: string) =>
+      person.board.change([withText(get(person), text, measure)]);
+    const scale = (person: Person, fontSize: number) =>
+      person.board.change([withStyle(get(person), { fontSize }, measure)]);
+    const resize = (person: Person, size: Partial<RectangleElement>) =>
+      person.board.change([{ ...get(person), ...size }]);
+    /** As the engine does it. */
+    const changeFont = ({ board }: Person) =>
+      board.changeSettings(
+        { font: 'mono' },
+        [...board.elements.values()].map((element) =>
+          isSizedByText(element) ? withText(element, textOf(element), wider) : element,
+        ),
+        (element) => (isSizedByText(element) ? ['width', 'height'] : []),
+      );
+    return { ana, bruno, changeFont, get, resize, scale, settle, start, write };
+  }
+  /** How large the shape is, for which size of the text. */
+  const sizeOf = ({ width, height, fontSize = 20 }: RectangleElement) => [width, height, fontSize];
+
+  test('both write the first text, and each undoes', () => {
+    for (const first of [0, 1]) {
+      const { ana, bruno, get, settle, start, write } = meeting();
+      write(ana, `Ana ${LONG} ${LONG}`);
+      write(bruno, `Bruno ${LONG}`);
+      const sizes = [ana, bruno].map((person) => sizeOf(get(person)));
+      const both = settle();
+      const winner = both.text?.startsWith('Ana') ? 0 : 1;
+      expect(sizeOf(both)).toEqual(sizes[winner]);
+      const order = first === 0 ? [ana, bruno] : [bruno, ana];
+      order[0]?.board.undo();
+      const one = settle();
+      // Without the text there is nothing that has to fit.
+      if (textOf(one) === '') expect(sizeOf(one)).toEqual(sizeOf(start));
+      else expect(one).toEqual(both);
+      order[1]?.board.undo();
+      expect(settle()).toEqual(start);
+      order[1]?.board.redo();
+      order[0]?.board.redo();
+      settle();
+    }
+  });
+
+  test('one writes while the other resizes, and each undoes', () => {
+    for (const first of [0, 1]) {
+      const { ana, bruno, resize, settle, start, write } = meeting();
+      write(ana, LONG);
+      resize(bruno, { width: 60, height: 40 });
+      const both = settle();
+      expect(both).toMatchObject({ text: LONG, fontSize: 20 });
+      const order = first === 0 ? [ana, bruno] : [bruno, ana];
+      for (const { board } of order) {
+        board.undo();
+        expect(settle().fontSize ?? 20).toBe(20);
+      }
+      expect(settle()).toEqual(start);
+    }
+  });
+
+  test('a text that is there: one makes it larger while the other resizes the shape', () => {
+    for (const first of [0, 1]) {
+      const { ana, bruno, get, resize, scale, settle, start } = meeting({
+        text: LONG,
+        height: 116,
+      });
+      scale(ana, 36);
+      resize(bruno, { width: 300 });
+      const sizes = [start, get(ana), get(bruno)].map(sizeOf);
+      expect(sizes).toContainEqual(sizeOf(settle()));
+      const order = first === 0 ? [ana, bruno] : [bruno, ana];
+      for (const step of ['undo', 'redo'] as const)
+        for (const { board } of order) {
+          board[step]();
+          expect(sizes).toContainEqual(sizeOf(settle()));
+        }
+    }
+  });
+
+  test('one clears the text while the other writes', () => {
+    const { ana, bruno, settle, start, write } = meeting({ text: 'Before' });
+    write(ana, '');
+    write(bruno, 'Bruno');
+    const both = settle();
+    expect(['', 'Bruno']).toContain(both.text);
+    ana.board.undo();
+    expect(settle().text).toBe(both.text === '' ? 'Before' : 'Bruno');
+    bruno.board.undo();
+    expect(settle()).toEqual(start);
+    ana.board.redo();
+    bruno.board.redo();
+    settle();
+  });
+
+  test('one deletes the shape while the other writes in it, and undoes the deletion', () => {
+    const { ana, bruno, settle, start, write } = meeting({ text: 'Before' });
+    ana.board.change([], ['rectangle']);
+    write(bruno, LONG);
+    expect(settle()).toBeUndefined();
+    ana.board.undo();
+    expect(settle()).toEqual(start);
+    // Bruno's step was about a shape that is gone.
+    bruno.board.undo();
+    settle();
+  });
+
+  test('one changes the font of the board while the other writes', () => {
+    for (const text of ['', 'Before the font'])
+      for (const first of [0, 1]) {
+        const { ana, bruno, changeFont, get, settle, start, write } = meeting({ text });
+        changeFont(ana);
+        write(bruno, LONG);
+        const sizes = [start, get(ana), get(bruno)].map(sizeOf);
+        const both = settle();
+        expect(both.text).toBe(LONG);
+        expect(ana.board.settings.font).toBe('mono');
+        expect(sizes).toContainEqual(sizeOf(both));
+        const order = first === 0 ? [ana, bruno] : [bruno, ana];
+        for (const { board } of order) {
+          board.undo();
+          expect(sizes).toContainEqual(sizeOf(settle()));
+        }
+        expect(settle()).toEqual(start);
+        expect(ana.board.settings.font).toBe('sans');
+      }
+  });
+});
+
+/** The size of a shape for a size of its text, as the ones in this file have it. */
+const sizeFor = (fontSize: number) => ({ width: 5 * fontSize, height: 2.5 * fontSize });
+const resized = (fontSize: number) => ({ ...sizeFor(fontSize), fontSize });
+
 test('three people do things at random, and no element loses a property', () => {
-  // The seeds are fixed, so a failure is always the same one. Without the fix, 30, 47 and 56 fail.
+  // The seeds are fixed, so a failure is always the same one. Without the fix, 7, 11, 34, 72 and 84 fail.
   // There are few rounds because the machine that runs the tests on GitHub can be nine times slower.
-  for (let seed = 1; seed <= 60; seed++) {
+  for (let seed = 1; seed <= 100; seed++) {
     const random = seededRandom(seed);
     const pick = (count: number) => Math.floor(random() * count);
     const color = () => `#00000${pick(9)}`;
@@ -195,8 +360,13 @@ test('three people do things at random, and no element loses a property', () => 
       expect(everyone.flatMap(missing), `seed ${seed}`).toEqual([]);
       for (const { doc } of everyone)
         expect(doc.getMap('settings').has('background'), `seed ${seed}`).toBe(true);
+      // Nobody has the size that one person gave a shape with the size of the text of another.
+      for (const { board } of everyone)
+        for (const element of board.elements.values())
+          if (element.type === 'rectangle' && textOf(element) !== '')
+            expect(element, `seed ${seed}`).toMatchObject(sizeFor(element.fontSize ?? 20));
     };
-    for (let turn = 0; turn < 25; turn++) {
+    for (let turn = 0; turn < 35; turn++) {
       const index = pick(3);
       const person = everyone[index] as Person;
       const { board } = person;
@@ -204,6 +374,7 @@ test('three people do things at random, and no element loses a property', () => 
       const element = elements[pick(elements.length)];
       const change = (more: object) =>
         element && board.change([{ ...element, ...more } as CanvasElement]);
+      const isWritten = element?.type === 'rectangle' && textOf(element) !== '';
       const actions = [
         () => change({ x: pick(100) }),
         () => change({ x: pick(100), y: pick(100) }),
@@ -215,6 +386,9 @@ test('three people do things at random, and no element loses a property', () => 
             { background: color() },
             elements.map((each) => ({ ...each, fill: color() }) as CanvasElement),
           ),
+        () => change({ text: `${turn}` }),
+        () => change({ text: '' }),
+        () => isWritten && change(resized(1 + pick(50))),
         () => board.undo(),
         () => board.redo(),
         () => send(person, everyone[(index + 1 + pick(2)) % 3] as Person),
@@ -226,6 +400,8 @@ test('three people do things at random, and no element loses a property', () => 
     check();
     const [first, ...others] = everyone.map(({ doc }) => doc.getMap('elements').toJSON());
     for (const other of others) expect(other, `seed ${seed}`).toEqual(first);
+    for (const element of Object.values(first ?? {}))
+      expect(elementSchema.safeParse(element).success, `seed ${seed}`).toBe(true);
   }
 }, 20_000);
 

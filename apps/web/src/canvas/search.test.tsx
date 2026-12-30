@@ -58,6 +58,13 @@ test('Ctrl+F opens a bar with the focus in its field, also for viewers', () => {
   }
 });
 
+test('says the text of a shape', () => {
+  const { announced, find, type } = setup([{ ...rectangle, text: 'Login' }]);
+  find();
+  type('log');
+  expect(announced()).toBe('1 of 1: Rectangle “Login”');
+});
+
 test('the command palette has it, for viewers too', async () => {
   const { press, field } = setup(NOTES, true);
   press('k', { ctrlKey: true });

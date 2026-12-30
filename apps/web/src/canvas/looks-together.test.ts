@@ -126,6 +126,26 @@ describe.each([{ ids: [10, 20] }, { ids: [20, 10] }])(
       expect(bruno.get('sticky')).toMatchObject({ height: 332, fill: mat.fills.sticky });
     });
 
+    test('the size of a shape with text stays when the look after it has the same font', async () => {
+      const { ana, bruno, sync } = people(ids, [{ ...box, text: 'Login' }], chalk);
+      await ana.choose(studio);
+      // As if the letters of the new font were larger.
+      ana.engine.undo();
+      const tall = { ...(ana.get('rectangle') as typeof rectangle), height: 332 };
+      ana.board.changeSettings(studio.settings, [withLook(tall, 'studio')]);
+      sync();
+      await bruno.choose(mat);
+      sync();
+      ana.engine.undo();
+      sync();
+      expect(bruno.get('rectangle')).toMatchObject({
+        height: 332,
+        fontSize: 20,
+        text: 'Login',
+        fill: mat.fills.rectangle,
+      });
+    });
+
     test('a color that someone chose stays, also when it was already that one', async () => {
       const { ana, bruno, sync } = people(ids, [box], studio);
       await ana.choose(mat);

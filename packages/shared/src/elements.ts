@@ -34,6 +34,13 @@ const fromLook = {
   lookStroke: option(color.nullable()),
 };
 
+/** Of a shape, which has none until someone writes in it. Missing is `''`, `auto` and 20. */
+const writing = {
+  text: option(text),
+  color: option(textColor),
+  fontSize: option(z.number().positive().max(10_000)),
+};
+
 const id = z.string().min(1).max(64);
 
 const base = {
@@ -68,11 +75,20 @@ export const rectangleSchema = z
     stroke: color,
     ...fromLook,
     ...line,
+    ...writing,
   })
   .readonly();
 
 export const ellipseSchema = z
-  .object({ ...box, type: z.literal('ellipse'), fill, stroke: color, ...fromLook, ...line })
+  .object({
+    ...box,
+    type: z.literal('ellipse'),
+    fill,
+    stroke: color,
+    ...fromLook,
+    ...line,
+    ...writing,
+  })
   .readonly();
 
 export const stickySchema = z

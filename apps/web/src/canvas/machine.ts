@@ -1,4 +1,5 @@
 import type { CodeElement, StickyElement, TextElement } from '@canvasly/shared';
+import type { ShapeElement } from './elements.ts';
 import { distance, type Point } from './geometry.ts';
 import type { ResizeHandle } from './transform.ts';
 
@@ -16,7 +17,7 @@ export type ShapeTool =
   'rectangle' | 'diamond' | 'ellipse' | 'sticky' | 'text' | 'code' | ArrowTool | Brush;
 /** The eraser and the laser make nothing, so they have no style and no element of their own. */
 export type Tool = 'select' | 'eraser' | 'laser' | ShapeTool;
-export type EditableElement = TextElement | StickyElement | CodeElement;
+export type EditableElement = TextElement | StickyElement | CodeElement | ShapeElement;
 
 /** One of the points that an arrow passes through, or the place for a new one before that index. */
 export interface PointHandle {

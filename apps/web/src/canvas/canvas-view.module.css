@@ -260,6 +260,13 @@
   white-space: pre;
 }
 
+/* Text in a shape. Its lines break as on the canvas, and so does a word longer than a line. */
+.centered {
+  padding: 0;
+  text-align: center;
+  white-space: pre-wrap;
+}
+
 /* The people on the board reach far enough to the left to be under this. */
 @media (max-width: 75rem) {
   .hint {

@@ -13,8 +13,10 @@ import {
   isBox,
   isHighlighter,
   opacityOf,
+  type ShapeElement,
   STROKE_WIDTH,
   strokeWidthOf,
+  textOf,
 } from './elements.ts';
 import { type Bounds, expandBounds, type Point, type Size, unionBounds } from './geometry.ts';
 import type { HandlePosition } from './handles.ts';
@@ -37,12 +39,15 @@ import { GRID_SIZE, type Guide } from './snapping.ts';
 import { dashPattern } from './styles.ts';
 import {
   baselineOffset,
+  type CenteredText,
   LINE_HEIGHT,
   linesOfSticky,
   type MeasureText,
   STICKY_PADDING,
+  shapeText,
   textColorOf,
   textSizeOf,
+  visibleLines,
   withText,
 } from './text.ts';
 
@@ -139,6 +144,7 @@ function paint(
       if (style.look.sketch)
         strokeLine(context, element, element.dash, sketchPath(element, style.look));
       else strokeLine(context, element);
+      if (!hideText && textOf(element) !== '') drawShapeText(context, element, style);
       break;
     case 'arrow':
       if (style.look.sketch) {
@@ -211,6 +217,34 @@ function paint(
       drawLines(context, element.text.split('\n'), element, element.fontSize, style.fontFamily);
       break;
   }
+}
+
+function drawShapeText(context: Context2D, element: ShapeElement, style: SceneStyle): void {
+  const text = shapeText(element, style.measure);
+  const lines = visibleLines(element, text);
+  // Only when it is needed, because it takes time on every frame.
+  if (text.isCut) {
+    context.save();
+    context.beginPath();
+    tracePath(context, element, style.look);
+    context.clip();
+  }
+  context.fillStyle = textColorOf(element, style.textColor);
+  drawCentered(context, lines, text, style.fontFamily);
+  if (text.isCut) context.restore();
+}
+
+function drawCentered(
+  context: Context2D,
+  lines: readonly string[],
+  /** The middle of every line, and the top of the first one. */
+  { x, y, fontSize }: CenteredText,
+  fontFamily: string,
+): void {
+  context.textAlign = 'center';
+  drawLines(context, lines, { x, y }, fontSize, fontFamily);
+  // Everything else starts at its left side.
+  context.textAlign = 'start';
 }
 
 type LinedElement = Extract<CanvasElement, { dash?: unknown }>;
@@ -297,7 +331,7 @@ function isPaintedOnce(element: CanvasElement, look: Look, editingId: string | n
   switch (element.type) {
     case 'rectangle':
     case 'ellipse':
-      return element.fill === 'none';
+      return element.fill === 'none' && (textOf(element) === '' || element.id === editingId);
     case 'arrow':
       if (hasFilledHead(element)) return false;
       return !hasOpenHead(element) || !(look.sketch || isDashed(element));

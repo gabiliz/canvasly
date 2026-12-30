@@ -8,7 +8,9 @@ import {
   isBox,
   isHighlighter,
   opacityOf,
+  type ShapeElement,
   strokeWidthOf,
+  textOf,
 } from './elements.ts';
 import type { Bounds, Point } from './geometry.ts';
 import { HIGHLIGHTER_OPACITY } from './renderer.ts';
@@ -30,8 +32,10 @@ import {
   linesOfSticky,
   type MeasureText,
   STICKY_PADDING,
+  shapeText,
   textColorOf,
   textSizeOf,
+  visibleLines,
 } from './text.ts';
 
 export interface SvgStyle {
@@ -100,10 +104,11 @@ function shape(element: CanvasElement, clipId: string, style: SvgStyle): string 
       const { fill } = element;
       const line = lineAttributes(element);
       const d = pathData(tracePath, element, look);
-      if (!look.sketch) return `<path${attributes({ d, fill, ...line })}/>`;
+      const text = textInShape(element, clipId, style);
+      if (!look.sketch) return `<path${attributes({ d, fill, ...line })}/>${text}`;
       const sketch = pathData(traceSketch, element, look);
       const inside = fill === 'none' ? '' : `<path${attributes({ d, fill })}/>`;
-      return `${inside}<path${attributes({ d: sketch, fill: 'none', ...line })}/>`;
+      return `${inside}<path${attributes({ d: sketch, fill: 'none', ...line })}/>${text}`;
     }
     case 'arrow': {
       const { dash = 'solid' } = element;
@@ -185,6 +190,17 @@ function shape(element: CanvasElement, clipId: string, style: SvgStyle): string 
   }
 }
 
+function textInShape(element: ShapeElement, clipId: string, style: SvgStyle): string {
+  if (textOf(element) === '') return '';
+  const text = shapeText(element, style.measure);
+  const color = textColorOf(element, style.textColor);
+  const lines = textLines(visibleLines(element, text), text, text.fontSize, color, style, true);
+  if (!text.isCut || lines === '') return lines;
+  const outline = `<path${attributes({ d: pathData(tracePath, element, style.look) })}/>`;
+  const clip = `<clipPath${attributes({ id: clipId })}>${outline}</clipPath>`;
+  return `${clip}<g${attributes({ 'clip-path': `url(#${clipId})` })}>${lines}</g>`;
+}
+
 function lineAttributes(
   element: Extract<CanvasElement, { dash?: unknown }>,
 ): Record<string, string | number> {
@@ -197,13 +213,14 @@ function lineAttributes(
   };
 }
 
-/** One `<text>` for each line, because SVG does not break lines. */
+/** One `<text>` for each line, because SVG does not break lines. `origin.x` can be their middle. */
 function textLines(
   lines: readonly string[],
   origin: Point,
   fontSize: number,
   fill: string,
   { baseline }: SvgStyle,
+  isCentered = false,
 ): string {
   const first = origin.y + baseline(fontSize);
   return lines
@@ -211,7 +228,9 @@ function textLines(
       if (line.trim() === '') return '';
       const y = first + index * fontSize * LINE_HEIGHT;
       const position = { x: origin.x, y, 'font-size': fontSize, fill, 'xml:space': 'preserve' };
-      return `<text${attributes(position)}>${escapeXml(line)}</text>`;
+      // The program that opens the file measures the line, so it is centered in any font.
+      const anchor = isCentered ? attributes({ 'text-anchor': 'middle' }) : '';
+      return `<text${attributes(position)}${anchor}>${escapeXml(line)}</text>`;
     })
     .join('');
 }

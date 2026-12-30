@@ -18,8 +18,8 @@ const boardFile = (elements: readonly unknown[], more: object = {}) =>
 test('reads what was saved, in paint order', async () => {
   const elements: CanvasElement[] = [
     { ...text, z: 3, locked: true },
-    { ...rectangle, z: 1, groupId: 'g' },
-    { ...ellipse, z: 2, groupId: 'g' },
+    { ...rectangle, z: 1, groupId: 'g', text: 'Login', color: '#dc2626', fontSize: 28 },
+    { ...ellipse, z: 2, groupId: 'g', text: '' },
     { ...arrow, z: 4, startBinding: 'rectangle', endBinding: 'ellipse' },
   ];
   const content = serializeBoard(elements, settings);
