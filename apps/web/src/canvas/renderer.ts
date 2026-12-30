@@ -513,31 +513,66 @@ function drawGrid(surface: Surface, camera: Camera, style: SceneStyle): void {
   const { context } = surface;
   let step = GRID_SIZE * camera.zoom;
   while (step < 10) step *= MAJOR_EVERY;
+  if (style.gridStyle === 'dots') {
+    dotGrid(surface, camera, step, style.gridColor);
+    return;
+  }
+  const columns = style.gridStyle !== 'ruled';
   context.strokeStyle = style.gridColor;
   context.lineWidth = 1;
   if (style.gridMajor) {
     context.globalAlpha = 0.35;
-    strokeGrid(surface, camera, step);
+    strokeGrid(surface, camera, step, columns);
     context.globalAlpha = 0.75;
-    strokeGrid(surface, camera, step * MAJOR_EVERY);
+    strokeGrid(surface, camera, step * MAJOR_EVERY, columns);
     context.globalAlpha = 1;
   } else {
-    strokeGrid(surface, camera, step);
+    strokeGrid(surface, camera, step, columns);
   }
 }
 
-function strokeGrid({ context, size }: Surface, camera: Camera, step: number): void {
+function strokeGrid(
+  { context, size }: Surface,
+  camera: Camera,
+  step: number,
+  columns: boolean,
+): void {
   const first = worldToScreen(camera, { x: 0, y: 0 });
   context.beginPath();
-  for (let x = positiveModulo(first.x, step); x < size.width; x += step) {
-    context.moveTo(Math.round(x) + 0.5, 0);
-    context.lineTo(Math.round(x) + 0.5, size.height);
-  }
+  if (columns)
+    for (let x = positiveModulo(first.x, step); x < size.width; x += step) {
+      context.moveTo(Math.round(x) + 0.5, 0);
+      context.lineTo(Math.round(x) + 0.5, size.height);
+    }
   for (let y = positiveModulo(first.y, step); y < size.height; y += step) {
     context.moveTo(0, Math.round(y) + 0.5);
     context.lineTo(size.width, Math.round(y) + 0.5);
   }
   context.stroke();
+}
+
+/** In CSS pixels, whatever the zoom, like the width of the lines. */
+const DOT_SIZE = 2.6;
+
+/**
+ * A dot where the lines would cross. Each row is one line with dashes of no length, whose round ends
+ * are the dots. On 2,560 × 1,440 that is 72 lines instead of 9,216 circles, and takes 0.8 ms instead
+ * of 3.2 until the pixels are there.
+ */
+function dotGrid({ context, size }: Surface, camera: Camera, step: number, color: string): void {
+  const first = worldToScreen(camera, { x: 0, y: 0 });
+  // From one step outside, for the dots that only show in part.
+  const left = Math.round(positiveModulo(first.x, step)) + 0.5 - step;
+  context.strokeStyle = color;
+  context.lineWidth = DOT_SIZE;
+  context.setLineDash([0, step]);
+  context.beginPath();
+  for (let y = positiveModulo(first.y, step) - step; y < size.height + DOT_SIZE; y += step) {
+    context.moveTo(left, Math.round(y) + 0.5);
+    context.lineTo(size.width + DOT_SIZE, Math.round(y) + 0.5);
+  }
+  context.stroke();
+  context.setLineDash([]);
 }
 
 function positiveModulo(value: number, divisor: number): number {

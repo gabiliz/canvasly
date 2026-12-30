@@ -2,7 +2,7 @@ import type { CanvasElement } from '@canvasly/shared';
 import { expect, test, vi } from 'vitest';
 import { stubCanvas } from '../test-canvas.ts';
 import { arrow, rectangle, sticky, text } from '../test-elements.ts';
-import { drawScene } from './renderer.ts';
+import { drawScene, type SceneStyle } from './renderer.ts';
 import { Scene } from './scene.ts';
 
 /** Draws on a board, and returns how the see-through parts were painted. */
@@ -131,4 +131,136 @@ test('an element larger than the sheet is copied in pieces that meet and do not 
       expect(here).toHaveLength(1);
     }
   expect(pieces).toHaveLength(6);
+});
+
+/** Everything that a grid of 50 × 30 does to the canvas, in order. The camera is 5 from the corner. */
+function drawGrid({
+  zoom = 1,
+  size = { width: 50, height: 30 },
+  ...style
+}: { zoom?: number; size?: { width: number; height: number } } & Partial<SceneStyle> = {}) {
+  const log: unknown[][] = [];
+  const context = new Proxy(
+    {},
+    {
+      get:
+        (_, name) =>
+        (...values: unknown[]) =>
+          log.push([name, ...values]),
+      set: (_, name, value) => {
+        log.push([name, value]);
+        return true;
+      },
+    },
+  );
+  drawScene(
+    { context: context as never, size, pixelRatio: 1 },
+    new Scene([]),
+    { x: -5, y: -5, zoom },
+    {
+      fontFamily: 'sans-serif',
+      textColor: '#000000',
+      gridColor: '#c3d3cd',
+      gridMajor: false,
+      look: { sketch: false, radius: 0, codeRadius: 0 },
+      measure: () => 0,
+      ...style,
+    },
+    { grid: true },
+  );
+  // Without what every frame starts and ends with.
+  return log.slice(4, -2);
+}
+
+const SQUARES = [
+  ['beginPath'],
+  ...[5.5, 25.5, 45.5].flatMap((x) => [
+    ['moveTo', x, 0],
+    ['lineTo', x, 30],
+  ]),
+  ...[5.5, 25.5].flatMap((y) => [
+    ['moveTo', 0, y],
+    ['lineTo', 50, y],
+  ]),
+  ['stroke'],
+];
+
+test('a board from before the kinds of grid draws exactly what it did', () => {
+  const start = [
+    ['strokeStyle', '#c3d3cd'],
+    ['lineWidth', 1],
+  ];
+  expect(drawGrid()).toEqual([...start, ...SQUARES]);
+  // Every fifth line again, on top.
+  const strong = [
+    ['beginPath'],
+    ['moveTo', 5.5, 0],
+    ['lineTo', 5.5, 30],
+    ['moveTo', 0, 5.5],
+    ['lineTo', 50, 5.5],
+    ['stroke'],
+  ];
+  expect(drawGrid({ gridMajor: true })).toEqual([
+    ...start,
+    ['globalAlpha', 0.35],
+    ...SQUARES,
+    ['globalAlpha', 0.75],
+    ...strong,
+    ['globalAlpha', 1],
+  ]);
+});
+
+const row = (y: number, from: number, to: number) => [
+  ['moveTo', from, y],
+  ['lineTo', to, y],
+];
+
+test('the ruled grid has only the lines across', () => {
+  expect(drawGrid({ gridStyle: 'ruled' })).toEqual([
+    ['strokeStyle', '#c3d3cd'],
+    ['lineWidth', 1],
+    ['beginPath'],
+    ...row(5.5, 0, 50),
+    ...row(25.5, 0, 50),
+    ['stroke'],
+  ]);
+});
+
+/** Where the dots are. Each dash has no length, and its round ends are the dot. */
+function dots(options: Parameters<typeof drawGrid>[0]) {
+  const log = drawGrid({ gridStyle: 'dots', ...options });
+  const valuesOf = (name: string) =>
+    log.flatMap(([each, ...values]) => (each === name ? [values as number[]] : []));
+  const [pattern = [], after] = valuesOf('setLineDash') as unknown as number[][][];
+  const [[dash, step] = [0, 0]] = pattern as [number[]];
+  expect(dash).toBe(0);
+  // Whatever is drawn next has no dashes.
+  expect(after).toEqual([[]]);
+  expect(valuesOf('stroke')).toHaveLength(1);
+  const [[left = 0] = []] = valuesOf('moveTo');
+  const [[right = 0] = []] = valuesOf('lineTo');
+  const columns = [];
+  for (let x = left; x < right; x += step as number) columns.push(x);
+  return { step, columns, rows: valuesOf('moveTo').map(([, y]) => y) };
+}
+
+test('the dots are where the lines would cross', () => {
+  // Also the ones just outside, of which a part can show.
+  expect(dots({})).toEqual({
+    step: 20,
+    columns: [-14.5, 5.5, 25.5, 45.5],
+    rows: [-14.5, 5.5, 25.5],
+  });
+});
+
+test('the dots get further apart when zooming out, as the lines do', () => {
+  expect(dots({ zoom: 2 }).step).toBe(40);
+  expect(dots({ zoom: 0.5 }).step).toBe(10);
+  expect(dots({ zoom: 0.4 }).step).toBe(40);
+  expect(dots({ zoom: 0.02, size: { width: 200, height: 100 } }).step).toBe(10);
+});
+
+test('a large screen full of dots is one line for each row', () => {
+  const log = drawGrid({ gridStyle: 'dots', size: { width: 2560, height: 1440 } });
+  expect(log.filter(([name]) => name === 'lineTo').length).toBeLessThan(80);
 });
