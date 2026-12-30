@@ -23,4 +23,5 @@ export const TOOL_COMMANDS = [
   tool('text', 'Text', 't'),
   tool('sticky', 'Sticky note', 's'),
   tool('code', 'Code', 'c'),
+  tool('eraser', 'Eraser', 'e'),
 ];

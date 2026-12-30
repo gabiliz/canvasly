@@ -173,7 +173,7 @@
   gap: var(--forge-space-2);
   align-items: center;
   box-sizing: border-box;
-  /* The space beside the toolbar, which is in the middle and up to 32rem wide. */
+  /* The space beside the toolbar, which is in the middle and as wide as `.rail` says. */
   max-inline-size: calc(50vw - 17rem);
   padding: var(--forge-space-1);
   border: 1px solid var(--forge-color-border-default);
@@ -190,6 +190,13 @@
   font-weight: var(--forge-font-weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The toolbar has room for all of the tools, and is up to 35rem wide. */
+@media (min-width: 70rem) {
+  .bar {
+    max-inline-size: calc(50vw - 18.5rem);
+  }
 }
 
 /* In two lines when there is no room for one, which is as high as the button beside it. */

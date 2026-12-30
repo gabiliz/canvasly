@@ -66,7 +66,9 @@ export function runGesture(gesture: Gesture, context: GestureContext): GestureRe
     y: gesture.current.world.y - gesture.start.world.y,
   };
   switch (gesture.type) {
+    // Neither changes what an element looks like. The engine fades what the eraser touches.
     case 'marquee':
+    case 'erasing':
       return NOTHING;
     case 'moving':
       return move(gesture.current, delta, context);

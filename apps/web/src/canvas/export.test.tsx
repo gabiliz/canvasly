@@ -5,8 +5,8 @@ import { stubCanvas } from '../test-canvas.ts';
 import { arrow, rectangle, sticky, text } from '../test-elements.ts';
 import { BoardDocument } from './document.ts';
 import { CanvasEngine } from './engine.ts';
-import { exportBoard, exportFailure, fileName, pngScale } from './export.ts';
-import { ExportNotice } from './export-notice.tsx';
+import { exportBoard, fileName, imageFailure, pngScale } from './export.ts';
+import { ImageNotice } from './export-notice.tsx';
 
 let toBlob: ReturnType<typeof vi.fn<(canvas: HTMLCanvasElement) => Blob | null>>;
 let downloads: { name: string; file: Blob }[];
@@ -39,7 +39,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  exportFailure.setState(null, true);
+  imageFailure.setState(null, true);
   vi.useRealTimers();
 });
 
@@ -59,7 +59,7 @@ function open(elements: CanvasElement[], readOnly = false, settings: Partial<Boa
 async function exportedSvg(engine: CanvasEngine) {
   await exportBoard(engine, 'svg');
   const file = downloads.at(-1)?.file;
-  if (!file) throw new Error(exportFailure.getState() ?? 'No file');
+  if (!file) throw new Error(imageFailure.getState() ?? 'No file');
   const reader = new FileReader();
   const read = new Promise((resolve) => reader.addEventListener('load', resolve));
   reader.readAsText(file);
@@ -148,7 +148,7 @@ test('makes the PNG smaller until the browser can', async () => {
     [142, 92],
   ]);
   expect(downloads).toMatchObject([{ name: 'Plans – Canvasly.png' }]);
-  expect(exportFailure.getState()).toBeNull();
+  expect(imageFailure.getState()).toBeNull();
 });
 
 test.each([
@@ -162,7 +162,7 @@ test.each([
 test('says why there is no file, until it is dismissed or an export works', async () => {
   const engine = open([rectangle, { ...rectangle, id: 'far', x: 1e9 }]);
   const onDismiss = vi.fn();
-  render(<ExportNotice onDismiss={onDismiss} />);
+  render(<ImageNotice onDismiss={onDismiss} />);
   await act(() => exportBoard(engine, 'png'));
   expect(screen.getByRole('alert').textContent).toMatch(/too large for a PNG.*SVG/);
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
@@ -189,7 +189,7 @@ test('does not make a file with infinite sizes', async () => {
   ]);
   await exportBoard(engine, 'svg');
   expect(downloads).toEqual([]);
-  expect(exportFailure.getState()).toContain('too large');
+  expect(imageFailure.getState()).toContain('too large');
 });
 
 test.each([

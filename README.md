@@ -12,7 +12,7 @@ A real-time collaborative whiteboard: an infinite canvas with live cursors, offl
 - **Together:** accounts, boards shared by email with an editor or viewer role, live cursors, a list of who is here, and following someone.
 - **Bad connections:** you can keep drawing while disconnected, and the changes merge when you are back. They are saved on your device, so you can also close the tab and open the board again later. Opening the app itself still needs a connection.
 - **Without a mouse or a screen:** a list that screen readers can read has every element, and the keyboard is enough to add, select, move, edit and delete. Only freehand drawing needs a pointer. It is tested with axe and real key presses, but not yet with a real screen reader.
-- **Export:** the selection, or the whole board, as PNG or SVG from the command palette.
+- **Export:** the selection, or the whole board, as PNG or SVG from the command palette, or copied as an image.
 - **Several servers:** people connected to different API instances share a board through Redis. An edit takes 9.7 ms (p50) and 15.6 ms (p95) to reach the other person, with everything on one computer ([how it was measured](docs/benchmarks.md#sync-latency-between-two-people)).
 
 ## How it works
@@ -48,13 +48,14 @@ An edit reaches the other person in 9.7 ms (p50) and 15.6 ms (p95), through two 
 | ----------------------------- | ------------------------------------------------------------ |
 | Pan                           | Scroll, space + drag, or drag with the middle button         |
 | Zoom around the cursor        | Pinch on a trackpad, or ctrl/⌘ + scroll                      |
-| Pick a tool                   | V, R, D, O, A, L, P, H, T, S, C (hover over it for the name) |
+| Pick a tool                   | V, R, D, O, A, L, P, H, T, S, C, E (hover for the name)      |
 | Curve an arrow                | Select it and drag a small dot, which splits it in two parts |
 | Remove a point of an arrow    | Double-click it, or click it and press Delete                |
 | Color, line, heads, text size | The Style panel, for the selection or the current tool       |
 | Opacity, language of code     | The Style panel too                                          |
 | Look of the board             | Board style, in the top right corner                         |
 | Show or hide the grid         | G, or the button at the bottom                               |
+| Erase                         | E, then drag over it. Escape brings everything back          |
 | Select several                | Shift + click, or drag around them                           |
 | Keep proportions, turn by 15° | Hold shift while resizing or rotating                        |
 | Turn snapping off             | Hold ctrl/⌘ while dragging                                   |

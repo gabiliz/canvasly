@@ -38,46 +38,109 @@ const TOO_LARGE = {
   svg: 'This is too large to export. Select a smaller part and try again.',
 };
 
-/** Why the last export gave no file, for `ExportNotice`. */
-export const exportFailure = createStore<string | null>(() => null);
+/** Why the last export or copy gave no image, for `ImageNotice`. */
+export const imageFailure = createStore<string | null>(() => null);
+/** Whether the last copy worked. */
+export const imageCopied = createStore<boolean>(() => false);
+
+export const COPIED_MESSAGE = 'Image copied';
+
+const UNSUPPORTED = 'This browser cannot copy images. Use Export as PNG instead.';
+const REFUSED = 'The browser did not allow it. Try again, or use Export as PNG.';
+const UNEXPECTED = 'Something went wrong in the browser. Try again, or select a smaller part.';
 
 /** Its message is for the person. */
-class ExportError extends Error {}
+class ImageError extends Error {}
 
 /** Downloads the selection, or the whole board when nothing is selected. */
 export async function exportBoard(engine: CanvasEngine, format: ExportFormat): Promise<void> {
-  exportFailure.setState(null, true);
+  forgetOutcome();
   try {
-    const selected = engine.selectedElements;
-    const elements = selected.length > 0 ? selected.sort(comparePaintOrder) : engine.elements;
+    const elements = chosenElements(engine);
     if (elements.length === 0) return;
     // The title can change while the file is made.
     const name = fileName(document.title, format);
-    const { settings } = engine.store.getState();
-    const { background, font } = settings;
-    const text = boardText(settings);
-    const hasCode = elements.some(({ type }) => type === 'code');
-    await Promise.all([loadFont(font), hasCode && prepareCode()]);
-    // Code has the same font as a board in Mono.
-    const fonts = [...new Set([font, ...(hasCode ? (['mono'] as const) : [])])];
-    const style = {
-      ...(text === null ? lightTheme() : { background, text }),
-      fontFamily: engine.fontFamily,
-      look: lookOf(settings),
-      // Without the font, the text is only less pretty.
-      fontCss:
-        format === 'svg'
-          ? (await Promise.all(fonts.map(embeddedFont)).catch(() => [])).join('')
-          : '',
-    };
-    download(await createFile(elements, style, format), name);
+    download(await createImage(engine, elements, format), name);
   } catch (error) {
-    const reason =
-      error instanceof ExportError
-        ? error.message
-        : 'Something went wrong in the browser. Try again, or select a smaller part.';
-    exportFailure.setState(`Could not export the board. ${reason}`, true);
+    imageFailure.setState(`Could not export the board. ${reasonOf(error)}`, true);
   }
+}
+
+/**
+ * Puts the same PNG on the clipboard. Safari only allows that while the click is being handled, so
+ * the clipboard gets a promise of the image, and nothing here waits before the call.
+ */
+export async function copyImage(engine: CanvasEngine): Promise<void> {
+  forgetOutcome();
+  const fail = (reason: string) =>
+    imageFailure.setState(`Could not copy the image. ${reason}`, true);
+  const elements = chosenElements(engine);
+  if (elements.length === 0) return;
+  // Pages without https have no clipboard.
+  if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+    fail(UNSUPPORTED);
+    return;
+  }
+  const image = createImage(engine, elements, 'png');
+  // Also when the browser refuses before it looks at the image.
+  image.catch(() => {});
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })]);
+    imageCopied.setState(true, true);
+  } catch (error) {
+    // A browser can reject with its own error when it is the image that could not be made.
+    const failure = await image.then(
+      () => error,
+      (reason: unknown) => reason,
+    );
+    if (failure instanceof ImageError) fail(failure.message);
+    else if (nameOf(failure) === 'NotAllowedError') fail(REFUSED);
+    // Without support for a promise of an image, `ClipboardItem` throws a `TypeError`.
+    else if (nameOf(failure) === 'NotSupportedError' || failure instanceof TypeError)
+      fail(UNSUPPORTED);
+    else fail(UNEXPECTED);
+  }
+}
+
+function forgetOutcome(): void {
+  imageFailure.setState(null, true);
+  imageCopied.setState(false, true);
+}
+
+const nameOf = (error: unknown) =>
+  typeof error === 'object' && error !== null && 'name' in error ? error.name : null;
+
+const reasonOf = (error: unknown) => (error instanceof ImageError ? error.message : UNEXPECTED);
+
+/** The selection, or the whole board when nothing is selected, in paint order. */
+function chosenElements(engine: CanvasEngine): CanvasElement[] {
+  const selected = engine.selectedElements;
+  return selected.length > 0 ? selected.sort(comparePaintOrder) : engine.elements;
+}
+
+/** Takes what it needs from the engine at once, so later changes do not reach the image. */
+async function createImage(
+  engine: CanvasEngine,
+  elements: readonly CanvasElement[],
+  format: ExportFormat,
+): Promise<Blob> {
+  const { settings } = engine.store.getState();
+  const { fontFamily } = engine;
+  const { background, font } = settings;
+  const text = boardText(settings);
+  const hasCode = elements.some(({ type }) => type === 'code');
+  await Promise.all([loadFont(font), hasCode && prepareCode()]);
+  // Code has the same font as a board in Mono.
+  const fonts = [...new Set([font, ...(hasCode ? (['mono'] as const) : [])])];
+  const style = {
+    ...(text === null ? lightTheme() : { background, text }),
+    fontFamily,
+    look: lookOf(settings),
+    // Without the font, the text is only less pretty.
+    fontCss:
+      format === 'svg' ? (await Promise.all(fonts.map(embeddedFont)).catch(() => [])).join('') : '',
+  };
+  return createFile(elements, style, format);
 }
 
 /**
@@ -107,7 +170,7 @@ async function createFile(
   const bounds = exportBounds(elements, measure);
   // Coordinates can be any number, and the distance between two of them can be infinite.
   if (!Number.isFinite(bounds.maxX - bounds.minX) || !Number.isFinite(bounds.maxY - bounds.minY))
-    throw new ExportError(TOO_LARGE[format]);
+    throw new ImageError(TOO_LARGE[format]);
   if (format === 'png') return toPng(elements, bounds, style, measure);
 
   const context = document.createElement('canvas').getContext('2d');
@@ -159,7 +222,7 @@ async function toPng(
     if (blob) return blob;
   }
   // Smaller than the board can be on screen, so nothing would be recognizable.
-  throw new ExportError(TOO_LARGE.png);
+  throw new ImageError(TOO_LARGE.png);
 }
 
 /** The scale of the PNG that fits in the canvas of any current browser. */

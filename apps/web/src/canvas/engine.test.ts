@@ -1,5 +1,5 @@
 import type { ArrowElement, CanvasElement, RectangleElement } from '@canvasly/shared';
-import { describe, expect, onTestFinished, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { stubCanvas } from '../test-canvas.ts';
 import { arrow, rectangle, sticky, text } from '../test-elements.ts';
@@ -1326,5 +1326,190 @@ describe('order and alignment', () => {
     for (const action of ['front', 'back', 'group', 'lock', 'left', 'spaceAcross'] as const)
       engine.arrange(action);
     expect([...board.elements.values()]).toEqual(before);
+  });
+});
+
+describe('erasing', () => {
+  const box = (id: string, x: number, more: Partial<RectangleElement> = {}): RectangleElement => ({
+    ...rectangle,
+    id,
+    x,
+    y: 100,
+    width: 50,
+    height: 50,
+    ...more,
+  });
+  const row = [box('a', 100), box('b', 200), box('c', 300)];
+
+  /** With the eraser, and world coordinates that are the same as the ones of the screen. */
+  function erasing(elements: CanvasElement[] = row, readOnly = false) {
+    const board = setup(elements, readOnly);
+    // What is see-through is painted on a sheet first, and then copied to the board.
+    Object.assign(board.context, { drawImage: vi.fn() });
+    board.engine.showView({ x: 400, y: 300, zoom: 1 });
+    board.engine.setTool('eraser');
+    const ids = () => [...board.board.elements.keys()].sort();
+    const opacity = (id: string) => board.engine.elementOnScreen(id)?.opacity ?? 1;
+    const press = async (from: [number, number], to: [number, number]) => {
+      board.send('pointerdown', ...from);
+      board.send('pointermove', ...to);
+      await nextFrame();
+    };
+    return { ...board, ids, opacity, press };
+  }
+
+  test('a drag fades what it touches, and takes all of it away in one step', async () => {
+    const { board, engine, ids, opacity, press, send } = erasing();
+    await press([90, 125], [260, 125]);
+    expect(['a', 'b', 'c'].map(opacity)).toEqual([0.25, 0.25, 1]);
+    // Nothing is written until the button is released.
+    expect(ids()).toEqual(['a', 'b', 'c']);
+    expect(board.canUndo).toBe(false);
+    send('pointerup', 260, 125);
+    expect(ids()).toEqual(['c']);
+    expect(engine.store.getState().tool).toBe('eraser');
+    engine.undo();
+    expect(ids()).toEqual(['a', 'b', 'c']);
+    expect(['a', 'b'].map(opacity)).toEqual([1, 1]);
+    expect(board.canUndo).toBe(false);
+  });
+
+  test('one fast move does not jump over anything', () => {
+    const { drag, ids } = erasing();
+    drag([10, 125], [700, 125]);
+    expect(ids()).toEqual([]);
+  });
+
+  test('the release counts, also away from the last move', () => {
+    const { ids, send } = erasing();
+    send('pointerdown', 90, 125);
+    send('pointerup', 260, 125);
+    expect(ids()).toEqual(['c']);
+  });
+
+  test('a click erases what is under it, and on the empty board nothing', () => {
+    const { board, click, ids } = erasing();
+    click(600, 500);
+    expect(board.canUndo).toBe(false);
+    click(225, 125);
+    expect(ids()).toEqual(['a', 'c']);
+  });
+
+  test('Escape brings everything back, and nothing was written', async () => {
+    const { board, engine, ids, opacity, press, send } = erasing();
+    await press([90, 125], [360, 125]);
+    engine.cancel();
+    send('pointerup', 360, 125);
+    expect(ids()).toEqual(['a', 'b', 'c']);
+    expect(['a', 'b', 'c'].map(opacity)).toEqual([1, 1, 1]);
+    expect(board.canUndo).toBe(false);
+    expect(engine.store.getState().tool).toBe('eraser');
+  });
+
+  test('an element that was already see-through fades from there', async () => {
+    const { opacity, press } = erasing([box('a', 100, { opacity: 0.4 })]);
+    await press([90, 125], [120, 125]);
+    expect(opacity('a')).toBeCloseTo(0.1);
+  });
+
+  test('a locked element stays, also in a group that goes away', async () => {
+    const one = { groupId: 'one' };
+    const { drag, engine, ids, opacity, press, send } = erasing([
+      box('a', 100, one),
+      box('b', 200, { ...one, locked: true }),
+      box('c', 300, one),
+      box('d', 400, { locked: true }),
+    ]);
+    await press([425, 90], [425, 160]);
+    send('pointerup', 425, 160);
+    expect(ids()).toEqual(['a', 'b', 'c', 'd']);
+    await press([125, 90], [125, 160]);
+    expect(['a', 'b', 'c'].map(opacity)).toEqual([0.25, 1, 0.25]);
+    send('pointerup', 125, 160);
+    expect(ids()).toEqual(['b', 'd']);
+    engine.undo();
+    // Touching the locked one leaves its group alone too.
+    await press([225, 90], [225, 160]);
+    expect(['a', 'b', 'c'].map(opacity)).toEqual([1, 1, 1]);
+    send('pointerup', 225, 160);
+    expect(ids()).toEqual(['a', 'b', 'c', 'd']);
+    drag([90, 125], [500, 125]);
+    expect(ids()).toEqual(['b', 'd']);
+  });
+
+  test('an arrow attached to what goes away stays where it was', () => {
+    const attached: ArrowElement = {
+      ...arrow,
+      start: { x: 125, y: 400 },
+      startBinding: null,
+      endBinding: 'a',
+    };
+    const { board, click, engine, ids } = erasing([...row, attached]);
+    const before = engine.elementOnScreen('arrow') as ArrowElement;
+    click(125, 125);
+    expect(ids()).toEqual(['arrow', 'b', 'c']);
+    expect(board.elements.get('arrow')).toMatchObject({ end: before.end, endBinding: null });
+  });
+
+  test('space and the middle button still pan', () => {
+    const { board, camera, drag } = erasing();
+    drag([125, 125], [145, 135], { button: 1 });
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
+    drag([105, 115], [125, 125]);
+    expect(camera()).toMatchObject({ x: -40, y: -20 });
+    expect(board.canUndo).toBe(false);
+  });
+
+  test('a viewer has no eraser', () => {
+    const { board, click, engine } = erasing(row, true);
+    expect(engine.store.getState().tool).toBe('select');
+    click(125, 125);
+    expect(board.elements.size).toBe(3);
+  });
+
+  test('has no element to add, and no style to change', () => {
+    const { board, engine } = erasing();
+    engine.addInMiddle();
+    engine.setStyle({ stroke: '#ff0000' });
+    expect(board.canUndo).toBe(false);
+  });
+
+  test('what someone else moves keeps its mark', async () => {
+    const { ids, opacity, other, press, send } = erasing();
+    await press([90, 125], [160, 125]);
+    other((theirs) => theirs.change([box('a', 600)]));
+    expect(opacity('a')).toBe(0.25);
+    await nextFrame();
+    expect(opacity('a')).toBe(0.25);
+    send('pointerup', 160, 125);
+    expect(ids()).toEqual(['b', 'c']);
+  });
+
+  test.each([
+    ['locks', (theirs: BoardDocument) => theirs.change([box('a', 100, { locked: true })])],
+    ['deletes', (theirs: BoardDocument) => theirs.change([], ['a'])],
+  ])('what someone else %s loses its mark, and the rest goes on', async (_, change) => {
+    const { engine, opacity, other, press, send, board } = erasing();
+    await press([90, 125], [160, 125]);
+    other(change);
+    expect(opacity('a')).toBe(1);
+    send('pointermove', 260, 125);
+    await nextFrame();
+    expect(opacity('b')).toBe(0.25);
+    send('pointerup', 260, 125);
+    expect(board.elements.has('b')).toBe(false);
+    // Only this person's erasing is undone, and not what the other one did.
+    engine.undo();
+    expect(board.elements.has('b')).toBe(true);
+    expect(board.elements.get('a')?.locked ?? 'gone').toBe(_ === 'locks' ? true : 'gone');
+  });
+
+  test('what someone else deletes while it is selected does not end the gesture', async () => {
+    const { engine, other, press, send, ids } = erasing();
+    engine.select(['c']);
+    await press([90, 125], [160, 125]);
+    other((theirs) => theirs.change([], ['c']));
+    send('pointerup', 160, 125);
+    expect(ids()).toEqual(['b']);
   });
 });

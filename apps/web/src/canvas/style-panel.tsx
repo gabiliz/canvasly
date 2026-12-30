@@ -423,7 +423,8 @@ function useCurrentStyle(engine: CanvasEngine): CurrentStyle | null {
       }),
     [engine],
   );
-  if (readOnly) return null;
+  // The eraser makes nothing, so there is nothing to give a look to.
+  if (readOnly || tool === 'eraser') return null;
   if (tool !== 'select') return { tools: [tool], style: toolStyle(tool, styles) };
   // Nothing that is chosen here would change a locked element.
   if (arrangeable.unlocked === 0) return null;

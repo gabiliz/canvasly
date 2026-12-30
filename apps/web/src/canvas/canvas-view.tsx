@@ -10,7 +10,7 @@ import type { BoardDocument } from './document.ts';
 import { countElements } from './element-labels.ts';
 import { ElementList } from './element-list.tsx';
 import { CanvasEngine, type Rendering } from './engine.ts';
-import { ExportNotice } from './export-notice.tsx';
+import { ImageNotice } from './export-notice.tsx';
 import { LookMenu, useBoardLook } from './look-menu.tsx';
 import { StylePanel } from './style-panel.tsx';
 import { TextEditor } from './text-editor.tsx';
@@ -167,7 +167,7 @@ function Interface({ engine, notices, share, cornerRef }: InterfaceProps) {
       <div className={styles.notices}>
         {notices}
         {/* The button goes away with the focus. */}
-        <ExportNotice onDismiss={focusList} />
+        <ImageNotice onDismiss={focusList} />
       </div>
       <p className="visually-hidden">{`${countElements(count)} on the board`}</p>
       <Announcements engine={engine} />

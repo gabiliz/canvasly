@@ -14,7 +14,8 @@ export type Brush = 'freehand' | 'highlighter';
 export type ArrowTool = 'arrow' | 'line';
 export type ShapeTool =
   'rectangle' | 'diamond' | 'ellipse' | 'sticky' | 'text' | 'code' | ArrowTool | Brush;
-export type Tool = 'select' | ShapeTool;
+/** The eraser makes nothing, so it has no style and no element of its own. */
+export type Tool = 'select' | 'eraser' | ShapeTool;
 export type EditableElement = TextElement | StickyElement | CodeElement;
 
 /** One of the points that an arrow passes through, or the place for a new one before that index. */
@@ -59,6 +60,11 @@ export type Gesture =
       /** False until the pointer goes far enough, so a click can place a default size. */
       readonly moved: boolean;
       readonly path: readonly Point[];
+    })
+  | (Drag & {
+      readonly type: 'erasing';
+      /** Everywhere that the pointer has been, because it erases what is between two of them. */
+      readonly path: readonly Point[];
     });
 
 export type State =
@@ -80,7 +86,7 @@ export type Event =
   | {
       readonly type: 'move';
       readonly pointer: Pointer;
-      /** World points since the last event, for freehand. Browsers send one event per frame. */
+      /** World points since the last event, for brushes and the eraser. Browsers send one per frame. */
       readonly path: readonly Point[];
     }
   | { readonly type: 'up'; readonly pointer: Pointer }
@@ -202,6 +208,9 @@ function isDrag(start: Pointer, current: Pointer): boolean {
 
 function press({ pointer, tool, target, pan }: Extract<Event, { type: 'down' }>): Transition {
   if (pan) return to({ type: 'panning', last: pointer.screen });
+  // Also without a drag: a click erases what is under it.
+  if (tool === 'eraser')
+    return to({ type: 'erasing', start: pointer, current: pointer, path: [pointer.world] });
   if (tool !== 'select')
     return to({
       type: 'drawing',
@@ -259,6 +268,11 @@ function nudge(
 }
 
 function continueDrag(gesture: Gesture, current: Pointer, path: readonly Point[]): Gesture {
+  if (gesture.type === 'erasing') {
+    // A release can be away from the last move.
+    const added = path.length > 0 ? path : [current.world];
+    return { ...gesture, current, path: [...gesture.path, ...added] };
+  }
   if (gesture.type !== 'drawing') return { ...gesture, current };
   return {
     ...gesture,
