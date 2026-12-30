@@ -43,3 +43,7 @@ body[data-board-font="hand"] {
 body[data-board-font="rounded"] {
   --forge-font-family-sans: "Nunito", ui-rounded, system-ui, sans-serif;
 }
+
+body[data-board-font="mono"] {
+  --forge-font-family-sans: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}

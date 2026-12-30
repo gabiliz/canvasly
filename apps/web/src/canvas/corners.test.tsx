@@ -6,6 +6,7 @@ import * as Y from 'yjs';
 import { stubCanvas } from '../test-canvas.ts';
 import { CanvasView } from './canvas-view.tsx';
 import { BoardDocument } from './document.ts';
+import { fontFamily } from './fonts.ts';
 
 const css = readFileSync(join(import.meta.dirname, '../app.css'), 'utf8');
 const THEME = '0.5rem';
@@ -64,4 +65,13 @@ test.each(['Square', 'Soft', 'Round'])('undoing the first choice, %s, leaves non
   expect(interfaceRadius()).toBe(THEME);
   act(() => board.redo());
   expect(marked()).toEqual([name]);
+});
+
+test('Mono has the same families in the interface as on the canvas', () => {
+  open({ font: 'mono' });
+  const family = getComputedStyle(document.body)
+    .getPropertyValue('--forge-font-family-sans')
+    .trim();
+  // Not loaded in this test, so the canvas has only the fallback.
+  expect(family).toBe(`"JetBrains Mono", ${fontFamily('mono', '')}`);
 });
