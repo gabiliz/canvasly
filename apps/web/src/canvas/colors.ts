@@ -1,4 +1,5 @@
 import type { BoardSettings } from '@canvasly/shared';
+import { inkOf } from './looks.ts';
 
 const DARK = '#1f2937';
 const LIGHT = '#ffffff';
@@ -20,20 +21,26 @@ export interface BoardColors {
  */
 export function boardColors(
   theme: BoardColors,
-  { background, gridColor }: Pick<BoardSettings, 'background' | 'gridColor'>,
+  settings: Pick<BoardSettings, 'background' | 'gridColor' | 'look'>,
 ): BoardColors {
+  const { background, gridColor } = settings;
   const grid = gridColor === 'auto' ? null : gridColor;
   if (background === 'auto') return grid ? { ...theme, grid } : theme;
-  const readable = readableOn(background);
-  const visible = (color: string) =>
-    contrast(color, background) >= MIN_CONTRAST ? color : readable;
+  const text = boardText(settings) ?? theme.text;
+  const visible = (color: string) => (contrast(color, background) >= MIN_CONTRAST ? color : text);
   return {
-    text: readable,
-    grid: grid ?? `${readable}40`,
+    text,
+    grid: grid ?? `${text}40`,
     accent: visible(theme.accent),
     guide: visible(theme.guide),
     handle: background,
   };
+}
+
+/** The color of text that is right on the board, or `null` when it follows the theme. */
+export function boardText(settings: Pick<BoardSettings, 'background' | 'look'>): string | null {
+  if (settings.background === 'auto') return null;
+  return inkOf(settings) ?? readableOn(settings.background);
 }
 
 /** Dark or white, whichever is easier to read on this color. */

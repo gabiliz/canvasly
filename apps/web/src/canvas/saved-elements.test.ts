@@ -14,9 +14,11 @@ function saved(...elements: Record<string, unknown>[]) {
 
 const OPTIONS: [CanvasElement, Record<string, unknown>][] = [
   [rectangle, { shape: 'diamond', opacity: 0.5, groupId: 'a', locked: true }],
+  [rectangle, { lookFill: rectangle.fill, lookStroke: null }],
+  [sticky, { lookFill: 'none' }],
   [ellipse, { opacity: 0.1, groupId: null, locked: false }],
   [sticky, { fontSize: 32, opacity: 1 }],
-  [arrow, { startHead: 'dot', endHead: 'none', opacity: 0.5 }],
+  [arrow, { startHead: 'dot', endHead: 'none', opacity: 0.5, lookStroke: arrow.stroke }],
 ];
 
 test('elements from before the options are the same as they were', () => {
@@ -35,6 +37,7 @@ test.each([
   [rectangle, { opacity: 'half' }],
   [rectangle, { locked: 'yes' }],
   [rectangle, { groupId: 5 }],
+  [rectangle, { lookFill: 'red', lookStroke: 'none' }],
   [sticky, { fontSize: -1 }],
   [arrow, { startHead: 'heart', endHead: 'heart' }],
 ])('a value that this version does not know leaves the element: %o %o', (element, options) => {

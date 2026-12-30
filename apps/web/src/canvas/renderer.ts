@@ -1,4 +1,4 @@
-import type { CanvasElement, CodeElement } from '@canvasly/shared';
+import type { BoardSettings, CanvasElement, CodeElement } from '@canvasly/shared';
 import { type Camera, visibleBounds, worldToScreen } from './camera.ts';
 import { CODE_LINE_HEIGHT, codeFont, codePadding, linesOfCode } from './code.ts';
 import { type CodeTheme, codeTheme } from './code-themes.ts';
@@ -65,6 +65,7 @@ export interface SceneStyle {
   readonly gridColor: string;
   /** Makes every fifth line of the grid stronger, as on a cutting mat. */
   readonly gridMajor: boolean;
+  readonly gridStyle?: NonNullable<BoardSettings['gridStyle']>;
   readonly look: Look;
   readonly measure: MeasureText;
 }

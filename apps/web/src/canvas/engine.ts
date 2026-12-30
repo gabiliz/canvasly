@@ -1116,7 +1116,8 @@ export class CanvasEngine {
             style: {
               textColor: colors.text,
               gridColor: colors.grid,
-              gridMajor: settings.gridColor !== 'auto',
+              gridMajor: settings.gridColor !== 'auto' && settings.gridStyle === undefined,
+              gridStyle: settings.gridStyle ?? 'lines',
               look,
             },
             font: settings.font,
