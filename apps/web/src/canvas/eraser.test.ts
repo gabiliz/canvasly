@@ -49,6 +49,13 @@ describe('what the eraser touches', () => {
     expect(touched(scene, at(100, 100), at(250, 100))).toEqual(['frame']);
   });
 
+  test('the text of a shape without a fill is part of it', () => {
+    const frame = box('frame', 0, { fill: 'none', width: 200, height: 200, text: 'Hello' });
+    const scene = new Scene([frame], (line) => line.length * 10);
+    expect(touched(scene, at(60, 100))).toEqual([]);
+    expect(touched(scene, at(60, 100), at(90, 100))).toEqual(['frame']);
+  });
+
   test('asks the index about one place at a time, and not about the whole board', () => {
     const elements = Array.from({ length: 5_000 }, (_, i) => box(`${i}`, i * 100));
     const scene = new Scene(elements);

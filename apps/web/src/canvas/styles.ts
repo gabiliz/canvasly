@@ -1,5 +1,5 @@
 /** How new elements look, and how to change the look of the ones on the board. */
-import type { CanvasElement, LookName } from '@canvasly/shared';
+import type { ArrowElement, CanvasElement, LookName } from '@canvasly/shared';
 import { CODE_SIZE } from './code.ts';
 import {
   type Head,
@@ -10,12 +10,14 @@ import {
   isHighlighter,
   isLine,
   opacityOf,
+  type ShapeElement,
   STROKE_WIDTH,
   strokeWidthOf,
+  textOf,
 } from './elements.ts';
 import { LOOKS } from './looks.ts';
 import type { ShapeTool } from './machine.ts';
-import { type MeasureText, TEXT_SIZE, textSizeOf, withText } from './text.ts';
+import { isSizedByText, type MeasureText, TEXT_SIZE, textSizeOf, withText } from './text.ts';
 
 export type Dash = 'solid' | 'dashed' | 'dotted';
 
@@ -54,8 +56,12 @@ export interface LookColors {
 type LookFill = Pick<LookColors, 'lookFill'>;
 type LookStroke = Pick<LookColors, 'lookStroke'>;
 
-type ShapeStyle = Styled<'fill' | 'stroke' | 'strokeWidth' | 'dash'> & LookColors;
+/** Of a shape or an arrow, which has them once someone chose one for the text in it. */
+type WritingStyle = Partial<Pick<ElementStyle, 'color' | 'fontSize'>>;
+
+type ShapeStyle = Styled<'fill' | 'stroke' | 'strokeWidth' | 'dash'> & WritingStyle & LookColors;
 type ArrowStyle = Styled<'stroke' | 'strokeWidth' | 'dash' | 'bend' | 'startHead' | 'endHead'> &
+  WritingStyle &
   LookStroke;
 
 /** What each tool draws with, which is what was last chosen for it. See `toolStyle` for arrows. */
@@ -76,8 +82,8 @@ const LINE = { strokeWidth: STROKE_WIDTH, dash: 'solid' } as const;
 const ARROW = { stroke: '#8b93a1', ...LINE, bend: 0, startHead: 'none', opacity: 1 } as const;
 
 /**
- * On a board without a look. The keys are also what people can choose for each kind of element, so the
- * colors that a look gave are not here.
+ * On a board without a look. The keys are also what people can choose before drawing each kind of
+ * element, so the colors that a look gave are not here.
  */
 export const DEFAULT_STYLES: ToolStyles = {
   rectangle: { fill: '#bfdbfe', stroke: '#2563eb', ...LINE, opacity: 1 },
@@ -113,9 +119,20 @@ export function toolOf(element: CanvasElement): ShapeTool {
   return isLine(element) ? 'line' : element.type;
 }
 
+/** What people can choose before they draw. */
 export function styleKeys(tool: ShapeTool): readonly StyleKey[] {
   return Object.keys(DEFAULT_STYLES[tool]) as StyleKey[];
 }
+
+const WRITING_KEYS: readonly StyleKey[] = ['color', 'fontSize'];
+/** They can have text, which is something to choose about only once it is there. */
+const WRITABLE: ReadonlySet<ShapeTool> = new Set([
+  'rectangle',
+  'diamond',
+  'ellipse',
+  'arrow',
+  'line',
+]);
 
 /**
  * What a tool draws with now. The heads chosen for a selected element can turn an arrow into a line
@@ -162,6 +179,7 @@ function ownStyleOf(element: CanvasElement): Partial<Record<StyleKey, unknown>> 
         bend: hasPoints(element) ? undefined : (element.bend ?? 0),
         startHead: headOf(element, 'start'),
         endHead: headOf(element, 'end'),
+        ...writingStyleOf(element),
       };
     default:
       return {
@@ -169,13 +187,32 @@ function ownStyleOf(element: CanvasElement): Partial<Record<StyleKey, unknown>> 
         stroke: element.stroke,
         strokeWidth: strokeWidthOf(element),
         dash: element.dash ?? 'solid',
+        ...writingStyleOf(element),
       };
   }
 }
 
+/** Nothing without a text, so that nobody is asked about its color and its size. */
+function writingStyleOf(element: ShapeElement | ArrowElement): Partial<Record<StyleKey, unknown>> {
+  if (textOf(element) === '') return {};
+  return { color: element.color ?? 'auto', fontSize: textSizeOf(element) };
+}
+
+/** The part of a choice that this element can have now. */
+export function styleForElement(
+  element: CanvasElement,
+  style: Partial<ElementStyle>,
+): Partial<ElementStyle> {
+  const own = Object.entries(styleFor(toolOf(element), style));
+  const hasWriting = !WRITABLE.has(toolOf(element)) || textOf(element) !== '';
+  return Object.fromEntries(
+    own.filter(([key]) => hasWriting || !WRITING_KEYS.includes(key as StyleKey)),
+  );
+}
+
 /** The part of a choice that this kind of element can have. */
 export function styleFor(tool: ShapeTool, style: Partial<ElementStyle>): Partial<ElementStyle> {
-  const keys = styleKeys(tool);
+  const keys = WRITABLE.has(tool) ? [...styleKeys(tool), ...WRITING_KEYS] : styleKeys(tool);
   return Object.fromEntries(
     Object.entries(style).filter(
       ([key, value]) =>
@@ -188,7 +225,7 @@ export function styleFor(tool: ShapeTool, style: Partial<ElementStyle>): Partial
 
 /**
  * The element with a style that its kind can have. A simple curve takes the place of the points, and
- * text of another size needs another box, or in a note, other lines.
+ * text of another size needs another box, or in a note or a shape, other lines.
  */
 export function withStyle(
   element: CanvasElement,
@@ -197,8 +234,8 @@ export function withStyle(
 ): CanvasElement {
   const simple = element.type === 'arrow' && hasPoints(element) && style.bend !== undefined;
   const next = { ...element, ...style, ...(simple && { points: [] }) } as CanvasElement;
-  const hasText = next.type === 'text' || next.type === 'sticky' || next.type === 'code';
-  return hasText && style.fontSize !== undefined ? withText(next, next.text, measure) : next;
+  if (style.fontSize === undefined || !(isSizedByText(next) || next.type === 'code')) return next;
+  return withText(next, textOf(next), measure);
 }
 
 /** Dash lengths for a line of this width. The ends are round, which makes each dash longer. */

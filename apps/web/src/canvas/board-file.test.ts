@@ -18,9 +18,17 @@ const boardFile = (elements: readonly unknown[], more: object = {}) =>
 test('reads what was saved, in paint order', async () => {
   const elements: CanvasElement[] = [
     { ...text, z: 3, locked: true },
-    { ...rectangle, z: 1, groupId: 'g' },
-    { ...ellipse, z: 2, groupId: 'g' },
-    { ...arrow, z: 4, startBinding: 'rectangle', endBinding: 'ellipse' },
+    { ...rectangle, z: 1, groupId: 'g', text: 'Login', color: '#dc2626', fontSize: 28 },
+    { ...ellipse, z: 2, groupId: 'g', text: '' },
+    {
+      ...arrow,
+      z: 4,
+      startBinding: 'rectangle',
+      endBinding: 'ellipse',
+      text: 'yes',
+      color: 'auto',
+      fontSize: 14,
+    },
   ];
   const content = serializeBoard(elements, settings);
   expect(JSON.parse(content)).toMatchObject({ type: 'canvasly/board', version: 1 });

@@ -1,4 +1,10 @@
-import type { ArrowElement, BoxElement, CanvasElement } from '@canvasly/shared';
+import type {
+  ArrowElement,
+  BoxElement,
+  CanvasElement,
+  EllipseElement,
+  RectangleElement,
+} from '@canvasly/shared';
 import {
   type Bounds,
   boundsOfPoints,
@@ -67,6 +73,23 @@ export function isLine(element: CanvasElement): boolean {
 
 export function opacityOf(element: CanvasElement): number {
   return element.opacity ?? 1;
+}
+
+/** What has an outline, and text in it only when someone wrote it. */
+export type ShapeElement = RectangleElement | EllipseElement;
+
+export function isShape(element: CanvasElement): element is ShapeElement {
+  return element.type === 'rectangle' || element.type === 'ellipse';
+}
+
+/** Text is something more on these. Most have none, and the others are made to have it. */
+export function keepsWithoutText(element: CanvasElement): element is ShapeElement | ArrowElement {
+  return isShape(element) || element.type === 'arrow';
+}
+
+/** Always a string: `''` when there is none, or when this kind of element cannot have one. */
+export function textOf(element: CanvasElement): string {
+  return 'text' in element ? (element.text ?? '') : '';
 }
 
 export function isBox(element: CanvasElement): element is BoxElement {

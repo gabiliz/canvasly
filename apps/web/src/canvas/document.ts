@@ -7,6 +7,7 @@ import {
   SETTINGS_MAP,
 } from '@canvasly/shared';
 import * as Y from 'yjs';
+import { isShape, textOf } from './elements.ts';
 import { textSizeOf } from './text.ts';
 
 export interface DocumentChange {
@@ -25,7 +26,7 @@ const COLORS = [
   ['fill', 'lookFill'],
   ['stroke', 'lookStroke'],
 ] as const;
-/** How much text fits in a note depends on all of these. */
+/** How much text fits in a note, or in a shape that has some, depends on all of these. */
 const NOTE_PARTS = [...COLORS, ['width', 'height', 'fontSize']] as const;
 
 /** Marks what this user did. Only these changes can be undone. */
@@ -192,16 +193,19 @@ export class BoardDocument {
   #write(element: CanvasElement, rewrite: readonly string[] = []): void {
     const existing = this.#map.get(element.id);
     if (!(existing instanceof Y.Map)) {
-      this.#map.set(element.id, new Y.Map(Object.entries(element)));
+      const values = Object.entries(element).filter(([, value]) => value !== undefined);
+      this.#map.set(element.id, new Y.Map(values));
       return;
     }
     const before = this.#elements.get(element.id);
-    const values: Record<string, unknown> =
-      element.type === 'sticky' ? { ...element, fontSize: textSizeOf(element) } : { ...element };
+    const holdsText = element.type === 'sticky' || (isShape(element) && textOf(element) !== '');
+    const values: Record<string, unknown> = holdsText
+      ? { ...element, fontSize: textSizeOf(element) }
+      : { ...element };
     const keys = new Set(rewrite);
     for (const [key, value] of Object.entries(element))
       if (!isSame(before?.[key as keyof CanvasElement], value)) keys.add(key);
-    for (const parts of element.type === 'sticky' ? NOTE_PARTS : COLORS)
+    for (const parts of holdsText ? NOTE_PARTS : COLORS)
       if (parts.some((key) => keys.has(key))) for (const key of parts) keys.add(key);
     for (const key of keys) if (values[key] !== undefined) existing.set(key, values[key]);
   }

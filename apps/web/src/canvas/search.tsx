@@ -1,8 +1,10 @@
+import type { CanvasElement } from '@canvasly/shared';
 import { Button } from '@gabiliz/forge-react/button';
 import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { canAddInMiddle } from './commands.ts';
 import { describeElement } from './element-labels.ts';
+import { textOf } from './elements.ts';
 import type { CanvasEngine } from './engine.ts';
 import { excerptOf, searchRequests, TextSearch } from './find-text.ts';
 import styles from './search.module.css';
@@ -154,10 +156,10 @@ function Results({ engine, search, query }: ResultsProps) {
   const count = results.length === 0 ? 'No matches' : `${position} of ${results.length}`;
 
   const element = current === null ? undefined : engine.savedElements.get(current);
-  const found =
-    element && 'text' in element
-      ? `: ${describeElement({ ...element, text: excerptOf(element.text, query) }, engine.savedElements)}`
-      : '';
+  const text = element && excerptOf(textOf(element), query);
+  const found = text
+    ? `: ${describeElement({ ...element, text } as CanvasElement, engine.savedElements)}`
+    : '';
   // The same text again would not be read, so every other time it ends with a space.
   const message = isEmpty ? '' : `${count}${found}${turn % 2 ? '\u00a0' : ''}`;
 

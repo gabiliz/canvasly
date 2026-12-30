@@ -1,15 +1,17 @@
-import type { CanvasElement, LookName, RectangleElement } from '@canvasly/shared';
+import type { ArrowElement, CanvasElement, LookName, RectangleElement } from '@canvasly/shared';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import * as Y from 'yjs';
 import { stubCanvas } from '../test-canvas.ts';
 import { arrow, ellipse, rectangle, sticky, text } from '../test-elements.ts';
 import { CanvasView } from './canvas-view.tsx';
+import { readableOn } from './colors.ts';
 import { BoardDocument } from './document.ts';
 import { CanvasEngine } from './engine.ts';
 import { asChosen, stylesWithLook, withLook } from './look-colors.ts';
 import { LOOKS } from './looks.ts';
 import { DEFAULT_STYLES, styleKeys, widthsOf } from './styles.ts';
+import { textColorOf } from './text.ts';
 
 afterEach(cleanup);
 
@@ -434,4 +436,26 @@ describe('the style panel', () => {
       lookStroke: null,
     });
   });
+});
+
+test('a look keeps the text of an arrow, and its automatic color is the one of the board', () => {
+  const labeled = { ...arrow, text: 'yes', color: '#dc2626', fontSize: 28 };
+  for (const name of LOOK_NAMES)
+    expect(withLook(labeled, name)).toMatchObject({ text: 'yes', color: '#dc2626', fontSize: 28 });
+  const automatic = withLook({ ...arrow, text: 'yes' }, 'chalk') as ArrowElement;
+  expect(automatic).not.toHaveProperty('color');
+  expect(textColorOf(automatic, chalk.ink)).toBe(chalk.ink);
+});
+
+test('a look keeps the text of a shape and its chosen color, and automatic text follows the fill', () => {
+  const box = { ...oldBox, text: 'Login', color: '#dc2626', fontSize: 28 };
+  for (const name of LOOK_NAMES)
+    expect(withLook(box, name)).toMatchObject({ text: 'Login', color: '#dc2626', fontSize: 28 });
+  const automatic = { ...oldBox, text: 'Login' };
+  const colorIn = (name: LookName) =>
+    textColorOf(withLook(automatic, name) as RectangleElement, LOOKS[name].ink);
+  // Without a fill, it is the ink of the board. Nothing was written about it.
+  expect(colorIn('chalk')).toBe(chalk.ink);
+  expect(colorIn('mat')).toBe(readableOn(mat.fills.rectangle));
+  expect(withLook(automatic, 'mat')).not.toHaveProperty('color');
 });

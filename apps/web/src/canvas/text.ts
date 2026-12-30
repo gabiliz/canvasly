@@ -1,25 +1,48 @@
-import type { CodeElement, StickyElement, TextElement } from '@canvasly/shared';
+import type {
+  BoxElement,
+  CanvasElement,
+  CodeElement,
+  StickyElement,
+  TextElement,
+} from '@canvasly/shared';
 import { codeBoxSize } from './code.ts';
 import { readableOn } from './colors.ts';
-import { boxCenter } from './elements.ts';
+import { boxCenter, isDiamond, isShape, type ShapeElement, textOf } from './elements.ts';
 import { type FontName, fontFamily } from './fonts.ts';
-import { rotatePoint } from './geometry.ts';
+import { rotatePoint, type Size } from './geometry.ts';
+import type { EditableElement } from './machine.ts';
 import type { Context2D } from './renderer.ts';
 
 export const TEXT_SIZE = 20;
 export const STICKY_PADDING = 16;
 export const LINE_HEIGHT = 1.25;
+/** Between the text of a shape and the area that it can use. */
+const SHAPE_PADDING = 8;
+/** Lines are not narrower than this many times the size of the text: about six letters. */
+const MIN_LINE_WIDTH = 3;
+/** A shape gets wider for a word of up to this many times the size of the text. Longer ones break. */
+const MAX_WORD_WIDTH = 12;
 
-/** `boardText` is what can be read on the board itself, where there is no note behind the text. */
-export function textColorOf(element: TextElement | StickyElement, boardText: string): string {
+type ColoredText = Exclude<EditableElement, CodeElement>;
+
+/** `boardText` is what can be read on the board itself, where there is nothing behind the text. */
+export function textColorOf(element: ColoredText, boardText: string): string {
   const { color = 'auto' } = element;
   if (color !== 'auto') return color;
-  return element.type === 'sticky' ? readableOn(element.fill) : boardText;
+  return 'fill' in element && element.fill !== 'none' ? readableOn(element.fill) : boardText;
 }
 
-/** A note from before there was a choice has none. */
-export function textSizeOf({ fontSize = TEXT_SIZE }: TextElement | StickyElement | CodeElement) {
+/** A note from before there was a choice has none, and neither has a shape or an arrow without text. */
+export function textSizeOf({ fontSize = TEXT_SIZE }: EditableElement): number {
   return fontSize;
+}
+
+/** Whether the size of its box depends on its text, and so on the font of the board. */
+export function isSizedByText(
+  element: CanvasElement,
+): element is TextElement | StickyElement | ShapeElement {
+  if (isShape(element)) return textOf(element) !== '';
+  return element.type === 'text' || element.type === 'sticky';
 }
 
 /** Width of one line of text, in world units. */
@@ -62,8 +85,17 @@ export function baselineOffset(
   return (fontSize * lineHeight - ascent - descent) / 2 + ascent;
 }
 
-/** Breaks lines between words, and inside a word only when it is wider than the whole line. */
-export function wrapText(text: string, maxWidth: number, measure: (text: string) => number) {
+/**
+ * Breaks lines between words, and inside a word only when it is wider than the whole line. With
+ * `keepsSpaces`, the ones at the end of a paragraph stay, because a text field that centers its
+ * lines counts them.
+ */
+export function wrapText(
+  text: string,
+  maxWidth: number,
+  measure: (text: string) => number,
+  keepsSpaces = false,
+) {
   const lines: string[] = [];
   for (const paragraph of text.split('\n')) {
     let line = '';
@@ -82,7 +114,7 @@ export function wrapText(text: string, maxWidth: number, measure: (text: string)
         line += character;
       }
     }
-    lines.push(line.trimEnd());
+    lines.push(keepsSpaces && measure(line) <= maxWidth ? line : line.trimEnd());
   }
   return lines;
 }
@@ -102,13 +134,130 @@ export function linesOfSticky(element: StickyElement, measure: MeasureText): str
   return lines;
 }
 
-/** Sets the text. Text and code take their size from it, and a note grows when it does not fit. */
-export function withText<T extends TextElement | StickyElement | CodeElement>(
+/** Lines that are centered, and where they go. The canvas, the text field and the SVG use it. */
+export interface CenteredText {
+  readonly lines: readonly string[];
+  readonly fontSize: number;
+  /** The middle of every line. */
+  readonly x: number;
+  /** Of the first line. */
+  readonly y: number;
+  /** Of the longest line. */
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface ShapeText extends CenteredText {
+  /** Where lines break. */
+  readonly lineWidth: number;
+  /** The shape is too small, so the text has to be cut at its outline. */
+  readonly isCut: boolean;
+}
+
+/** How much of the width and of the height of its box is inside of a shape everywhere. */
+function insideOf(shape: ShapeElement): number {
+  if (shape.type === 'ellipse') return Math.SQRT1_2;
+  return isDiamond(shape) ? 0.5 : 1;
+}
+
+/** Less in a tiny shape, where the padding would leave no place for the beginning of the text. */
+const areaSide = (side: number) => Math.max(side - 2 * SHAPE_PADDING, side / 2);
+/** The other way around. */
+const paddedSide = (side: number) => Math.min(side + 2 * SHAPE_PADDING, side * 2);
+
+/** The part of a shape that text can use, before rotating. It has the same center. */
+export function textArea(shape: ShapeElement): Size {
+  const share = insideOf(shape);
+  return { width: areaSide(shape.width * share), height: areaSide(shape.height * share) };
+}
+
+const shapeTexts = new WeakMap<ShapeElement, { text: ShapeText; measure: MeasureText }>();
+/** Sizes go through a multiplication and back, which is not exact. */
+const ROUNDING = 0.01;
+
+/** The text of a shape before rotating. Without one, it is the empty line where it would start. */
+export function shapeText(shape: ShapeElement, measure: MeasureText): ShapeText {
+  const cached = shapeTexts.get(shape);
+  if (cached?.measure === measure) return cached.text;
+  const area = textArea(shape);
+  const fontSize = textSizeOf(shape);
+  const measureLine = (line: string) => measure(line, fontSize);
+  const word = widestWord(textOf(shape), measureLine);
+  // In another font, a word can be a bit wider than the shape was made for. It takes some padding.
+  const roomForWord = word <= shape.width * insideOf(shape) ? word : 0;
+  const lineWidth = Math.max(area.width, MIN_LINE_WIDTH * fontSize, roomForWord);
+  const lines = wrapText(textOf(shape), lineWidth, measureLine, true);
+  const width = widthOf(lines, measureLine);
+  const height = lines.length * fontSize * LINE_HEIGHT;
+  const middle = boxCenter(shape);
+  const isTall = height > area.height + ROUNDING;
+  const text = {
+    lines,
+    fontSize,
+    x: middle.x,
+    // From the top when it does not fit, so that the beginning is what shows.
+    y: middle.y - (isTall ? area.height : height) / 2,
+    width,
+    height,
+    lineWidth,
+    isCut: isTall || width > area.width + ROUNDING,
+  };
+  shapeTexts.set(shape, { text, measure });
+  return text;
+}
+
+/** The lines of a text that is cut, without the ones that are completely outside of the shape. */
+export function visibleLines(shape: ShapeElement, text: ShapeText): readonly string[] {
+  if (!text.isCut) return text.lines;
+  const room = shape.y + shape.height - text.y;
+  return text.lines.slice(0, Math.ceil(room / (text.fontSize * LINE_HEIGHT)));
+}
+
+/** Not with `Math.max(...)`, which has a limit on how many it takes. */
+export function widthOf(lines: readonly string[], measure: (line: string) => number): number {
+  return lines.reduce((widest, line) => Math.max(widest, measure(line)), 0);
+}
+
+/** Lines only break at these, as in `wrapText`. */
+const widestWord = (text: string, measure: (word: string) => number) =>
+  widthOf(text.split(/[ \n]/), measure);
+
+/** An empty text needs no room, so a shape without one keeps its size. */
+function withShapeText(shape: ShapeElement, text: string, measure: MeasureText): ShapeElement {
+  if (text === '') return { ...shape, text };
+  const next = withRoomForWords({ ...shape, text }, measure);
+  const { isCut, ...needed } = shapeText(next, measure);
+  if (!isCut) return next;
+  const share = insideOf(shape);
+  return growFromTopLeft(
+    next,
+    Math.max(next.width, paddedSide(needed.width) / share),
+    Math.max(next.height, paddedSide(needed.height) / share),
+  );
+}
+
+/** Wide enough for the longest word, up to a limit, so that words do not break in the middle. */
+function withRoomForWords(shape: ShapeElement, measure: MeasureText): ShapeElement {
+  const fontSize = textSizeOf(shape);
+  const word = widestWord(textOf(shape), (each) => measure(each, fontSize));
+  const needed = Math.min(word, MAX_WORD_WIDTH * fontSize);
+  if (needed <= textArea(shape).width + ROUNDING) return shape;
+  return growFromTopLeft(shape, paddedSide(needed) / insideOf(shape), shape.height);
+}
+
+/**
+ * Sets the text. Text and code take their size from it, and a note or a shape grows when it does not
+ * fit.
+ */
+export function withText<T extends EditableElement>(
   element: T,
   text: string,
   measure: MeasureText,
 ): T {
-  const next: TextElement | StickyElement | CodeElement = { ...element, text };
+  const next: EditableElement = { ...element, text };
+  if (isShape(next)) return withShapeText(next, text, measure) as T;
+  // The middle of an arrow has room for any text.
+  if (next.type === 'arrow') return next as T;
   if (next.type === 'code') {
     const { width, height } = codeBoxSize(text, next.fontSize);
     return growFromTopLeft(next, width, height) as T;
@@ -124,11 +273,7 @@ export function withText<T extends TextElement | StickyElement | CodeElement>(
 }
 
 /** Keeps the top-left corner in place, also when the element is rotated around its center. */
-function growFromTopLeft<T extends TextElement | StickyElement | CodeElement>(
-  element: T,
-  width: number,
-  height: number,
-): T {
+function growFromTopLeft<T extends BoxElement>(element: T, width: number, height: number): T {
   const { x, y, rotation } = element;
   const corner = rotatePoint({ x, y }, boxCenter(element), rotation);
   const half = rotatePoint({ x: width / 2, y: height / 2 }, { x: 0, y: 0 }, rotation);
