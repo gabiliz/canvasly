@@ -26,6 +26,8 @@ export class Scene {
   #searches = 0;
   /** Arrows attached to each element. */
   readonly #arrows = new Map<string, Set<string>>();
+  /** Ids of the elements in each group. */
+  readonly #groups = new Map<string, Set<string>>();
 
   constructor(elements: Iterable<CanvasElement> = []) {
     this.apply(elements);
@@ -38,6 +40,17 @@ export class Scene {
   /** Box around every element, or `null` when the scene is empty. */
   get bounds(): Bounds | null {
     return unionBounds(this.#entries.values());
+  }
+
+  /** Lets a board without groups skip looking for them. */
+  get hasGroups(): boolean {
+    return this.#groups.size > 0;
+  }
+
+  /** The elements in the group of this one, itself included. Only itself when it is not in one. */
+  groupOf(id: string): Iterable<string> {
+    const groupId = this.#sources.get(id)?.groupId;
+    return (groupId && this.#groups.get(groupId)) || [id];
   }
 
   get topZ(): number {
@@ -142,6 +155,10 @@ export class Scene {
   }
 
   #link(element: CanvasElement): void {
+    if (element.groupId) {
+      const members = this.#groups.get(element.groupId) ?? new Set();
+      this.#groups.set(element.groupId, members.add(element.id));
+    }
     if (element.type !== 'arrow') return;
     for (const target of [element.startBinding, element.endBinding]) {
       if (target === null) continue;
@@ -152,6 +169,11 @@ export class Scene {
 
   #unlink(id: string): void {
     const element = this.#sources.get(id);
+    if (element?.groupId) {
+      const members = this.#groups.get(element.groupId);
+      members?.delete(id);
+      if (members?.size === 0) this.#groups.delete(element.groupId);
+    }
     if (element?.type !== 'arrow') return;
     for (const target of [element.startBinding, element.endBinding]) {
       if (target !== null) this.#arrows.get(target)?.delete(id);

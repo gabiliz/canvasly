@@ -640,3 +640,302 @@ describe('the points of an arrow', () => {
     expect(points()).toEqual([{ x: 100, y: -80 }]);
   });
 });
+
+/** On the screen, `a` is from (200, 250) to (300, 350), and the others 150 to the right of it. */
+const near = (id: string, x: number, more: Partial<RectangleElement> = {}): RectangleElement => ({
+  ...square(id, x),
+  ...more,
+});
+const inView = (elements: CanvasElement[], readOnly = false) => {
+  const parts = setup(elements, readOnly);
+  parts.engine.showView({ x: 200, y: 50, zoom: 1 });
+  const get = (id: string) => parts.board.elements.get(id) as RectangleElement;
+  const selected = () => parts.selection().sort();
+  return { ...parts, get, selected };
+};
+
+describe('groups', () => {
+  const one = { groupId: 'one' };
+  const GROUPED = [near('a', 0, one), near('b', 150, one), near('c', 300)];
+
+  test('a click, Shift and a marquee select and leave out all of one', () => {
+    const { click, drag, engine, selected } = inView(GROUPED);
+    click(250, 300);
+    expect(selected()).toEqual(['a', 'b']);
+    click(550, 300, { shiftKey: true });
+    expect(selected()).toEqual(['a', 'b', 'c']);
+    click(400, 300, { shiftKey: true });
+    expect(selected()).toEqual(['c']);
+    click(400, 300, { shiftKey: true });
+    expect(selected()).toEqual(['a', 'b', 'c']);
+    click(250, 300);
+    expect(selected()).toEqual(['a', 'b']);
+    engine.cancel();
+    // Only one of the two is inside.
+    drag([190, 200], [320, 400]);
+    expect(selected()).toEqual(['a', 'b']);
+  });
+
+  test('dragging one moves all, as one step to undo', () => {
+    const { drag, engine, get } = inView(GROUPED);
+    drag([250, 300], [260, 300], { ctrlKey: true });
+    expect([get('a').x, get('b').x, get('c').x]).toEqual([10, 160, 300]);
+    engine.undo();
+    expect([get('a').x, get('b').x]).toEqual([0, 150]);
+  });
+
+  test('grouping and ungrouping are one step to undo each', () => {
+    const { board, engine, get } = inView([near('a', 0), near('b', 150), near('c', 300)]);
+    engine.selectAll();
+    engine.arrange('group');
+    expect(get('a').groupId).toBe(get('c').groupId);
+    engine.arrange('ungroup');
+    expect(get('a').groupId).toBeNull();
+    engine.undo();
+    expect(get('a').groupId).toBeTruthy();
+    engine.undo();
+    expect(get('a').groupId ?? null).toBeNull();
+    expect(board.canUndo).toBe(false);
+  });
+
+  test('a double click edits one, and emptying a text deletes only that one', () => {
+    const notes = [near('a', 0, one), { ...text, ...one, x: 150, width: 100, height: 100 }];
+    const { board, engine, selected, send } = inView(notes);
+    send('dblclick', 400, 300);
+    expect(engine.store.getState().editing?.id).toBe('text');
+    engine.updateText('New');
+    engine.finishEditing();
+    expect(selected()).toEqual(['a', 'text']);
+    engine.editElement('text');
+    engine.updateText('');
+    engine.finishEditing();
+    expect([...board.elements.keys()]).toEqual(['a']);
+    engine.select(['a']);
+    expect(engine.store.getState().arrangeable.canUngroup).toBe(false);
+  });
+
+  test('copies are a group of their own', () => {
+    const { board, engine, selection } = inView(GROUPED);
+    engine.select(['a']);
+    engine.duplicateSelection();
+    const groups = selection().map((id) => board.elements.get(id)?.groupId);
+    expect(groups).toHaveLength(2);
+    expect(new Set([...groups, 'one']).size).toBe(2);
+  });
+
+  test('someone else adds to a selected group, and takes it apart during a drag', () => {
+    const { get, other, selected, engine, send } = inView(GROUPED);
+    engine.select(['a']);
+    other((theirs) => theirs.change([near('c', 300, one)]));
+    expect(selected()).toEqual(['a', 'b', 'c']);
+    send('pointerdown', 250, 300);
+    send('pointermove', 260, 300, { ctrlKey: true });
+    other((theirs) => theirs.change([near('b', 150, { groupId: null })]));
+    send('pointerup', 260, 300, { ctrlKey: true });
+    expect(get('a')).toMatchObject({ x: 10, groupId: 'one' });
+    // My drag had already started with it, and does not put it back in the group.
+    expect(get('b')).toMatchObject({ x: 160, groupId: null });
+  });
+
+  test('two people group the same element: it is in one of the groups', () => {
+    const { engine, get, other } = inView([near('a', 0), near('b', 150), near('c', 300)]);
+    engine.select(['a', 'b']);
+    engine.arrange('group');
+    other((theirs) =>
+      theirs.change([near('b', 150, { groupId: 'two' }), near('c', 300, { groupId: 'two' })]),
+    );
+    engine.select(['a']);
+    expect(engine.selectedElements).toHaveLength(1);
+    engine.undo();
+    expect(get('b').groupId).toBe('two');
+  });
+});
+
+describe('locks', () => {
+  const locked = { locked: true };
+
+  test('nothing changes a locked element, and it can be selected and copied', () => {
+    const held = near('a', 0, locked);
+    const { board, click, drag, engine, get, selected, selection } = inView([held]);
+    click(250, 300);
+    expect(selected()).toEqual(['a']);
+    drag([250, 300], [280, 300], { ctrlKey: true });
+    // Its corner and where the handle to rotate would be.
+    drag([300, 350], [330, 380], { ctrlKey: true });
+    click(250, 300);
+    drag([250, 224], [330, 224], { ctrlKey: true });
+    engine.select(['a']);
+    expect(engine.nudge({ x: 5, y: 0 })).toBe(false);
+    engine.setStyle({ fill: '#ff0000' });
+    engine.setThickness(2);
+    engine.arrange('front');
+    engine.deleteSelection();
+    expect(get('a')).toEqual(held);
+    expect(board.canUndo).toBe(false);
+
+    engine.duplicateSelection();
+    const [copy = ''] = selection();
+    expect(copy).not.toBe('a');
+    expect(get(copy).locked).toBe(false);
+    engine.nudge({ x: 5, y: 0 });
+    engine.finishNudge();
+    expect(get(copy)).toMatchObject({ x: 25 });
+  });
+
+  test('its text does not open', () => {
+    const { engine, send } = inView([{ ...sticky, ...locked, x: 0, y: 0, height: 100 }]);
+    send('dblclick', 250, 300);
+    engine.selectAll();
+    engine.select(['sticky']);
+    engine.editSelection();
+    engine.editElement('sticky');
+    expect(engine.store.getState().editing).toBeNull();
+  });
+
+  test('a locked arrow has no handles', () => {
+    const line: ArrowElement = {
+      ...arrow,
+      ...locked,
+      start: { x: 0, y: 50 },
+      end: { x: 200, y: 50 },
+      points: [{ x: 50, y: 50 }],
+    };
+    const { board, click, drag, engine, send } = inView([line]);
+    engine.select(['arrow']);
+    drag([400, 300], [400, 200]);
+    engine.select(['arrow']);
+    drag([250, 300], [250, 200]);
+    engine.select(['arrow']);
+    send('dblclick', 250, 300);
+    click(250, 300);
+    engine.deleteSelection();
+    expect(board.elements.get('arrow')).toEqual(line);
+  });
+
+  test('a marquee and select all leave it out, also when the rest of its group is in', () => {
+    const one = { groupId: 'one' };
+    const { drag, engine, selected } = inView([
+      near('a', 0, { ...one, ...locked }),
+      near('b', 150, one),
+      near('c', 300),
+    ]);
+    drag([190, 200], [670, 400]);
+    expect(selected()).toEqual(['b', 'c']);
+    engine.selectAll();
+    expect(selected()).toEqual(['b', 'c']);
+    engine.select(['b']);
+    expect(selected()).toEqual(['a', 'b']);
+  });
+
+  test('with both kinds, only the others change', () => {
+    const { board, engine, get, drag } = inView([near('a', 0, locked), near('b', 150)]);
+    const select = () => engine.select(['a', 'b']);
+    select();
+    drag([400, 300], [410, 300], { ctrlKey: true });
+    select();
+    engine.nudge({ x: 5, y: 0 });
+    engine.finishNudge();
+    // The corner of `b`, because the handles are only for it.
+    drag([465, 350], [490, 375], { ctrlKey: true });
+    engine.setStyle({ fill: '#ff0000' });
+    expect(get('a')).toEqual(near('a', 0, locked));
+    expect(get('b')).toMatchObject({ x: 165, width: 125, height: 125, fill: '#ff0000' });
+    engine.deleteSelection();
+    expect([...board.elements.keys()]).toEqual(['a']);
+  });
+
+  test('locking is one step to undo', () => {
+    const { board, engine, get } = inView([near('a', 0), near('b', 150)]);
+    engine.selectAll();
+    engine.arrange('lock');
+    expect([get('a').locked, get('b').locked]).toEqual([true, true]);
+    engine.arrange('unlock');
+    expect([get('a').locked, get('b').locked]).toEqual([false, false]);
+    engine.undo();
+    engine.undo();
+    expect(get('a').locked).toBeFalsy();
+    expect(board.canUndo).toBe(false);
+  });
+
+  test('a lock by someone else during a drag takes the element out of it', async () => {
+    const { board, engine, get, other, send } = inView([near('a', 0), near('b', 150)]);
+    engine.selectAll();
+    send('pointerdown', 250, 300);
+    send('pointermove', 260, 300, { ctrlKey: true });
+    await nextFrame();
+    other((theirs) => theirs.change([near('a', 0, locked)]));
+    await nextFrame();
+    expect(engine.elementOnScreen('a')).toMatchObject({ x: 0 });
+    other((theirs) => theirs.change([near('b', 150, locked)]));
+    send('pointermove', 280, 300, { ctrlKey: true });
+    send('pointerup', 280, 300, { ctrlKey: true });
+    expect(engine.elementOnScreen('b')).toMatchObject({ x: 150 });
+    expect([get('a').x, get('b').x]).toEqual([0, 150]);
+    expect(board.canUndo).toBe(false);
+  });
+
+  test('a lock by someone else ends the arrow keys and closes the text', () => {
+    const { board, engine, get, other } = inView([near('a', 0), sticky]);
+    engine.select(['a']);
+    engine.nudge({ x: 5, y: 0 });
+    other((theirs) => theirs.change([near('a', 0, locked)]));
+    expect(engine.nudge({ x: 5, y: 0 })).toBe(false);
+    engine.finishNudge();
+    expect(get('a').x).toBe(0);
+    engine.select(['sticky']);
+    engine.editSelection();
+    engine.updateText('Mine');
+    other((theirs) => theirs.change([{ ...sticky, ...locked }]));
+    expect(engine.store.getState().editing).toBeNull();
+    expect(board.elements.get('sticky')).toEqual({ ...sticky, ...locked });
+  });
+});
+
+describe('order and alignment', () => {
+  const ROW = [near('a', 0), near('b', 110, { y: 20 }), near('c', 300)];
+
+  test.each(['front', 'back', 'bottom', 'spaceAcross'] as const)('%s is one step', (action) => {
+    const { board, engine, get } = inView(ROW);
+    engine.selectAll();
+    if (action === 'front' || action === 'back') engine.select([action === 'front' ? 'a' : 'c']);
+    engine.arrange(action);
+    expect([get('a'), get('b'), get('c')]).not.toEqual(ROW);
+    engine.undo();
+    expect([get('a'), get('b'), get('c')]).toEqual(ROW);
+    expect(board.canUndo).toBe(false);
+  });
+
+  test('someone else moves one while I align another, and both changes stay', () => {
+    const { engine, get, other } = inView(ROW);
+    engine.select(['a', 'b']);
+    engine.arrange('top');
+    other((theirs) => theirs.change([{ ...near('b', 500), y: get('b').y, fill: '#ff0000' }]));
+    expect(get('b')).toMatchObject({ x: 500, y: 0, fill: '#ff0000' });
+    engine.undo();
+    expect(get('b')).toMatchObject({ x: 500, y: 20, fill: '#ff0000' });
+  });
+
+  test('ends what is in progress first: a drag is dropped and a text is kept', () => {
+    const { board, engine, get, send } = inView([...ROW, { ...sticky, x: 600 }]);
+    engine.select(['a', 'c']);
+    send('pointerdown', 250, 300);
+    send('pointermove', 290, 300, { ctrlKey: true });
+    engine.arrange('group');
+    expect(get('a')).toMatchObject({ x: 0, groupId: get('c').groupId });
+    send('pointerup', 290, 300);
+    engine.select(['sticky']);
+    engine.editSelection();
+    engine.updateText('New');
+    engine.arrange('lock');
+    expect(board.elements.get('sticky')).toMatchObject({ text: 'New', locked: true });
+  });
+
+  test('a viewer cannot', () => {
+    const { board, engine } = inView(ROW, true);
+    const before = [...board.elements.values()];
+    engine.selectAll();
+    for (const action of ['front', 'back', 'group', 'lock', 'left', 'spaceAcross'] as const)
+      engine.arrange(action);
+    expect([...board.elements.values()]).toEqual(before);
+  });
+});
