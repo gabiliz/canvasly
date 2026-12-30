@@ -109,6 +109,37 @@ test('a board with the blue mat of before keeps it, and only a click makes it gr
   expect(isPressed('Background color', 'Teal')).toBe(true);
 });
 
+test('shows only what the elements that are not locked can have', () => {
+  const locked = { ...sticky, fill: '#fde68a', locked: true };
+  const board = setup([rectangle, locked]);
+  // Select all leaves the locked one out, and the list does not.
+  const list = screen.getByRole('listbox', { name: 'Board elements' });
+  act(() => list.focus());
+  fireEvent.keyDown(list, { key: 'Home' });
+  fireEvent.keyDown(list, { key: 'End', shiftKey: true });
+  expect(within(list).getAllByRole('option', { selected: true })).toHaveLength(2);
+  open();
+  expect(screen.queryByRole('group', { name: 'Text size' })).toBeNull();
+  choose('Fill', 'Blue');
+  expect(isPressed('Fill', 'Blue')).toBe(true);
+  expect(board.elements.get('sticky')).toEqual(locked);
+});
+
+test.each([
+  { why: 'a lock', key: { key: 'L', ctrlKey: true, shiftKey: true } },
+  { why: 'the eraser', key: { key: 'e' } },
+])('gives the focus to the list of elements when it goes away with it: $why', ({ key }) => {
+  setup([rectangle]);
+  selectAll();
+  const button = screen.getByRole('button', { name: 'Style' });
+  act(() => button.focus());
+  fireEvent.click(button);
+  expect(document.activeElement).toBe(button);
+  act(() => fireEvent.keyDown(button, key));
+  expect(panel()).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('listbox', { name: 'Board elements' }));
+});
+
 test('goes away while everything that is selected is locked', () => {
   const board = setup([{ ...rectangle, locked: true }, ellipse]);
   // This leaves the locked one out.

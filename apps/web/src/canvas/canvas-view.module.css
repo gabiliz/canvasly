@@ -258,7 +258,8 @@
 
 @media (max-width: 70rem) {
   .help {
-    max-inline-size: calc(100vw - 29rem);
+    /* Beside the controls, which are up to 28rem wide with something selected. */
+    max-inline-size: calc(100vw - 31rem);
   }
 }
 
@@ -272,6 +273,12 @@
   .notices {
     inset-block-end: 8.5rem;
     max-block-size: calc(100% - 14rem);
+  }
+
+  /* The toolbar is in its place, and this can be taller than the row under it. */
+  .help {
+    inset-block-end: 8.5rem;
+    max-inline-size: calc(100vw - 2 * var(--forge-space-4));
   }
 
   /* The panel measures itself against this, so it ends above the toolbar. */

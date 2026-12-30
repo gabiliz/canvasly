@@ -102,10 +102,20 @@ function snap(
   return snapToElements(edges, moving, snapTargets, SNAP_DISTANCE / zoom);
 }
 
-/** An arrow stays attached only to elements that take part in the same change. */
+/**
+ * An arrow stays attached only to elements that take part in the same change. But when it comes along
+ * with others of its group, nobody chose the arrow, so it stays attached to everything.
+ */
 function detached(context: GestureContext, changed: readonly CanvasElement[]): CanvasElement[] {
-  const ids = new Set(context.elements.map((element) => element.id));
-  return changed.map((element) => releaseBindings(element, ids));
+  const ids = new Set<string>();
+  const groups = new Set<string>();
+  for (const element of context.elements) {
+    ids.add(element.id);
+    if (element.groupId && isBox(element)) groups.add(element.groupId);
+  }
+  return changed.map((element) =>
+    element.groupId && groups.has(element.groupId) ? element : releaseBindings(element, ids),
+  );
 }
 
 function move(pointer: Pointer, delta: Point, context: GestureContext): GestureResult {
