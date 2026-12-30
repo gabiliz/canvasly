@@ -1,6 +1,6 @@
 import type { CanvasElement } from '@canvasly/shared';
 import { describe, expect, test, vi } from 'vitest';
-import { rectangle } from '../test-elements.ts';
+import { frame, rectangle } from '../test-elements.ts';
 import { touchedBy } from './eraser.ts';
 import { Scene } from './scene.ts';
 
@@ -54,6 +54,16 @@ describe('what the eraser touches', () => {
     const scene = new Scene([frame], (line) => line.length * 10);
     expect(touched(scene, at(60, 100))).toEqual([]);
     expect(touched(scene, at(60, 100), at(90, 100))).toEqual(['frame']);
+  });
+
+  test('the border and the name of a frame, and not its inside', () => {
+    const inside = box('inside', 300);
+    const scene = new Scene([frame, { ...inside, z: 1 }], (line) => line.length * 10);
+    expect(touched(scene, at(100, 100), at(200, 200))).toEqual([]);
+    expect(touched(scene, at(100, 25), at(320, 25))).toEqual(['inside']);
+    expect(touched(scene, at(20, -12))).toEqual(['frame']);
+    expect(touched(scene, at(200, -12))).toEqual([]);
+    expect(touched(scene, at(100, 200), at(100, 400))).toEqual(['frame']);
   });
 
   test('asks the index about one place at a time, and not about the whole board', () => {

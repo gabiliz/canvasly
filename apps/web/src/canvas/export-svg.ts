@@ -4,6 +4,7 @@ import { CODE_LINE_HEIGHT, codeFont, codePadding, linesOfCode } from './code.ts'
 import { codeTheme } from './code-themes.ts';
 import {
   boxCenter,
+  FRAME_NAME_SIZE,
   hasFilledHead,
   hasOpenHead,
   isBox,
@@ -29,6 +30,7 @@ import {
 } from './shapes.ts';
 import { dashPattern } from './styles.ts';
 import {
+  frameLabel,
   LINE_HEIGHT,
   linesOfSticky,
   type MeasureText,
@@ -194,6 +196,13 @@ function shape(element: CanvasElement, clipId: string, style: SvgStyle): string 
         textColorOf(element, style.textColor),
         style,
       );
+    case 'frame': {
+      const stroke = style.textColor;
+      const line = { fill: 'none', stroke, 'stroke-width': strokeWidthOf(element) };
+      const name = frameLabel(element, style.measure);
+      const d = pathData(tracePath, element, look);
+      return `<path${attributes({ d, ...line })}/>${textLines([name.line], name, FRAME_NAME_SIZE, stroke, style)}`;
+    }
   }
 }
 

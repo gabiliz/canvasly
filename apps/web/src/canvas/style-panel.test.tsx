@@ -2,7 +2,7 @@ import type { CanvasElement } from '@canvasly/shared';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import { stubCanvas } from '../test-canvas.ts';
-import { ellipse, rectangle, sticky, text } from '../test-elements.ts';
+import { ellipse, frame, rectangle, sticky, text } from '../test-elements.ts';
 import { CanvasView } from './canvas-view.tsx';
 import { BoardDocument } from './document.ts';
 import { LOOKS } from './looks.ts';
@@ -150,4 +150,17 @@ test('goes away while everything that is selected is locked', () => {
   // A tool still draws with a style of its own.
   press('r');
   expect(panel()).not.toBeNull();
+});
+
+test('has nothing for a frame, and leaves it out of what is selected with it', () => {
+  setup([frame]);
+  selectAll();
+  expect(panel()).toBeNull();
+  cleanup();
+  const board = setup([frame, rectangle]);
+  selectAll();
+  open();
+  choose('Fill', 'No fill');
+  expect(board.elements.get('rectangle')).toMatchObject({ fill: 'none' });
+  expect(board.elements.get('frame')).toEqual(frame);
 });

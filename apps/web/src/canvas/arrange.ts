@@ -3,10 +3,26 @@
  * The engine writes the results.
  */
 import type { ArrowElement, CanvasElement } from '@canvasly/shared';
-import { canBind, releaseBindings } from './bindings.ts';
-import { boxCenter, hasPoints, isBox, shapeBounds } from './elements.ts';
+import { attachedTo, releaseBindings } from './bindings.ts';
+import {
+  boxCenter,
+  type FrameElement,
+  hasPoints,
+  isBox,
+  isFrame,
+  shapeBounds,
+} from './elements.ts';
+import {
+  contentOf,
+  frameOf,
+  leaveOut,
+  movesAlong,
+  type Placements,
+  placeByMiddle,
+  withFrames,
+} from './frames.ts';
 import { type Bounds, type Point, unionBounds } from './geometry.ts';
-import { comparePaintOrder } from './scene.ts';
+import { comparePaintOrder, Scene } from './scene.ts';
 import { translate } from './transform.ts';
 
 type Elements = ReadonlyMap<string, CanvasElement>;
@@ -41,6 +57,10 @@ export interface Arrangeable {
   readonly canMove: boolean;
 }
 
+/** A frame is not part of a group. */
+const canBeGrouped = (element: CanvasElement): element is Exclude<CanvasElement, FrameElement> =>
+  isUnlocked(element) && !isFrame(element);
+
 /** What is aligned as one: a group, or an element that is not in one. */
 interface Thing {
   readonly elements: readonly CanvasElement[];
@@ -58,14 +78,15 @@ export const isUnlocked = ({ locked }: CanvasElement): boolean => !locked;
 export function arrangeableOf(selected: readonly CanvasElement[], elements: Elements): Arrangeable {
   const unlocked = selected.filter(isUnlocked);
   const groups = groupsIn(selected);
-  const [first] = unlocked;
+  const groupable = selected.filter(canBeGrouped);
+  const [first] = groupable;
   const isOneGroup =
-    isGrouped(first, groups) && unlocked.every(({ groupId }) => groupId === first?.groupId);
+    isGrouped(first, groups) && groupable.every(({ groupId }) => groupId === first?.groupId);
   const things = thingsIn(selected, elements);
   return {
     locked: selected.length - unlocked.length,
     unlocked: unlocked.length,
-    canGroup: unlocked.length > 1 && !isOneGroup,
+    canGroup: groupable.length > 1 && !isOneGroup,
     canUngroup: unlocked.some((element) => isGrouped(element, groups)),
     things: things.length,
     canMove: things.some(({ isFixed }) => !isFixed),
@@ -110,12 +131,13 @@ export function arrange(
       return reorder(selected, elements, action);
     case 'group': {
       const groupId = crypto.randomUUID();
-      return selected.filter(isUnlocked).map((element) => ({ ...element, groupId }));
+      return selected.filter(canBeGrouped).map((element) => ({ ...element, groupId }));
     }
     case 'ungroup': {
       const groups = groupsIn(selected);
       return selected
-        .filter((element) => isUnlocked(element) && isGrouped(element, groups))
+        .filter(canBeGrouped)
+        .filter((element) => isGrouped(element, groups))
         .map((element) => ({ ...element, groupId: null }));
     }
     case 'lock':
@@ -169,10 +191,8 @@ function align(
     middle: ({ minY, maxY }) => ({ x: 0, y: (all.minY + all.maxY - minY - maxY) / 2 }),
     bottom: ({ maxY }) => ({ x: 0, y: all.maxY - maxY }),
   };
-  return moveThings(
-    things.map((thing) => ({ thing, by: distances[to](thing.bounds) })),
-    elements,
-  );
+  const moves = things.map((thing) => ({ thing, by: distances[to](thing.bounds) }));
+  return moveThings(moves, things, elements);
 }
 
 /**
@@ -206,7 +226,7 @@ function space(
       next += endOf(each) - startOf(each) + gap;
     }
   }
-  return moveThings(moves, elements);
+  return moveThings(moves, things, elements);
 }
 
 interface Move {
@@ -214,7 +234,13 @@ interface Move {
   readonly by: Point;
 }
 
-function moveThings(moves: readonly Move[], elements: Elements): CanvasElement[] {
+/** Also moves the content of the frames, and says in which frame each element is afterwards. */
+function moveThings(
+  moves: readonly Move[],
+  things: readonly Thing[],
+  elements: Elements,
+): CanvasElement[] {
+  const get = (id: string) => elements.get(id);
   const distances = new Map<string, Point>();
   const changed: CanvasElement[] = [];
   for (const { thing, by } of moves) {
@@ -225,7 +251,26 @@ function moveThings(moves: readonly Move[], elements: Elements): CanvasElement[]
     }
     changed.push(...thing.followers.map((arrow) => translate(arrow, by.x, by.y)));
   }
-  const arrows = carriedArrows(new Set(distances.keys()), elements, (id) => elements.get(id));
+  const frames = [...elements.values()].filter(isFrame);
+  const moved = frames.filter(({ id }) => distances.has(id));
+  const content = new Set<string>();
+  if (moved.length > 0) {
+    // What the action moves by itself, or leaves where it is, does not follow its frame.
+    const own = new Set(
+      things.flatMap((thing) => [...thing.elements, ...thing.followers]).map(({ id }) => id),
+    );
+    const board = new Scene(elements.values());
+    for (const frame of moved) {
+      const by = distances.get(frame.id) as Point;
+      for (const element of contentOf(frame, board, get)) {
+        content.add(element.id);
+        if (own.has(element.id) || !movesAlong(element, get)) continue;
+        distances.set(element.id, by);
+        changed.push(translate(element, by.x, by.y));
+      }
+    }
+  }
+  const arrows = carriedArrows(new Set(distances.keys()), elements, get);
   for (const arrow of arrows) {
     const [start, end] = [arrow.startBinding, arrow.endBinding].map((id) =>
       distances.get(id ?? ''),
@@ -236,7 +281,17 @@ function moveThings(moves: readonly Move[], elements: Elements): CanvasElement[]
     const points = arrow.points?.map((point) => ({ x: point.x + x, y: point.y + y }));
     changed.push({ ...arrow, points });
   }
-  return changed;
+  if (frames.length === 0) return changed;
+
+  const after = new Map(elements);
+  for (const element of changed) after.set(element.id, element);
+  const board = new Scene(after.values());
+  const placements = placeByMiddle(
+    changed.filter(({ id }) => !content.has(id)),
+    board,
+  );
+  for (const { id } of moved) leaveOut(id, content, board, placements);
+  return withFrames(changed, placements, get);
 }
 
 function placedThings(selected: readonly CanvasElement[], elements: Elements): PlacedThing[] {
@@ -246,16 +301,25 @@ function placedThings(selected: readonly CanvasElement[], elements: Elements): P
   });
 }
 
-/** Attached arrows do not count, because their ends follow what they are attached to. */
+/**
+ * Attached arrows do not count, because their ends follow what they are attached to. Neither does the
+ * content of a frame that is selected too, which goes where the frame goes.
+ */
 function thingsIn(selected: readonly CanvasElement[], elements: Elements): Thing[] {
+  const get = (id: string) => elements.get(id);
+  const frames = new Set(
+    selected.filter((element) => isFrame(element) && isUnlocked(element)).map(({ id }) => id),
+  );
+  const followsFrame = (element: CanvasElement) =>
+    frames.size > 0 && frames.has(frameOf(element, get)?.id ?? '');
   const groups = groupsIn(selected);
   const singles: Thing[] = [];
   const members = new Map<string, { elements: CanvasElement[]; followers: CanvasElement[] }>();
   for (const element of selected) {
-    const attached = attachedEnds(element, elements);
+    const attached = attachedTo(element, get).length;
     const { groupId } = element;
     if (!groupId || !groups.has(groupId)) {
-      if (attached === 0)
+      if (attached === 0 && !followsFrame(element))
         singles.push({ elements: [element], followers: [], isFixed: !isUnlocked(element) });
       continue;
     }
@@ -267,17 +331,8 @@ function thingsIn(selected: readonly CanvasElement[], elements: Elements): Thing
   const grouped = Array.from(members.values(), (group) => ({
     ...group,
     isFixed: ![...group.elements, ...group.followers].every(isUnlocked),
-  })).filter((group) => group.elements.length > 0);
+  })).filter((group) => group.elements.length > 0 && !group.elements.every(followsFrame));
   return [...singles, ...grouped];
-}
-
-/** How many ends of an arrow are attached to something that is there. */
-function attachedEnds(element: CanvasElement, elements: Elements): number {
-  if (element.type !== 'arrow') return 0;
-  return [element.startBinding, element.endBinding].filter((id) => {
-    const target = id === null ? undefined : elements.get(id);
-    return target !== undefined && canBind(target);
-  }).length;
 }
 
 /** One element that is left of a group is not a group. */
@@ -296,22 +351,33 @@ function isGrouped(element: CanvasElement | undefined, groups: ReadonlySet<strin
   return !!element?.groupId && groups.has(element.groupId);
 }
 
-/** The arrows that lose an element when these are removed. They stay where they are now. */
+/**
+ * The arrows that lose an element when these are removed. They stay where they are now, and in the
+ * frame that they were in. One without any end attached has to say so by itself.
+ */
 export function releasedArrows(
   removed: ReadonlySet<string>,
   elements: Elements,
   onScreen: OnScreen,
 ): CanvasElement[] {
   const kept = { has: (id: string) => elements.has(id) && !removed.has(id) };
+  const get = (id: string) => elements.get(id);
   const released: CanvasElement[] = [];
+  const placements: Placements = new Map();
   for (const element of elements.values()) {
     if (element.type !== 'arrow' || removed.has(element.id)) continue;
     const lost = [element.startBinding, element.endBinding].some(
       (id) => id !== null && !kept.has(id),
     );
-    if (lost) released.push(releaseBindings(onScreen(element.id) ?? element, kept));
+    if (!lost) continue;
+    const arrow = releaseBindings(onScreen(element.id) ?? element, kept);
+    released.push(arrow);
+    if (attachedTo(arrow, get).length > 0) continue;
+    const frame = frameOf(element, get);
+    if (frame && !removed.has(frame.id)) placements.set(arrow.id, frame.id);
+    else if (!frame && element.frameId && kept.has(element.frameId)) placements.set(arrow.id, null);
   }
-  return released;
+  return withFrames(released, placements, get);
 }
 
 /**

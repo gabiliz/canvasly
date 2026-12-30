@@ -2,6 +2,7 @@
 import type { ArrowElement, CanvasElement, LookName } from '@canvasly/shared';
 import { CODE_SIZE } from './code.ts';
 import {
+  type FrameElement,
   type Head,
   HIGHLIGHTER_WIDTH,
   hasPoints,
@@ -122,8 +123,11 @@ export function widthsOf(
   return [thin, 2 * thin, 4 * thin];
 }
 
+/** Everything except a frame, which looks as the board says. */
+export type StyledElement = Exclude<CanvasElement, FrameElement>;
+
 /** The tool that draws this element. */
-export function toolOf(element: CanvasElement): ShapeTool {
+export function toolOf(element: StyledElement): ShapeTool {
   if (isHighlighter(element)) return 'highlighter';
   if (isDiamond(element)) return 'diamond';
   return isLine(element) ? 'line' : element.type;
@@ -158,11 +162,11 @@ export function toolStyle(tool: ShapeTool, styles: ToolStyles): Partial<ElementS
 }
 
 /** The style of an element, with what boards from before had no choice about. */
-export function styleOf(element: CanvasElement): Partial<Record<StyleKey, unknown>> {
+export function styleOf(element: StyledElement): Partial<Record<StyleKey, unknown>> {
   return { ...ownStyleOf(element), opacity: opacityOf(element) };
 }
 
-function ownStyleOf(element: CanvasElement): Partial<Record<StyleKey, unknown>> {
+function ownStyleOf(element: StyledElement): Partial<Record<StyleKey, unknown>> {
   switch (element.type) {
     case 'text':
       return { color: element.color ?? 'auto', fontSize: element.fontSize };
@@ -211,7 +215,7 @@ function writingStyleOf(element: ShapeElement | ArrowElement): Partial<Record<St
 
 /** The part of a choice that this element can have now. */
 export function styleForElement(
-  element: CanvasElement,
+  element: StyledElement,
   style: Partial<ElementStyle>,
 ): Partial<ElementStyle> {
   const own = Object.entries(styleFor(toolOf(element), style));
@@ -239,13 +243,13 @@ export function styleFor(tool: ShapeTool, style: Partial<ElementStyle>): Partial
  * text of another size needs another box, or in a note or a shape, other lines.
  */
 export function withStyle(
-  element: CanvasElement,
+  element: StyledElement,
   style: Partial<ElementStyle>,
   measure: MeasureText,
-): CanvasElement {
+): StyledElement {
   // Also the ones that do not count now, because of right angles.
   const simple = element.type === 'arrow' && element.points?.length && style.bend !== undefined;
-  const next = { ...element, ...style, ...(simple && { points: [] }) } as CanvasElement;
+  const next = { ...element, ...style, ...(simple && { points: [] }) } as StyledElement;
   if (style.fontSize === undefined || !(isSizedByText(next) || next.type === 'code')) return next;
   return withText(next, textOf(next), measure);
 }

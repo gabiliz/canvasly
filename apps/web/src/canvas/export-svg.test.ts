@@ -1,6 +1,6 @@
 import type { CanvasElement, FreehandElement } from '@canvasly/shared';
 import { expect, test } from 'vitest';
-import { arrow, ellipse, rectangle, sticky, text } from '../test-elements.ts';
+import { arrow, ellipse, frame, rectangle, sticky, text } from '../test-elements.ts';
 import { type SvgStyle, toSvg } from './export-svg.ts';
 
 const freehand: FreehandElement = {
@@ -256,4 +256,24 @@ test('an element is see-through as one group, together with its rotation', () =>
 test('a note has text of its own size', () => {
   const { lines } = render({ ...sticky, fontSize: 36 }, { ...sticky, id: 'before' });
   expect(lines.map((line) => line.getAttribute('font-size'))).toEqual(['36', '20']);
+});
+
+test('a frame has a thin border and its name above it, straight in a look drawn by hand', () => {
+  const look = { sketch: true, radius: 12, codeRadius: 0 };
+  const { lines, paths } = renderWith({ look, textColor: '#123456' }, frame);
+  expect(paths).toHaveLength(1);
+  expect(paths[0]?.getAttribute('d')).toBe('M0 0L400 0L400 300L0 300Z');
+  expect(paths[0]?.getAttribute('fill')).toBe('none');
+  expect(paths[0]?.getAttribute('stroke')).toBe('#123456');
+  expect(lines.map((line) => line.textContent)).toEqual(['Login']);
+  expect(lines[0]?.getAttribute('fill')).toBe('#123456');
+  expect(
+    Number(lines[0]?.getAttribute('y') ?? lines[0]?.querySelector('tspan')?.getAttribute('y')),
+  ).toBeLessThan(0);
+});
+
+test('a name wider than the frame ends in “…”', () => {
+  const { lines } = render({ ...frame, width: 60, name: 'A long name' });
+  expect(lines[0]?.textContent).toBe('A lon…');
+  expect(render({ ...frame, width: 5 }).lines).toEqual([]);
 });

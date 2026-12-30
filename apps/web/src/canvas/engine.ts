@@ -1,4 +1,4 @@
-import type { BoardSettings, CanvasElement } from '@canvasly/shared';
+import type { ArrowElement, BoardSettings, CanvasElement } from '@canvasly/shared';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import {
   type ArrangeAction,
@@ -31,15 +31,30 @@ import { type BoardColors, boardColors } from './colors.ts';
 import type { BoardDocument, DocumentChange } from './document.ts';
 import {
   boxCenter,
+  type FrameElement,
+  isBox,
+  isFrame,
   isShape,
   keepsWithoutText,
   opacityOf,
+  type ShapeElement,
   STROKE_WIDTH,
   shapeBounds,
-  textOf,
+  typedTextOf,
 } from './elements.ts';
 import { ERASER_CURSOR, ERASER_RADIUS, touchedBy } from './eraser.ts';
 import { isLoaded, loadFont } from './fonts.ts';
+import {
+  contentOf,
+  leaveOut,
+  movesAlong,
+  nextFrameName,
+  type Placements,
+  placeByMiddle,
+  placeUnder,
+  unitsOf,
+  withFrames,
+} from './frames.ts';
 import {
   type Bounds,
   boundsOfPoints,
@@ -49,7 +64,13 @@ import {
   type Size,
   unionBounds,
 } from './geometry.ts';
-import { type GestureContext, type GestureResult, isSnapTarget, runGesture } from './gestures.ts';
+import {
+  detached,
+  type GestureContext,
+  type GestureResult,
+  isSnapTarget,
+  runGesture,
+} from './gestures.ts';
 import { type HandlePosition, handleAt, selectionHandles } from './handles.ts';
 import { Laser } from './laser.ts';
 import { asChosen, defaultColorKeys, stylesWithLook, withLook } from './look-colors.ts';
@@ -62,6 +83,7 @@ import {
   IDLE,
   isArrowTool,
   isBrush,
+  isDrawingTool,
   isEditing,
   isGesture,
   isMovingByKeys,
@@ -97,7 +119,7 @@ import {
   type MeasureText,
   withText,
 } from './text.ts';
-import { selectionFrame } from './transform.ts';
+import { selectionFrame, translate } from './transform.ts';
 import { canPaintInWorker, WorkerPainter } from './worker-painter.ts';
 
 const HIT_TOLERANCE = 4;
@@ -191,6 +213,16 @@ interface Session {
   readonly erased: Set<string>;
   /** How many points of the eraser's path have been looked at. */
   swept: number;
+  /** Of the frames that move. `null` after someone else changed something, and then it is read again. */
+  content: readonly FrameContent[] | null;
+}
+
+/** As the document has it, which someone else can change while the frame moves. */
+interface FrameContent {
+  readonly frame: FrameElement;
+  /** Also what stays, such as a locked element. */
+  readonly ids: ReadonlySet<string>;
+  readonly moving: readonly CanvasElement[];
 }
 
 /**
@@ -494,7 +526,7 @@ export class CanvasEngine {
    */
   addInMiddle(): void {
     const { tool } = this.store.getState();
-    if (!isShapeTool(tool) || isBrush(tool)) return;
+    if (!isDrawingTool(tool) || isBrush(tool)) return;
     if (this.#activePointer !== null) return;
     this.#settle();
     if (isArrowTool(tool)) {
@@ -502,7 +534,9 @@ export class CanvasEngine {
       return;
     }
     const screen = this.#center();
-    const world = freePlace(screenToWorld(this.#camera, screen), this.elementsInView);
+    // A frame goes around what is there, and what is added goes in the middle of a frame.
+    const others = this.elementsInView.filter((each) => isFrame(each) === (tool === 'frame'));
+    const world = freePlace(screenToWorld(this.#camera, screen), others);
     const pointer = { screen, world, shift: false, mod: false };
     this.#send({ type: 'down', pointer, tool, target: { type: 'canvas' }, pan: false });
     this.#send({ type: 'up', pointer });
@@ -515,6 +549,16 @@ export class CanvasEngine {
       if (element) elements.push(element);
     }
     return elements;
+  }
+
+  /** What a copy or an image of the selection has: a frame comes with all of its content. */
+  get selectionWithContent(): CanvasElement[] {
+    const { selectedElements } = this;
+    const all = new Map(selectedElements.map((element) => [element.id, element]));
+    for (const frame of selectedElements)
+      if (isFrame(frame))
+        for (const element of contentOf(frame, this.#scene)) all.set(element.id, element);
+    return [...all.values()];
   }
 
   /** The selected elements that can change. */
@@ -543,7 +587,8 @@ export class CanvasEngine {
       next[tool] = { ...next[tool], ...asChosen(tool, styleFor(tool, change(tool))) };
     const changed =
       tool === 'select'
-        ? elements.map((element) => {
+        ? elements.flatMap((element) => {
+            if (isFrame(element)) return [];
             const kind = toolOf(element);
             const style = asChosen(kind, styleForElement(element, change(kind)));
             next[kind] = { ...next[kind], ...style };
@@ -628,7 +673,7 @@ export class CanvasEngine {
     this.#scene.setMeasure(font.measure);
     // What is typed in a shape can need more room in this font.
     if (this.#state.type === 'editing' && keepsWithoutText(this.#state.element) && this.#hasTyped)
-      this.updateText(textOf(this.#state.element));
+      this.updateText(typedTextOf(this.#state.element));
     this.#invalidateScene();
   }
 
@@ -643,6 +688,23 @@ export class CanvasEngine {
     const { elements } = this.#document;
     const removable = elementsOf(this.store.getState().selection, elements).filter(isUnlocked);
     this.#remove(new Set(removable.map(({ id }) => id)), 'edit');
+  }
+
+  /**
+   * For something that is in the clipboard now, so the content of a frame goes too: pasting brings it
+   * back. Deleting a frame leaves its content on the board.
+   */
+  cutSelection(): void {
+    if (this.#point !== null) {
+      this.deleteSelection();
+      return;
+    }
+    this.#settle();
+    const { elements } = this.#document;
+    const removable = elementsOf(this.store.getState().selection, elements).filter(isUnlocked);
+    const content = removable.filter(isFrame).flatMap((frame) => contentOf(frame, this.#scene));
+    const all = [...removable, ...content.filter(isUnlocked)];
+    this.#remove(new Set(all.map(({ id }) => id)), 'edit');
   }
 
   /** As one step to undo. */
@@ -670,7 +732,7 @@ export class CanvasEngine {
 
   duplicateSelection(): void {
     this.#settle();
-    this.#insert(this.selectedElements, DUPLICATE_OFFSET);
+    this.#insert(this.selectionWithContent, DUPLICATE_OFFSET);
   }
 
   /** Adds copies centered on the pointer, or on the screen when the pointer is elsewhere. */
@@ -762,7 +824,7 @@ export class CanvasEngine {
     if (this.#state.type !== 'editing') return;
     const { element } = this.#state;
     // A shape only gets the size that its text needs in the end, and not what it needed on the way.
-    const saved = keepsWithoutText(element) ? this.#document.elements.get(element.id) : undefined;
+    const saved = isWrittenOn(element) ? this.#document.elements.get(element.id) : undefined;
     const base = saved && isEditable(saved) ? saved : element;
     this.#send({ type: 'input', element: withText(base, text, this.#font.measure) });
   }
@@ -878,7 +940,10 @@ export class CanvasEngine {
     const [from, to, ...others] = this.selectedElements;
     const connects = from && to && others.length === 0 && canBind(from) && canBind(to);
     const middle = screenToWorld(this.#camera, this.#center());
-    const { x, y } = freePlace(middle, this.elementsInView);
+    const { x, y } = freePlace(
+      middle,
+      this.elementsInView.filter((element) => !isFrame(element)),
+    );
     const ends = {
       start: connects ? boxCenter(from) : { x: x - NEW_ARROW_LENGTH / 2, y },
       end: connects ? boxCenter(to) : { x: x + NEW_ARROW_LENGTH / 2, y },
@@ -887,19 +952,35 @@ export class CanvasEngine {
     };
     const arrow = newArrow(tool, this.#newIdentity(), ends, this.store.getState().styles);
     this.store.setState({ tool: 'select' });
-    if (this.#write((document) => document.change([arrow]))) this.#select([arrow.id]);
+    // One that connects is where its elements are.
+    const placed = connects ? [arrow] : this.#placeNew([arrow]);
+    if (this.#write((document) => document.change(placed))) this.#select([arrow.id]);
   }
 
   #insert(elements: readonly CanvasElement[], offset: Point): void {
     if (elements.length === 0) return;
-    const copies = cloneElements(elements, offset, this.#scene.topZ);
+    const clones = cloneElements(elements, offset, this.#scene.topZ);
+    const copies = this.#placeNew(clones);
     if (!this.#write((document) => document.change(copies))) return;
     this.#select(copies.map((element) => element.id));
   }
 
+  /** Elements that are not on the board yet. A copy stays in the copy of its frame. */
+  #placeNew(elements: readonly CanvasElement[]): CanvasElement[] {
+    const board = new Scene([...this.#scene.frames, ...elements]);
+    const placed = new Set(
+      elements.filter(isFrame).flatMap((frame) => contentOf(frame, board).map(({ id }) => id)),
+    );
+    const placements = placeByMiddle(
+      elements.filter(({ id }) => !placed.has(id)),
+      board,
+    );
+    return withFrames(elements, placements, board.get);
+  }
+
   #edit(element: CanvasElement, isNew = false): void {
     if (!isEditable(element) || element.locked) return;
-    this.#originalText = textOf(element);
+    this.#originalText = typedTextOf(element);
     // On screen, an attached arrow has ends that are not the ones in the document.
     const saved = this.#document.elements.get(element.id);
     const edited = saved && isEditable(saved) ? saved : element;
@@ -908,7 +989,9 @@ export class CanvasEngine {
 
   /** The open text editor has something else than when it opened. */
   get #hasTyped(): boolean {
-    return this.#state.type === 'editing' && textOf(this.#state.element) !== this.#originalText;
+    return (
+      this.#state.type === 'editing' && typedTextOf(this.#state.element) !== this.#originalText
+    );
   }
 
   #send(event: Event): void {
@@ -976,31 +1059,73 @@ export class CanvasEngine {
     this.#point = null;
     // The eraser has nothing to do with what is selected.
     const selected = gesture.type === 'erasing' ? [] : this.#unlocked;
-    const moving = new Set(selected.map(({ id }) => id));
+    const content = gesture.type === 'moving' ? this.#readContent(selected) : [];
+    const along = new Set(content.flatMap(({ moving }) => moving.map(({ id }) => id)));
+    const inside = new Set(content.flatMap(({ ids }) => [...ids]));
+    const moving = new Set([...selected.map(({ id }) => id), ...along]);
     const { grid, styles } = this.store.getState();
     const carried = carriedArrows(moving, this.#document.elements, this.#onScreen);
     const view = visibleBounds(this.#camera, this.#size);
+    const elements = [...selected, ...carried];
+    const { frames } = this.#scene;
     this.#session = {
       selectionBefore,
       theirs: new Map(),
       result: null,
       erased: new Set(),
       swept: 0,
+      content,
       context: {
-        elements: [...selected, ...carried],
+        elements,
         carried: new Set(carried.map(({ id }) => id)),
+        along,
+        // The arrow keys show nothing on the way.
+        placed:
+          gesture.type === 'moving' && !gesture.byKeys && frames.length > 0
+            ? this.#placedBounds(detached({ elements, along }, selected), inside)
+            : [],
         frame: selectionFrame(selected),
         snapTargets: this.#scene
           .query(view)
-          .filter((element) => !moving.has(element.id) && isSnapTarget(element))
+          .filter(
+            (element) =>
+              !moving.has(element.id) && !inside.has(element.id) && isSnapTarget(element),
+          )
           .map(shapeBounds),
         grid,
         zoom: this.#camera.zoom,
         scene: this.#scene,
         newElement: this.#newIdentity(),
+        newFrameName: nextFrameName(frames),
         styles,
       },
     };
+  }
+
+  /** Of the frames among these, from the document. The index of the scene says where to look. */
+  #readContent(elements: readonly CanvasElement[]): FrameContent[] {
+    const { elements: saved } = this.#document;
+    const get = (id: string) => saved.get(id);
+    return elements.flatMap(({ id }) => {
+      const frame = saved.get(id);
+      if (!frame || !isFrame(frame)) return [];
+      const content = contentOf(frame, this.#scene, get);
+      const moving = content
+        .filter((element) => movesAlong(element, get))
+        .map((element) => (element.type === 'arrow' ? resolveArrow(element, get) : element));
+      return { frame, ids: new Set(content.map((element) => element.id)), moving };
+    });
+  }
+
+  /** Bounds of what can go into a frame at the end of a move, without what moves with its frame. */
+  #placedBounds(moved: readonly CanvasElement[], inside: ReadonlySet<string>): Bounds[] {
+    const members = moved.flatMap(({ id }) =>
+      Array.from(this.#scene.groupOf(id)).flatMap((member) => this.#scene.get(member) ?? []),
+    );
+    // Later ones win, and an arrow that lets go has a place of its own.
+    const board = new Scene([...members, ...moved]);
+    const placed = moved.filter(({ id }) => !inside.has(id));
+    return unitsOf(placed, board).map(({ bounds }) => bounds);
   }
 
   /** Shows the gesture at its current point, without touching the document. */
@@ -1030,12 +1155,56 @@ export class CanvasEngine {
       const elements = result.elements.map((element) => {
         const before = context.elements.find(({ id }) => id === element.id);
         const changed = theirs.get(element.id);
-        return before && changed ? rebase(before, element, changed) : element;
+        if (!before || !changed) return element;
+        const next = rebase(before, element, changed);
+        // It stays under the pointer, also when the pointer only moved along one axis.
+        return gesture.type === 'moving' && isBox(element) && isBox(next)
+          ? { ...next, x: element.x, y: element.y }
+          : next;
       });
       result = { ...result, elements };
     }
+    if (gesture.type === 'moving')
+      result = { ...result, elements: this.#withContent(result.elements, this.#session) };
     this.#session.result = result;
     this.#preview(result.elements);
+  }
+
+  /**
+   * The content goes as far as its frame goes from where the document has it now. So it keeps its
+   * place in the frame, also when someone else moves an element of it, or the same frame.
+   */
+  #withContent(elements: readonly CanvasElement[], session: Session): readonly CanvasElement[] {
+    session.content ??= this.#readContent(session.context.elements);
+    if (session.content.length === 0) return elements;
+    const byId = new Map(elements.map((element) => [element.id, element]));
+    const all = [...elements];
+    for (const { frame, moving } of session.content) {
+      const moved = byId.get(frame.id);
+      if (!moved || !isFrame(moved)) continue;
+      const [x, y] = [moved.x - frame.x, moved.y - frame.y];
+      // What is selected too moves with the selection.
+      for (const element of moving) if (!byId.has(element.id)) all.push(translate(element, x, y));
+    }
+    return all;
+  }
+
+  /** What a finished gesture changes, with the frame that each element is in now. */
+  #inFrames(gesture: Gesture, session: Session): readonly CanvasElement[] {
+    const elements = session.result?.elements ?? [];
+    const inside = new Set((session.content ?? []).flatMap(({ ids }) => [...ids]));
+    const board = this.#scene;
+    const placements: Placements = placeByMiddle(
+      elements.filter(({ id }) => !inside.has(id)),
+      board,
+    );
+    if (gesture.type === 'moving')
+      for (const { frame } of session.content ?? []) leaveOut(frame.id, inside, board, placements);
+    if (gesture.type === 'drawing' || gesture.type === 'resizing')
+      for (const frame of elements.filter(isFrame))
+        for (const [id, frameId] of placeUnder(frame, board.query(shapeBounds(frame)), board))
+          placements.set(id, frameId);
+    return withFrames(elements, placements, (id) => this.#document.elements.get(id));
   }
 
   /** Marks what the pointer touched since the last time, and fades it. */
@@ -1092,7 +1261,7 @@ export class CanvasEngine {
       return;
     }
 
-    const elements = session.result?.elements ?? [];
+    const elements = this.#inFrames(gesture, session);
     const [first] = elements;
     // The note is saved together with its text, as one step.
     if (drawn && first?.type === 'sticky') {
@@ -1109,12 +1278,12 @@ export class CanvasEngine {
 
   #finishEditing(element: EditableElement, isNew: boolean): void {
     this.#previewed = new Set();
-    if (keepsWithoutText(element)) {
+    if (isWrittenOn(element)) {
       this.#finishWriting(element);
       return;
     }
     // A text with nothing in it would be there but impossible to see, and empty code is of no use.
-    if (!isKeptEmpty(element) && textOf(element).trim() === '') {
+    if (!isKeptEmpty(element) && typedTextOf(element).trim() === '') {
       this.#applyToScene([], [element.id]);
       if (!isNew) {
         this.#select([element.id]);
@@ -1123,17 +1292,19 @@ export class CanvasEngine {
       this.#invalidateScene();
       return;
     }
-    this.#write((document) => document.change([element]));
+    const finished = isNew ? this.#placeNew([element]) : [element];
+    this.#write((document) => document.change(finished));
     this.#select(this.#withGroups([element.id], true));
   }
 
   /** Writes only the text, and the size when it needs more, on top of what is saved. */
   #finishWriting(element: CanvasElement): void {
     const saved = this.#document.elements.get(element.id);
-    const typed = textOf(element);
-    const text = typed.trim() === '' ? '' : typed;
+    const typed = typedTextOf(element);
+    const text = isFrame(element) || typed.trim() === '' ? typed.trim() : typed;
     if (!saved || !isEditable(saved)) return;
-    if (typed === this.#originalText || text === textOf(saved)) this.#applyToScene([saved], []);
+    if (typed === this.#originalText || text === typedTextOf(saved))
+      this.#applyToScene([saved], []);
     else this.#write((document) => document.change([withText(saved, text, this.#font.measure)]));
     this.#select(this.#withGroups([element.id], true));
     this.#invalidateScene();
@@ -1239,16 +1410,22 @@ export class CanvasEngine {
       return;
     }
     const { context, selectionBefore, theirs } = session;
+    if (changed.length > 0 || removed.size > 0) session.content = null;
     const ids = new Set(context.elements.map((element) => element.id));
     for (const element of changed) if (ids.has(element.id)) theirs.set(element.id, element);
     const locked = changed.filter((element) => !isUnlocked(element)).map(({ id }) => id);
     const lost = new Set([...removed, ...locked]);
-    if (lost.size === 0) return;
+    const hasContent = context.along.size > 0;
+    if (lost.size === 0 && !hasContent) return;
     session.selectionBefore = new Set([...selectionBefore].filter((id) => !removed.has(id)));
     const left = context.elements.filter((element) => !lost.has(element.id));
-    if (left.length === context.elements.length) return;
+    if (left.length === context.elements.length && !hasContent) return;
+    session.content = this.#state.type === 'moving' ? this.#readContent(left) : null;
+    const along = new Set(
+      (session.content ?? []).flatMap(({ moving }) => moving.map(({ id }) => id)),
+    );
     // An arrow only goes along while both of its elements do.
-    const leftIds = new Set(left.map(({ id }) => id));
+    const leftIds = new Set([...left.map(({ id }) => id), ...along]);
     const elements = left.filter(
       (element) =>
         !context.carried.has(element.id) ||
@@ -1256,7 +1433,7 @@ export class CanvasEngine {
           leftIds.has(element.startBinding ?? '') &&
           leftIds.has(element.endBinding ?? '')),
     );
-    session.context = { ...context, elements };
+    session.context = { ...context, elements, along };
     if (elements.length === 0 && this.#state.type !== 'marquee') this.#send({ type: 'cancel' });
   }
 
@@ -1288,7 +1465,7 @@ export class CanvasEngine {
   #adaptText(changed: readonly CanvasElement[], removed: ReadonlySet<string>): void {
     if (this.#state.type !== 'editing') return;
     const { id } = this.#state.element;
-    const text = textOf(this.#state.element);
+    const text = typedTextOf(this.#state.element);
     const theirs = changed.find((element) => element.id === id);
     if (!theirs && !removed.has(id)) return;
     const typed = this.#hasTyped;
@@ -1298,7 +1475,7 @@ export class CanvasEngine {
       this.#send({ type: 'cancel' });
       return;
     }
-    if (!typed) this.#originalText = textOf(theirs);
+    if (!typed) this.#originalText = typedTextOf(theirs);
     this.#send({
       type: 'input',
       element: typed ? withText(theirs, text, this.#font.measure) : theirs,
@@ -1313,7 +1490,10 @@ export class CanvasEngine {
     const { element } = this.#state;
     const saved = this.#document.elements.get(id);
     if (element.id !== id || !saved?.locked || !isEditable(saved)) return;
-    this.#send({ type: 'input', element: withText(saved, textOf(element), this.#font.measure) });
+    this.#send({
+      type: 'input',
+      element: withText(saved, typedTextOf(element), this.#font.measure),
+    });
     this.finishEditing();
   }
 
@@ -1405,6 +1585,7 @@ export class CanvasEngine {
       overlay: {
         highlighted:
           result?.bindTarget ??
+          result?.into ??
           this.#focused ??
           (hoveredHandle ? null : (this.#hovered()?.id ?? null)),
         selected: editing ? NOTHING : selection,
@@ -1786,18 +1967,25 @@ function isEditable(element: CanvasElement): element is EditableElement {
     element.type === 'text' ||
     element.type === 'sticky' ||
     element.type === 'code' ||
-    keepsWithoutText(element)
+    isWrittenOn(element)
   );
+}
+
+/** The text is only a part of these, so finishing it writes nothing else. */
+function isWrittenOn(
+  element: CanvasElement,
+): element is ShapeElement | ArrowElement | FrameElement {
+  return keepsWithoutText(element) || isFrame(element);
 }
 
 /** The others go away when their text does. */
 function isKeptEmpty(element: CanvasElement): boolean {
-  return element.type === 'sticky' || keepsWithoutText(element);
+  return element.type === 'sticky' || isWrittenOn(element);
 }
 
 /** With the size that its text has in this font. */
 function measuredAgain(element: CanvasElement, measure: MeasureText): CanvasElement {
-  return isSizedByText(element) ? withText(element, textOf(element), measure) : element;
+  return isSizedByText(element) ? withText(element, typedTextOf(element), measure) : element;
 }
 
 function isControl(target: EventTarget | null): boolean {

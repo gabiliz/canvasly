@@ -85,6 +85,7 @@ export function tracePath(path: PathSink, element: CanvasElement, look: Look): v
     case 'code':
       traceBox(path, element, codeRadius);
       break;
+    // Also a frame, which is straight and has square corners in every look.
     default:
       traceBox(path, element, 0);
   }

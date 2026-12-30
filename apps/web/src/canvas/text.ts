@@ -7,7 +7,19 @@ import type {
 } from '@canvasly/shared';
 import { codeBoxSize } from './code.ts';
 import { readableOn } from './colors.ts';
-import { boxCenter, isDiamond, isShape, type ShapeElement, textOf } from './elements.ts';
+import {
+  boxCenter,
+  FRAME_NAME_HEIGHT,
+  FRAME_NAME_SIZE,
+  type FrameElement,
+  frameName,
+  isDiamond,
+  isFrame,
+  isShape,
+  MAX_NAME_LENGTH,
+  type ShapeElement,
+  textOf,
+} from './elements.ts';
 import { type FontName, fontFamily } from './fonts.ts';
 import { rotatePoint, type Size } from './geometry.ts';
 import type { EditableElement } from './machine.ts';
@@ -23,7 +35,9 @@ const MIN_LINE_WIDTH = 3;
 /** A shape gets wider for a word of up to this many times the size of the text. Longer ones break. */
 const MAX_WORD_WIDTH = 12;
 
-type ColoredText = Exclude<EditableElement, CodeElement>;
+/** With a text that has a size. The name of a frame has no style. */
+type SizedText = Exclude<EditableElement, FrameElement>;
+type ColoredText = Exclude<SizedText, CodeElement>;
 
 /** `boardText` is what can be read on the board itself, where there is nothing behind the text. */
 export function textColorOf(element: ColoredText, boardText: string): string {
@@ -33,7 +47,7 @@ export function textColorOf(element: ColoredText, boardText: string): string {
 }
 
 /** A note from before there was a choice has none, and neither has a shape or an arrow without text. */
-export function textSizeOf({ fontSize = TEXT_SIZE }: EditableElement): number {
+export function textSizeOf({ fontSize = TEXT_SIZE }: SizedText): number {
   return fontSize;
 }
 
@@ -117,6 +131,45 @@ export function wrapText(
     lines.push(keepsSpaces && measure(line) <= maxWidth ? line : line.trimEnd());
   }
   return lines;
+}
+
+const frameLabels = new WeakMap<FrameElement, { label: FrameLabel; measure: MeasureText }>();
+
+/** The name of a frame, over its top left corner. */
+export interface FrameLabel {
+  /** Ends in "…" when the frame is too narrow for the name, and is empty when it is tiny. */
+  readonly line: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+}
+
+export function frameLabel(frame: FrameElement, measure: MeasureText): FrameLabel {
+  const cached = frameLabels.get(frame);
+  if (cached?.measure === measure) return cached.label;
+  const measureLine = (line: string) => measure(line, FRAME_NAME_SIZE);
+  const line = shortened(frameName(frame), frame.width, measureLine);
+  const label = {
+    line,
+    x: frame.x,
+    y: frame.y - FRAME_NAME_HEIGHT,
+    width: measureLine(line),
+  };
+  frameLabels.set(frame, { label, measure });
+  return label;
+}
+
+function shortened(text: string, maxWidth: number, measure: (line: string) => number): string {
+  if (measure(text) <= maxWidth) return text;
+  const characters = [...text];
+  const first = (count: number) => `${characters.slice(0, count).join('').trimEnd()}…`;
+  let [fits, tooMany] = [0, characters.length];
+  while (tooMany - fits > 1) {
+    const middle = Math.floor((fits + tooMany) / 2);
+    if (measure(first(middle)) <= maxWidth) fits = middle;
+    else tooMany = middle;
+  }
+  return measure(first(fits)) <= maxWidth ? first(fits) : '';
 }
 
 const stickyLines = new WeakMap<StickyElement, { lines: string[]; measure: MeasureText }>();
@@ -247,14 +300,17 @@ function withRoomForWords(shape: ShapeElement, measure: MeasureText): ShapeEleme
 
 /**
  * Sets the text. Text and code take their size from it, and a note or a shape grows when it does not
- * fit.
+ * fit. Of a frame, it is the name.
  */
 export function withText<T extends EditableElement>(
   element: T,
   text: string,
   measure: MeasureText,
 ): T {
-  const next: EditableElement = { ...element, text };
+  // One line, also when someone pastes several.
+  if (isFrame(element))
+    return { ...element, name: text.replace(/\s/g, ' ').slice(0, MAX_NAME_LENGTH) };
+  const next = { ...element, text } as SizedText;
   if (isShape(next)) return withShapeText(next, text, measure) as T;
   // The middle of an arrow has room for any text.
   if (next.type === 'arrow') return next as T;

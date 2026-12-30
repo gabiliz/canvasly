@@ -1,6 +1,6 @@
 import type { CanvasElement } from '@canvasly/shared';
 import { type Camera, worldToScreen } from './camera.ts';
-import { arrowPieces, boxCenter, isElbow } from './elements.ts';
+import { arrowPieces, boxCenter, isElbow, isFrame } from './elements.ts';
 import { distance, type Point, rotatePoint } from './geometry.ts';
 import type { Handle } from './machine.ts';
 import { keepsAspect, RESIZE_HANDLES, type ResizeHandle, selectionFrame } from './transform.ts';
@@ -67,6 +67,8 @@ export function selectionHandles(
       cursor: RESIZE_CURSORS[eighth] ?? 'move',
     });
   }
+  // A frame is always straight, and its name is over it.
+  if (elements.some(isFrame)) return handles;
   handles.push({
     handle: 'rotate',
     screen: place(0, -height / 2 - ROTATE_DISTANCE),
