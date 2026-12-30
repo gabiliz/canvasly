@@ -71,7 +71,8 @@
 .rail {
   position: absolute;
   inset-block-start: var(--forge-space-4);
-  inset-inline: 14rem;
+  /* Never wider than 32rem, which is what the title of the board leaves free. */
+  inset-inline: max(14rem, 50% - 16rem);
   display: flex;
   justify-content: center;
   pointer-events: none;
