@@ -295,7 +295,7 @@ describe('an arrow with right angles', () => {
       .match(/[MLQC][^MLQC]*/g)
       ?.filter((each, index, all) => each !== all[index - 1]) ?? [];
 
-  function trace(scene: Scene, look: Look, isHighlight = false) {
+  function trace(scene: Scene, look: Look, overlay?: 'highlighted' | 'selected') {
     const traced = new Traced();
     const context = Object.assign(stubCanvas({ width: 800, height: 600 }), { drawImage: vi.fn() });
     for (const name of ['moveTo', 'lineTo', 'quadraticCurveTo', 'bezierCurveTo'] as const)
@@ -313,12 +313,13 @@ describe('an arrow with right angles', () => {
       pixelRatio: 1,
     };
     const camera = { x: -100, y: -100, zoom: 1 };
-    if (isHighlight)
+    const element = scene.get('elbow') as CanvasElement;
+    if (overlay)
       drawOverlay(
         surface,
         {
-          highlighted: scene.get('elbow') ?? null,
-          selected: [],
+          highlighted: overlay === 'highlighted' ? element : null,
+          selected: overlay === 'selected' ? [element] : [],
           frame: null,
           handles: [],
           point: null,
@@ -399,7 +400,17 @@ describe('an arrow with right angles', () => {
     for (const text of ['', 'yes']) {
       const scene = new Scene([...boxes, { ...elbow, text }], measure);
       const alone = new Scene([scene.get('elbow') as CanvasElement], measure, true);
-      expect(trace(alone, look, true)).toEqual(trace(alone, look));
+      expect(trace(alone, look, 'highlighted')).toEqual(trace(alone, look));
+    }
+  });
+
+  test.each(LOOKS.slice(0, 2))('is selected with the same %s, also with text', (_, look) => {
+    for (const text of ['', 'yes']) {
+      // Its handles show where the ends are, so the selection has no heads.
+      const scene = new Scene([...boxes, { ...elbow, text, endHead: 'none' }], measure);
+      expect(trace(scene, look, 'selected')).toEqual(
+        trace(new Scene([scene.get('elbow') as CanvasElement], measure, true), look),
+      );
     }
   });
 

@@ -19,6 +19,7 @@ import {
   hasFilledHead,
   hasOpenHead,
   isBox,
+  isElbow,
   isHighlighter,
   opacityOf,
   type ShapeElement,
@@ -715,8 +716,16 @@ export function drawOverlay(
   context.beginPath();
   for (const element of model.selected) {
     if (isBox(element)) tracePolygon(context, boxCorners(element).map(toScreen));
-    else if (textOf(element) === '') tracePoints(context, arrowPoints(element).map(toScreen));
+    else if (textOf(element) === '' && !isElbow(element))
+      tracePoints(context, arrowPoints(element).map(toScreen));
   }
+  // In the units of the board, because their corners are as round as the ones of the arrow.
+  context.save();
+  setWorldUnits(surface, camera);
+  for (const element of model.selected)
+    if (element.type === 'arrow' && isElbow(element) && textOf(element) === '')
+      traceArrowLine(context, element, style.look);
+  context.restore();
   if (model.frame && model.selected.length > 1)
     tracePolygon(context, boxCorners(model.frame).map(toScreen));
   if (model.selected.length > 0) context.stroke();
@@ -729,7 +738,8 @@ export function drawOverlay(
     clipAround(context, element, gap, style.measure);
     context.lineWidth = 1 / camera.zoom;
     context.beginPath();
-    tracePoints(context, arrowPoints(element));
+    if (isElbow(element)) traceArrowLine(context, element, style.look);
+    else tracePoints(context, arrowPoints(element));
     context.stroke();
     // The clip, and then the units of the board.
     context.restore();
