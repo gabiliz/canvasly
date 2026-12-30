@@ -49,21 +49,31 @@ const base = {
   z: z.number().finite(),
   /** Missing is 1. */
   opacity: option(z.number().min(0.1).max(1)),
-  /** The elements with the same one are selected together. `null` is what is left of a group. */
-  groupId: option(id.nullable()),
   /** Protects from accidents. It is not a permission, and the server does not look at it. */
   locked: option(z.boolean()),
 };
 
+/** What an element can be part of. A frame can be in neither. */
+const together = {
+  /** The elements with the same one are selected together. `null` is what is left of a group. */
+  groupId: option(id.nullable()),
+  /**
+   * The frame that it was put in, which can be gone or somewhere else by now. The client has the rule
+   * for when it counts. `null` is no frame, like a missing one.
+   */
+  frameId: option(id.nullable()),
+};
+
 /** Position and size before rotating. `rotation` is in radians, clockwise, around the center. */
-const box = {
-  ...base,
+const place = {
   x: coordinate,
   y: coordinate,
   width: length,
   height: length,
   rotation: z.number().finite(),
 };
+
+const box = { ...base, ...together, ...place };
 
 export const rectangleSchema = z
   .object({
@@ -132,6 +142,7 @@ const head = option(z.enum(['none', 'arrow', 'triangle', 'dot', 'bar']));
 export const arrowSchema = z
   .object({
     ...base,
+    ...together,
     type: z.literal('arrow'),
     start: pointSchema,
     end: pointSchema,
@@ -176,6 +187,22 @@ export const codeSchema = z
   })
   .readonly();
 
+const none = option(z.undefined());
+
+/** A box with a name, which takes the elements in it along. Its colors come from the board. */
+export const frameSchema = z
+  .object({
+    ...base,
+    ...place,
+    type: z.literal('frame'),
+    /** Missing or empty shows as "Frame". */
+    name: option(z.string().max(200)),
+    /** Whatever a board says, a frame is not in a group and not in another frame. */
+    groupId: none,
+    frameId: none,
+  })
+  .readonly();
+
 export const elementSchema = z.discriminatedUnion('type', [
   rectangleSchema,
   ellipseSchema,
@@ -184,6 +211,7 @@ export const elementSchema = z.discriminatedUnion('type', [
   freehandSchema,
   arrowSchema,
   codeSchema,
+  frameSchema,
 ]);
 
 export type RectangleElement = z.infer<typeof rectangleSchema>;
@@ -193,5 +221,6 @@ export type TextElement = z.infer<typeof textSchema>;
 export type FreehandElement = z.infer<typeof freehandSchema>;
 export type ArrowElement = z.infer<typeof arrowSchema>;
 export type CodeElement = z.infer<typeof codeSchema>;
+export type FrameElement = z.infer<typeof frameSchema>;
 export type CanvasElement = z.infer<typeof elementSchema>;
 export type BoxElement = Exclude<CanvasElement, ArrowElement>;
