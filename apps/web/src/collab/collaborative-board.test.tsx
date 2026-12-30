@@ -10,6 +10,7 @@ import { createStore, type StoreApi } from 'zustand/vanilla';
 import { stubCanvas } from '../test-canvas.ts';
 import { rectangle } from '../test-elements.ts';
 import { CollaborativeBoard } from './collaborative-board.tsx';
+import { personColor } from './colors.ts';
 import type { Access } from './provider.ts';
 import { stubDisk } from './test-disk.ts';
 import { createPeer, type FakeServer, stubServer } from './test-server.ts';
@@ -449,3 +450,52 @@ test('a new board opens in Studio, with nothing to undo and nothing to warn abou
   expect(onUnsentChange.mock.calls.at(-1)).toEqual([false]);
   await expectNoViolations(container);
 });
+
+test('the laser is sent and seen, and is nothing to save or to warn about', async () => {
+  const { accept, container, onUnsentChange, server } = await setup();
+  accept();
+  wait(500);
+  fireEvent.keyDown(document.body, { key: 'k' });
+  const overlay = container.querySelectorAll('canvas')[1] as HTMLCanvasElement;
+  const send = (type: string, clientX: number) =>
+    act(() => overlay.dispatchEvent(new PointerEvent(type, { clientX, clientY: 100 })));
+  send('pointerdown', 100);
+  send('pointermove', 200);
+  // At once for the one who draws, in the color that the others see.
+  const trail = overlay.nextElementSibling as SVGElement;
+  expect(trail.children).toHaveLength(1);
+  expect(trail.style.color).toBe(hexToRgb(personColor(ANA.id)));
+  wait(50);
+  expect(server.clientStates[0]?.laser).toHaveLength(2);
+
+  // A fast mouse still keeps to the 20 messages per second.
+  const before = server.count('awareness');
+  for (let step = 0; step < 100; step++) {
+    send('pointermove', 200 + step);
+    wait(10);
+  }
+  expect(server.count('awareness') - before).toBeLessThanOrEqual(21);
+  send('pointerup', 300);
+  wait(1_200);
+  expect(server.clientStates[0]).not.toHaveProperty('laser');
+  expect(overlay.nextElementSibling).toBeNull();
+  expect(server.count('update')).toBe(0);
+  expect(onUnsentChange.mock.calls.flat()).not.toContain(true);
+  expect(screen.getByRole('button', { name: 'Undo' }).ariaDisabled).toBe('true');
+});
+
+test('the trail of someone goes away when the connection does', async () => {
+  const { accept, container, server } = await setup('viewer');
+  accept();
+  const bruno = createPeer(server, BRUNO);
+  const trails = () => container.querySelectorAll('svg[style*="color"]');
+  act(() => bruno.move({ laser: [{ x: 0, y: 0 }] }));
+  wait(50);
+  expect(trails()).toHaveLength(1);
+  act(() => server.close(1006));
+  wait(50);
+  expect(trails()).toHaveLength(0);
+});
+
+const hexToRgb = (hex: string) =>
+  `rgb(${[1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)).join(', ')})`;

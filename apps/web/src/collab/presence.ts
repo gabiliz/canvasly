@@ -1,6 +1,7 @@
 import { type AwarenessState, awarenessStateSchema, type User } from '@canvasly/shared';
 import type { Awareness } from 'y-protocols/awareness';
 import { createStore, type StoreApi } from 'zustand/vanilla';
+import type { Point } from '../canvas/geometry.ts';
 import { personColor } from './colors.ts';
 
 export interface Person {
@@ -11,6 +12,10 @@ export interface Person {
 }
 
 export type Peer = AwarenessState;
+
+interface PublishedState extends Pick<Peer, 'cursor' | 'view'> {
+  readonly laser: readonly Point[];
+}
 
 /** Who is on the board. The list only changes when someone comes or goes, not when they move. */
 export class Presence {
@@ -50,9 +55,15 @@ export class Presence {
     return () => this.#listeners.delete(listener);
   }
 
-  publish({ cursor, view }: Pick<Peer, 'cursor' | 'view'>): void {
+  /** Everything at once, because it replaces what was there. Only `Following` calls it. */
+  publish({ cursor, view, laser }: PublishedState): void {
     const { id, name } = this.#self;
-    this.#awareness.setLocalState({ user: { id, name }, cursor, view } satisfies AwarenessState);
+    this.#awareness.setLocalState({
+      user: { id, name },
+      cursor,
+      view,
+      ...(laser.length > 0 && { laser: [...laser] }),
+    } satisfies AwarenessState);
   }
 
   readonly #onChange = (changes: Record<'added' | 'updated' | 'removed', number[]>): void => {
