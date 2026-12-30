@@ -48,7 +48,8 @@ An edit reaches the other person in 9.7 ms (p50) and 15.6 ms (p95), through two 
 | Pan                           | Scroll, space + drag, or drag with the middle button             |
 | Zoom around the cursor        | Pinch on a trackpad, or ctrl/⌘ + scroll                          |
 | Pick a tool                   | V, R, O, A, P, H, T, S, C (hover over the toolbar for the names) |
-| Curve an arrow                | Select it and drag the handle in its middle                      |
+| Curve an arrow                | Select it and drag a small dot, which splits it in two parts     |
+| Remove a point of an arrow    | Double-click it, or click it and press Delete                    |
 | Color, line, fill, language   | The Style panel, for the selection or the current tool           |
 | Look of the board             | The button beside Grid                                           |
 | Select several                | Shift + click, or drag around them                               |
@@ -113,6 +114,8 @@ pnpm e2e
 - [0008. Keep offline edits on disk](docs/adr/0008-offline-edits-on-disk.md)
 - [0009. Hash passwords at the minimum OWASP recommends](docs/adr/0009-password-hashing-cost.md)
 - [0010. Deploy one image, on Render and Neon](docs/adr/0010-one-image-on-render-and-neon.md)
+- [0011. The look of a board is part of the board](docs/adr/0011-board-look.md)
+- [0012. An arrow passes through points](docs/adr/0012-arrow-points.md)
 
 ## License
 

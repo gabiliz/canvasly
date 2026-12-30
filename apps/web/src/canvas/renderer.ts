@@ -292,6 +292,8 @@ export interface OverlayModel {
   readonly selected: readonly CanvasElement[];
   readonly frame: Box | null;
   readonly handles: readonly HandlePosition[];
+  /** The selected point of the selected arrow. */
+  readonly point: number | null;
   readonly marquee: Bounds | null;
   readonly guides: readonly Guide[];
 }
@@ -303,7 +305,7 @@ export interface OverlayStyle {
   readonly look: Look;
 }
 
-const ROUND_HANDLES: ReadonlySet<Handle> = new Set(['rotate', 'start', 'end', 'bend']);
+const ROUND_HANDLES: ReadonlySet<Handle> = new Set(['rotate', 'start', 'end']);
 
 /** Clears the surface and draws everything that is about the interaction and not the board. */
 export function drawOverlay(
@@ -346,12 +348,17 @@ export function drawOverlay(
     tracePolygon(context, boxCorners(model.frame).map(toScreen));
   if (model.selected.length > 0) context.stroke();
 
-  context.fillStyle = style.handleFill;
   context.lineWidth = 1.5;
   for (const { handle, screen } of model.handles) {
     context.beginPath();
-    if (ROUND_HANDLES.has(handle)) context.arc(screen.x, screen.y, 5, 0, 2 * Math.PI);
+    const isPoint = typeof handle === 'object';
+    // Smaller and filled, because there is no point there yet.
+    const isNew = isPoint && handle.isNew;
+    if (isPoint || ROUND_HANDLES.has(handle))
+      context.arc(screen.x, screen.y, isNew ? 3 : 5, 0, 2 * Math.PI);
     else context.rect(screen.x - 4, screen.y - 4, 8, 8);
+    const isFilled = isNew || (isPoint && handle.point === model.point);
+    context.fillStyle = isFilled ? style.accent : style.handleFill;
     context.fill();
     context.stroke();
   }

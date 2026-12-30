@@ -20,6 +20,7 @@ const frame = (x: number, overrides: Partial<Frame> = {}): Frame => ({
     selected: new Set(),
     frame: null,
     handles: [],
+    point: null,
     marquee: null,
     guides: [],
     style: { accent: '', guide: '', handleFill: '', look: { sketch: false, radius: 0 } },

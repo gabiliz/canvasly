@@ -17,6 +17,9 @@ class Recorder implements PathSink {
   quadraticCurveTo(_controlX: number, _controlY: number, x: number, y: number) {
     this.points.push({ x, y });
   }
+  bezierCurveTo(...[, , , , x, y]: Parameters<PathSink['bezierCurveTo']>) {
+    this.points.push({ x, y });
+  }
   rect() {}
   ellipse() {}
   closePath() {}

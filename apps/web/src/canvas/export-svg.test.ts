@@ -162,3 +162,14 @@ test('code has its theme, and what people wrote in it stays text', () => {
   expect(lines.map((line) => line.textContent)).toEqual(['<script>', '  "&"']);
   expect(lines[1]?.getAttribute('y')).toBe('80');
 });
+
+test('an arrow with points is one smooth curve through them', () => {
+  const { paths } = render({
+    ...arrow,
+    end: { x: 200, y: 0 },
+    points: [{ x: 100, y: -60 }],
+  });
+  expect(paths[0]?.getAttribute('d')).toMatch(
+    /^M0 0C16.667 -10 66.667 -60 100 -60C133.333 -60 183.333 -10 200 0M/,
+  );
+});

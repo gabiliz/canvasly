@@ -2,6 +2,7 @@ import type { ArrowElement, BoxElement, CanvasElement } from '@canvasly/shared';
 import {
   type Bounds,
   boundsOfPoints,
+  distance,
   distanceToSegment,
   expandBounds,
   type Point,
@@ -65,18 +66,85 @@ function beside(start: Point, end: Point, bend: number): Point {
   };
 }
 
-/** The control point of the curve, or `null` for a straight arrow. */
-export function arrowControl({
-  start,
-  end,
-  bend = 0,
-}: Pick<ArrowElement, 'start' | 'end' | 'bend'>): Point | null {
-  return bend === 0 ? null : beside(start, end, 2 * bend);
+export function hasPoints({ points }: ArrowElement): boolean {
+  return points !== undefined && points.length > 0;
 }
 
-/** Halfway along the arrow, where its curve can be dragged. */
-export function arrowMiddle({ start, end, bend = 0 }: ArrowElement): Point {
-  return beside(start, end, bend);
+/** The control point of an arrow with a bend, or `null` for one that is straight or has points. */
+export function arrowControl(arrow: ArrowElement): Point | null {
+  const { start, end, bend = 0 } = arrow;
+  return bend === 0 || hasPoints(arrow) ? null : beside(start, end, 2 * bend);
+}
+
+/** Where the arrow goes when it leaves its start, and where it comes from when it gets to its end. */
+export function arrowNeighbors(arrow: ArrowElement): { afterStart: Point; beforeEnd: Point } {
+  const { start, end, points = [] } = arrow;
+  const control = arrowControl(arrow);
+  return {
+    afterStart: points[0] ?? control ?? end,
+    beforeEnd: points.at(-1) ?? control ?? start,
+  };
+}
+
+/** A cubic curve, from where the one before it ends. */
+export interface Curve {
+  readonly from: Point;
+  readonly control1: Point;
+  readonly control2: Point;
+  readonly to: Point;
+}
+
+/**
+ * Curves that pass through all of the points and have no corners: a Catmull-Rom spline, which is
+ * also what Excalidraw draws.
+ */
+export function curvesThrough(points: readonly Point[]): readonly Curve[] {
+  return points.slice(1).map((to, index) => {
+    const from = points[index] ?? to;
+    const before = points[index - 1] ?? from;
+    const after = points[index + 2] ?? to;
+    return {
+      from,
+      control1: { x: from.x + (to.x - before.x) / 6, y: from.y + (to.y - before.y) / 6 },
+      control2: { x: to.x - (after.x - from.x) / 6, y: to.y - (after.y - from.y) / 6 },
+      to,
+    };
+  });
+}
+
+/** The start, the points and the end. */
+export function arrowStops({ start, end, points = [] }: ArrowElement): readonly Point[] {
+  return [start, ...points, end];
+}
+
+/** The parts of an arrow between its points, each with the place where a new one can be made. */
+export function arrowPieces(arrow: ArrowElement): readonly { middle: Point; length: number }[] {
+  const { start, end, bend = 0 } = arrow;
+  if (!hasPoints(arrow))
+    return [{ middle: beside(start, end, bend), length: distance(start, end) }];
+  return curvesThrough(arrowStops(arrow)).map((curve) => {
+    const middle = pointOnCurve(curve, 0.5);
+    return { middle, length: distance(curve.from, middle) + distance(middle, curve.to) };
+  });
+}
+
+function pointOnCurve({ from, control1, control2, to }: Curve, t: number): Point {
+  const at = (axis: 'x' | 'y') =>
+    (1 - t) ** 3 * from[axis] +
+    3 * t * (1 - t) ** 2 * control1[axis] +
+    3 * t ** 2 * (1 - t) * control2[axis] +
+    t ** 3 * to[axis];
+  return { x: at('x'), y: at('y') };
+}
+
+/** The same arrow with every place in it changed. */
+export function mapArrow(arrow: ArrowElement, change: (point: Point) => Point): ArrowElement {
+  return {
+    ...arrow,
+    start: change(arrow.start),
+    end: change(arrow.end),
+    ...(arrow.points && { points: arrow.points.map(change) }),
+  };
 }
 
 const CURVE_STEPS = 24;
@@ -84,6 +152,15 @@ const CURVE_STEPS = 24;
 /** The line of an arrow as straight pieces, short enough to look like the curve. */
 export function arrowPoints(arrow: ArrowElement): readonly Point[] {
   const { start, end } = arrow;
+  if (hasPoints(arrow))
+    return [
+      start,
+      ...curvesThrough(arrowStops(arrow)).flatMap((curve) =>
+        Array.from({ length: CURVE_STEPS }, (_, step) =>
+          pointOnCurve(curve, (step + 1) / CURVE_STEPS),
+        ),
+      ),
+    ];
   const control = arrowControl(arrow);
   if (!control) return [start, end];
   return Array.from({ length: CURVE_STEPS + 1 }, (_, step) => {
@@ -97,12 +174,11 @@ export function arrowPoints(arrow: ArrowElement): readonly Point[] {
 /** The two outer points of the arrow's head. The third one is `end`. */
 export function arrowHead(arrow: ArrowElement): readonly [Point, Point] {
   const { start, end } = arrow;
-  // A curve arrives from its control point.
-  const from = arrowControl(arrow) ?? start;
+  const { beforeEnd: from } = arrowNeighbors(arrow);
   const angle = Math.atan2(end.y - from.y, end.x - from.x);
   // A thick line would cover a small head.
   const size = ARROW_HEAD_LENGTH + 2 * Math.max(0, strokeWidthOf(arrow) - STROKE_WIDTH);
-  const length = Math.min(size, Math.hypot(end.x - start.x, end.y - start.y));
+  const length = Math.min(size, distance(hasPoints(arrow) ? from : start, end));
   const corner = (side: number): Point => ({
     x: end.x - length * Math.cos(angle + side * ARROW_HEAD_ANGLE),
     y: end.y - length * Math.sin(angle + side * ARROW_HEAD_ANGLE),
@@ -114,7 +190,7 @@ export function arrowHead(arrow: ArrowElement): readonly [Point, Point] {
 export function shapeBounds(element: CanvasElement): Bounds {
   if (element.type === 'arrow') {
     // Dragging measures every arrow on every frame, so the straight ones take the short way.
-    if (element.bend) return boundsOfPoints(arrowPoints(element)) as Bounds;
+    if (element.bend || hasPoints(element)) return boundsOfPoints(arrowPoints(element)) as Bounds;
     const { start, end } = element;
     return {
       minX: Math.min(start.x, end.x),

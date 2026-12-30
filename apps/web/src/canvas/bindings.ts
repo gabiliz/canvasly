@@ -1,5 +1,5 @@
 import type { ArrowElement, BoxElement, CanvasElement } from '@canvasly/shared';
-import { arrowControl, boxCenter, isBox } from './elements.ts';
+import { arrowNeighbors, boxCenter, isBox } from './elements.ts';
 import { type Point, rotatePoint } from './geometry.ts';
 
 /** Space between the arrow and the outline of the element it points at. */
@@ -53,12 +53,12 @@ export function resolveArrow(
   if (!from && !to) return arrow;
   const start = from ? boxCenter(from) : arrow.start;
   const end = to ? boxCenter(to) : arrow.end;
-  // A curve leaves towards its control point, and not towards the other end.
-  const control = arrowControl({ ...arrow, start, end });
+  // A curve does not leave towards the other end.
+  const { afterStart, beforeEnd } = arrowNeighbors({ ...arrow, start, end });
   return {
     ...arrow,
-    start: from ? outlinePoint(from, control ?? end) : start,
-    end: to ? outlinePoint(to, control ?? start) : end,
+    start: from ? outlinePoint(from, afterStart) : start,
+    end: to ? outlinePoint(to, beforeEnd) : end,
   };
 }
 

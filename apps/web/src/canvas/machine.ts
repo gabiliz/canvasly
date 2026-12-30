@@ -14,7 +14,12 @@ export type ShapeTool = 'rectangle' | 'ellipse' | 'sticky' | 'text' | 'code' | '
 export type Tool = 'select' | ShapeTool;
 export type EditableElement = TextElement | StickyElement | CodeElement;
 
-export type Handle = ResizeHandle | 'rotate' | 'start' | 'end' | 'bend';
+/** One of the points that an arrow passes through, or the place for a new one before that index. */
+export interface PointHandle {
+  readonly point: number;
+  readonly isNew: boolean;
+}
+export type Handle = ResizeHandle | 'rotate' | 'start' | 'end' | PointHandle;
 
 export type Target =
   | { readonly type: 'canvas' }
@@ -44,7 +49,7 @@ export type Gesture =
   | (Drag & { readonly type: 'resizing'; readonly handle: ResizeHandle })
   | (Drag & { readonly type: 'rotating' })
   | (Drag & { readonly type: 'connecting'; readonly end: 'start' | 'end' })
-  | (Drag & { readonly type: 'bending' })
+  | (Drag & { readonly type: 'bending'; readonly handle: PointHandle })
   | (Drag & {
       readonly type: 'drawing';
       readonly tool: ShapeTool;
@@ -88,6 +93,8 @@ export type Command =
   | { readonly type: 'select'; readonly id: string; readonly additive: boolean }
   | { readonly type: 'deselect'; readonly id: string }
   | { readonly type: 'clearSelection' }
+  /** Of the selected arrow. */
+  | { readonly type: 'selectPoint'; readonly point: number }
   | { readonly type: 'pan'; readonly delta: Point }
   | { readonly type: 'finishGesture'; readonly gesture: Gesture }
   | {
@@ -206,8 +213,14 @@ function press({ pointer, tool, target, pan }: Extract<Event, { type: 'down' }>)
 
 function click({ start, target }: Extract<State, { type: 'pressing' }>): Command[] {
   if (target.type === 'canvas') return start.shift ? [] : [{ type: 'clearSelection' }];
+  if (target.type === 'handle') {
+    const { handle } = target;
+    return typeof handle === 'object' && !handle.isNew
+      ? [{ type: 'selectPoint', point: handle.point }]
+      : [];
+  }
   // An element that was not selected was handled when the button went down.
-  if (target.type !== 'element' || !target.selected) return [];
+  if (!target.selected) return [];
   return start.shift
     ? [{ type: 'deselect', id: target.id }]
     : [{ type: 'select', id: target.id, additive: false }];
@@ -222,7 +235,7 @@ function startDrag(
   if (target.type === 'element') return { type: 'moving', ...drag };
   const { handle } = target;
   if (handle === 'rotate') return { type: 'rotating', ...drag };
-  if (handle === 'bend') return { type: 'bending', ...drag };
+  if (typeof handle === 'object') return { type: 'bending', handle, ...drag };
   if (handle === 'start' || handle === 'end') return { type: 'connecting', end: handle, ...drag };
   return { type: 'resizing', handle, ...drag };
 }

@@ -16,7 +16,7 @@ import { cloneElements } from './clipboard.ts';
 import { CODE_SIZE, needsCode, prepareCode } from './code.ts';
 import { type BoardColors, boardColors } from './colors.ts';
 import type { BoardDocument, DocumentChange } from './document.ts';
-import { boxCenter, isBox, STROKE_WIDTH, shapeBounds } from './elements.ts';
+import { boxCenter, hasPoints, isBox, STROKE_WIDTH, shapeBounds } from './elements.ts';
 import { isLoaded, loadFont } from './fonts.ts';
 import {
   type Bounds,
@@ -57,6 +57,7 @@ import {
   type ToolStyles,
   toolOf,
   WIDTHS,
+  withStyle,
 } from './styles.ts';
 import { type BoardFont, createBoardFont, LINE_HEIGHT, TEXT_SIZE, withText } from './text.ts';
 import { selectionFrame } from './transform.ts';
@@ -164,6 +165,8 @@ export class CanvasEngine {
   /** Elements that the scene shows differently from the document. */
   #previewed: ReadonlySet<string> = new Set();
   #pointer: Pointer | null = null;
+  /** The point of the selected arrow that was clicked, which Delete removes. */
+  #point: number | null = null;
   /** The text when the editor opened, to know if this user changed it. */
   #originalText = '';
   #activePointer: number | null = null;
@@ -332,6 +335,7 @@ export class CanvasEngine {
   cancel(): void {
     if (this.#state.type !== 'idle') this.#send({ type: 'cancel' });
     else if (this.store.getState().tool !== 'select') this.setTool('select');
+    else if (this.#point !== null) this.#selectPoint(null);
     else this.#select([]);
   }
 
@@ -412,9 +416,7 @@ export class CanvasEngine {
     this.store.setState({ styles: next as ToolStyles });
     if (tool !== 'select' || elements.length === 0) return;
     this.#write((document) =>
-      document.change(
-        elements.map((element) => ({ ...element, ...styleIn(toolOf(element)) }) as CanvasElement),
-      ),
+      document.change(elements.map((element) => withStyle(element, styleIn(toolOf(element))))),
     );
   }
 
@@ -459,8 +461,13 @@ export class CanvasEngine {
     });
   }
 
+  /** Or only the point that was clicked, when there is one. */
   deleteSelection(): void {
     this.#settle();
+    if (this.#point !== null) {
+      this.#removePoint(this.#point);
+      return;
+    }
     const { selection } = this.store.getState();
     if (selection.size === 0) return;
     const { elements } = this.#document;
@@ -475,6 +482,20 @@ export class CanvasEngine {
       if (lost) released.push(releaseBindings(this.#scene.get(element.id) ?? element, kept));
     }
     this.#write((document) => document.change(released, selection));
+  }
+
+  #selectPoint(point: number | null): void {
+    this.#point = point;
+    this.#requestFrame();
+  }
+
+  #removePoint(index: number): void {
+    this.#selectPoint(null);
+    const [id] = this.store.getState().selection;
+    const arrow = id === undefined ? undefined : this.#document.elements.get(id);
+    if (arrow?.type !== 'arrow') return;
+    const points = (arrow.points ?? []).filter((_, each) => each !== index);
+    this.#write((document) => document.change([{ ...arrow, points }]));
   }
 
   duplicateSelection(): void {
@@ -549,6 +570,7 @@ export class CanvasEngine {
   /** Someone else may have deleted an element between pressing and releasing the button. */
   #select(ids: Iterable<string>): void {
     const { elements } = this.#document;
+    this.#point = null;
     this.store.setState({ selection: new Set([...ids].filter((id) => elements.has(id))) });
     this.#requestFrame();
   }
@@ -663,6 +685,9 @@ export class CanvasEngine {
       case 'clearSelection':
         this.#select([]);
         break;
+      case 'selectPoint':
+        this.#selectPoint(command.point);
+        break;
       case 'pan':
         this.#setCamera(panBy(this.#camera, command.delta));
         break;
@@ -678,16 +703,19 @@ export class CanvasEngine {
   #beginGesture(gesture: Gesture): void {
     const selectionBefore = this.store.getState().selection;
     if (gesture.type === 'drawing') this.#select([]);
-    const elements = this.selectedElements;
+    this.#point = null;
+    const selected = this.selectedElements;
     const { selection, grid, styles } = this.store.getState();
+    const carried = this.#carriedBy(selection);
     const view = visibleBounds(this.#camera, this.#size);
     this.#session = {
       selectionBefore,
       theirs: new Map(),
       result: null,
       context: {
-        elements,
-        frame: selectionFrame(elements),
+        elements: [...selected, ...carried],
+        carried: new Set(carried.map(({ id }) => id)),
+        frame: selectionFrame(selected),
         snapTargets: this.#scene
           .query(view)
           .filter((element) => !selection.has(element.id) && isSnapTarget(element))
@@ -699,6 +727,18 @@ export class CanvasEngine {
         styles,
       },
     };
+  }
+
+  /** The arrows with points between two of these elements, which have to move with them. */
+  #carriedBy(selection: ReadonlySet<string>): ArrowElement[] {
+    if (selection.size < 2) return [];
+    const isMoving = (id: string | null) => id !== null && selection.has(id);
+    return [...this.#document.elements.values()].flatMap((element) => {
+      if (element.type !== 'arrow' || !hasPoints(element) || selection.has(element.id)) return [];
+      if (!isMoving(element.startBinding) || !isMoving(element.endBinding)) return [];
+      const arrow = this.#scene.get(element.id);
+      return arrow?.type === 'arrow' ? [arrow] : [];
+    });
   }
 
   /** Shows the gesture at its current point, without touching the document. */
@@ -859,6 +899,8 @@ export class CanvasEngine {
     this.#applyToScene(changed, removed);
     const { elements, settings, canUndo, canRedo } = this.#document;
     const { selection, settings: settingsBefore } = this.store.getState();
+    // Its points may not be the same ones now.
+    if (changed.some(({ id }) => selection.has(id))) this.#point = null;
     if (settings !== settingsBefore) {
       // Someone turned the grid of the board on or off, which counts more than an old choice.
       if (settings.grid !== settingsBefore.grid) this.#gridChoice = null;
@@ -1009,6 +1051,7 @@ export class CanvasEngine {
         selected: editing ? NOTHING : selection,
         frame: selectionFrame(selected),
         handles,
+        point: this.#point,
         marquee: this.#state.type === 'marquee' ? marqueeBounds(this.#state) : null,
         guides: result?.guides ?? [],
         style: { accent: colors.accent, guide: colors.guide, handleFill: colors.handle, look },
@@ -1115,7 +1158,13 @@ export class CanvasEngine {
       'dblclick',
       (event) => {
         if (this.store.getState().tool !== 'select') return;
-        const element = this.#elementAt(this.#toPointer(event).world);
+        const { screen, world } = this.#toPointer(event);
+        const handle = handleAt(this.#handles(this.selectedElements), screen)?.handle;
+        if (typeof handle === 'object') {
+          if (!handle.isNew) this.#removePoint(handle.point);
+          return;
+        }
+        const element = this.#elementAt(world);
         if (element) this.#edit(element);
       },
       { signal },

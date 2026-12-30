@@ -1,6 +1,6 @@
 import type { CanvasElement } from '@canvasly/shared';
 import { type Camera, worldToScreen } from './camera.ts';
-import { arrowMiddle, boxCenter } from './elements.ts';
+import { arrowPieces, boxCenter } from './elements.ts';
 import { distance, type Point, rotatePoint } from './geometry.ts';
 import type { Handle } from './machine.ts';
 import { keepsAspect, RESIZE_HANDLES, type ResizeHandle, selectionFrame } from './transform.ts';
@@ -15,6 +15,8 @@ const HANDLE_REACH = 9;
 const ROTATE_DISTANCE = 26;
 /** On a shorter side, the middle handle would cover the corners. */
 const MIN_SIDE = 40;
+/** Of an arrow, so that its middle can be told apart from its ends. */
+const MIN_PIECE = 24;
 const RESIZE_CURSORS = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'] as const;
 
 /** The handles of a selection, in screen pixels, so they keep their size at any zoom. */
@@ -30,10 +32,14 @@ export function selectionHandles(
       screen: worldToScreen(camera, point),
       cursor,
     });
-    const ends = [place('start', start, 'move'), place('end', end, 'move')];
-    return distance(start, end) * camera.zoom < MIN_SIDE
-      ? ends
-      : [...ends, place('bend', arrowMiddle(first), 'grab')];
+    return [
+      ...arrowPieces(first).flatMap(({ middle, length }, point) =>
+        length * camera.zoom < MIN_PIECE ? [] : place({ point, isNew: true }, middle, 'grab'),
+      ),
+      ...(first.points ?? []).map((at, point) => place({ point, isNew: false }, at, 'move')),
+      place('start', start, 'move'),
+      place('end', end, 'move'),
+    ];
   }
 
   const frame = selectionFrame(elements);

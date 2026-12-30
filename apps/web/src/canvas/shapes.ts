@@ -4,17 +4,20 @@ import { getStroke } from 'perfect-freehand';
 import {
   arrowControl,
   arrowHead,
+  arrowStops,
   type Box,
+  curvesThrough,
   freehandPoints,
+  hasPoints,
   isHighlighter,
   strokeWidthOf,
 } from './elements.ts';
-import type { Point } from './geometry.ts';
+import { distance, type Point } from './geometry.ts';
 
 /** What a shape is traced on: a canvas, or the path of an SVG file. */
 export type PathSink = Pick<
   CanvasPath,
-  'moveTo' | 'lineTo' | 'quadraticCurveTo' | 'rect' | 'ellipse' | 'closePath'
+  'moveTo' | 'lineTo' | 'quadraticCurveTo' | 'bezierCurveTo' | 'rect' | 'ellipse' | 'closePath'
 >;
 
 /** How the board draws its shapes, whatever their colors. */
@@ -84,10 +87,21 @@ const cornerOf = ({ width, height }: Box, radius: number) =>
 
 export function traceArrowLine(path: PathSink, arrow: ArrowElement): void {
   const { start, end } = arrow;
+  if (hasPoints(arrow)) {
+    traceCurves(path, arrowStops(arrow));
+    return;
+  }
   const control = arrowControl(arrow);
   path.moveTo(start.x, start.y);
   if (control) path.quadraticCurveTo(control.x, control.y, end.x, end.y);
   else path.lineTo(end.x, end.y);
+}
+
+function traceCurves(path: PathSink, points: readonly Point[]): void {
+  curvesThrough(points).forEach(({ from, control1, control2, to }, index) => {
+    if (index === 0) path.moveTo(from.x, from.y);
+    path.bezierCurveTo(control1.x, control1.y, control2.x, control2.y, to.x, to.y);
+  });
 }
 
 export function traceArrowHead(path: PathSink, arrow: ArrowElement): void {
@@ -243,6 +257,17 @@ function sketchEllipse(path: PathSink, box: Box, random: Random): void {
 
 function sketchArrow(path: PathSink, arrow: ArrowElement, random: Random): void {
   const { start, end } = arrow;
+  if (hasPoints(arrow)) {
+    const stops = arrowStops(arrow);
+    traceCurves(
+      path,
+      stops.map((stop, index) => {
+        const next = stops[index + 1] ?? stops[index - 1] ?? stop;
+        return near(stop, missFor(distance(stop, next)), random);
+      }),
+    );
+    return;
+  }
   const control = arrowControl(arrow);
   if (!control) {
     sketchLine(path, start, end, random);

@@ -1,6 +1,12 @@
 /** How new elements look, and how to change the look of the ones on the board. */
 import type { CanvasElement } from '@canvasly/shared';
-import { HIGHLIGHTER_WIDTH, isHighlighter, STROKE_WIDTH, strokeWidthOf } from './elements.ts';
+import {
+  HIGHLIGHTER_WIDTH,
+  hasPoints,
+  isHighlighter,
+  STROKE_WIDTH,
+  strokeWidthOf,
+} from './elements.ts';
 import type { ShapeTool } from './machine.ts';
 
 export type Dash = 'solid' | 'dashed' | 'dotted';
@@ -68,7 +74,7 @@ export function styleKeys(tool: ShapeTool): readonly StyleKey[] {
 }
 
 /** The style of an element, with what boards from before had no choice about. */
-export function styleOf(element: CanvasElement): Partial<ElementStyle> {
+export function styleOf(element: CanvasElement): Partial<Record<StyleKey, unknown>> {
   switch (element.type) {
     case 'text':
       return { color: element.color ?? 'auto' };
@@ -83,7 +89,8 @@ export function styleOf(element: CanvasElement): Partial<ElementStyle> {
         stroke: element.stroke,
         strokeWidth: strokeWidthOf(element),
         dash: element.dash ?? 'solid',
-        bend: element.bend ?? 0,
+        // With points it is none of the simple curves.
+        bend: hasPoints(element) ? undefined : (element.bend ?? 0),
       };
     default:
       return {
@@ -106,6 +113,12 @@ export function styleFor(tool: ShapeTool, style: Partial<ElementStyle>): Partial
         !(tool === 'sticky' && value === 'none'),
     ),
   );
+}
+
+/** The element with a style that its kind can have. A simple curve takes the place of the points. */
+export function withStyle(element: CanvasElement, style: Partial<ElementStyle>): CanvasElement {
+  const simple = element.type === 'arrow' && hasPoints(element) && style.bend !== undefined;
+  return { ...element, ...style, ...(simple && { points: [] }) } as CanvasElement;
 }
 
 /** Dash lengths for a line of this width. The ends are round, which makes each dash longer. */

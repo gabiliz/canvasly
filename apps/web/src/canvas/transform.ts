@@ -1,5 +1,5 @@
 import type { CanvasElement } from '@canvasly/shared';
-import { type Box, boxCenter, isBox, shapeBounds } from './elements.ts';
+import { type Box, boxCenter, isBox, mapArrow, shapeBounds } from './elements.ts';
 import { type Point, rotatePoint, unionBounds } from './geometry.ts';
 
 /** Which sides a handle moves: -1 is left or top, 1 is right or bottom, 0 is neither. */
@@ -47,17 +47,11 @@ export function keepsAspect(elements: readonly CanvasElement[]): boolean {
 
 export function translate(element: CanvasElement, dx: number, dy: number): CanvasElement {
   if (isBox(element)) return { ...element, x: element.x + dx, y: element.y + dy };
-  const move = (point: Point) => ({ x: point.x + dx, y: point.y + dy });
-  return { ...element, start: move(element.start), end: move(element.end) };
+  return mapArrow(element, ({ x, y }) => ({ x: x + dx, y: y + dy }));
 }
 
 export function rotateAbout(element: CanvasElement, pivot: Point, angle: number): CanvasElement {
-  if (!isBox(element))
-    return {
-      ...element,
-      start: rotatePoint(element.start, pivot, angle),
-      end: rotatePoint(element.end, pivot, angle),
-    };
+  if (!isBox(element)) return mapArrow(element, (point) => rotatePoint(point, pivot, angle));
   const center = rotatePoint(boxCenter(element), pivot, angle);
   return {
     ...element,
@@ -101,8 +95,7 @@ export function resize(
     return rotatePoint(scaled, anchor, frame.rotation);
   };
   return elements.map((element) => {
-    if (!isBox(element))
-      return { ...element, start: scalePoint(element.start), end: scalePoint(element.end) };
+    if (!isBox(element)) return mapArrow(element, scalePoint);
     const middle = scalePoint(boxCenter(element));
     const width = element.width * scaleX;
     const height = element.height * scaleY;
