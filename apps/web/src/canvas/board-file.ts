@@ -81,6 +81,11 @@ export async function readBoardFile(file: Blob): Promise<BoardFile> {
   return board;
 }
 
+/** Whether `readBoardFile` would take a file that was just made from this board, for its size. */
+export function opensAgain(file: Blob, board: Omit<BoardFile, 'leftOut'>): boolean {
+  return file.size <= MAX_FILE_BYTES && updateSize(board) <= MAX_UPDATE_BYTES;
+}
+
 function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);

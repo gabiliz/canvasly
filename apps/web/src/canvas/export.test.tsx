@@ -276,6 +276,21 @@ test('saves what is in the document, and not what is being typed', async () => {
   expect(content).not.toContain('typed');
 });
 
+test('says so when the saved board is too large to open again', async () => {
+  const notes = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      ...sticky,
+      id: `${index}`,
+      text: 'a'.repeat(10_000),
+    }));
+  await openBoard(open([]), await savedFile(open(notes(400))), signal);
+  expect(boardNotice.getState()).toBeNull();
+  const file = await savedFile(open(notes(430)));
+  expect(boardNotice.getState()).toContain('Saved the board, but the file is too large to open');
+  await openBoard(open([]), file, signal);
+  expect(boardNotice.getState()).toContain('It is too large to open.');
+});
+
 test('opening adds to a board that has something', async () => {
   const engine = open([rectangle]);
   const file = await savedFile(open([sticky, text]));

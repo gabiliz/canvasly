@@ -4,6 +4,7 @@ import { releaseBindings } from './bindings.ts';
 import {
   BOARD_FILE_EXTENSION,
   BoardFileError,
+  opensAgain,
   readBoardFile,
   serializeBoard,
 } from './board-file.ts';
@@ -58,6 +59,8 @@ export const fileRequests = createStore<number>(() => 0);
 
 export const requestFile = (): void => fileRequests.setState((count) => count + 1, true);
 
+const TOO_LARGE_TO_OPEN =
+  'Saved the board, but the file is too large to open again. To copy the board, select and paste it in parts.';
 const UNSUPPORTED = 'This browser cannot copy images. Use Export as PNG instead.';
 const REFUSED = 'The browser did not allow it. Try again, or use Export as PNG.';
 const UNEXPECTED = 'Something went wrong in the browser. Try again, or select a smaller part.';
@@ -83,9 +86,12 @@ export async function exportBoard(engine: CanvasEngine, format: ExportFormat): P
 export function saveBoard(engine: CanvasEngine): void {
   forgetOutcome();
   try {
-    const content = serializeBoard(engine.savedElements.values(), engine.store.getState().settings);
-    const file = new Blob([content], { type: 'application/json' });
+    const { settings } = engine.store.getState();
+    const elements = [...engine.savedElements.values()];
+    const file = new Blob([serializeBoard(elements, settings)], { type: 'application/json' });
     download(file, fileName(document.title, BOARD_FILE_EXTENSION));
+    // Now, and not on the day that someone needs the file.
+    if (!opensAgain(file, { elements, settings })) boardNotice.setState(TOO_LARGE_TO_OPEN, true);
   } catch {
     boardNotice.setState('Could not save the board. Something went wrong in the browser.', true);
   }

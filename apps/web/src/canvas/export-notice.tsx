@@ -11,8 +11,9 @@ const dismiss = () => boardNotice.setState(null, true);
 const forgetCopy = () => imageCopied.setState(false, true);
 
 /**
- * Says why there is no file or image, what was left out of an opened file, or that an image was
- * copied, which a browser does not show. A download shows itself. Screen readers hear about a copy from `Announcements`, which is always on the page.
+ * Says why there is no file or image, what was left out of an opened file, that a saved one is too
+ * large to open again, or that an image was copied, which a browser does not show. A download shows
+ * itself. Screen readers hear about a copy from `Announcements`, which is always on the page.
  */
 export function BoardNotice({ onDismiss }: { onDismiss: () => void }) {
   const failure = useStore(boardNotice);
