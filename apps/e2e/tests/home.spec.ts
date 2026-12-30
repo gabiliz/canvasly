@@ -1,0 +1,64 @@
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import type { Page } from '@playwright/test';
+import { expect, test } from '../people.ts';
+
+// The unit tests of the web app already use it.
+const axePath = createRequire(new URL('../../web/package.json', import.meta.url)).resolve(
+  'axe-core',
+);
+const HEADING = 'Draw it out, together.';
+
+/** In a real browser, axe also measures contrast. */
+async function violations(page: Page): Promise<unknown[]> {
+  // Not with a script element, which the security policy of the page refuses.
+  await page.evaluate(await readFile(axePath, 'utf8'));
+  return page.evaluate(async () => {
+    const { axe } = globalThis as unknown as {
+      axe: { run: () => Promise<{ violations: { id: string }[] }> };
+    };
+    return (await axe.run()).violations;
+  });
+}
+
+test('the start page does not download the canvas', async ({ arrive }) => {
+  const { page } = await arrive('Ana', 0);
+  const scripts: Promise<string>[] = [];
+  const fonts: string[] = [];
+  page.on('response', (response) => {
+    const type = response.request().resourceType();
+    if (type === 'script') scripts.push(response.text());
+    if (type === 'font') fonts.push(new URL(response.url()).pathname);
+  });
+  // The name of the list of elements, which only the canvas has.
+  const hasCanvas = async () =>
+    (await Promise.all(scripts)).some((code) => code.includes('Board elements'));
+
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await expect(page.getByRole('heading', { name: HEADING })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => {}));
+  expect(await hasCanvas()).toBe(false);
+  expect(fonts).toEqual([expect.stringMatching(/patrick-hand-latin-400-normal.*\.woff2$/)]);
+
+  // The same check finds it where it is needed.
+  await page.getByRole('link', { name: 'Try it without an account' }).click();
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
+  await expect.poll(hasCanvas).toBe(true);
+});
+
+test('the start page can be read in both themes and fits a narrow screen', async ({ arrive }) => {
+  const { page } = await arrive('Ana', 0);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: HEADING })).toBeVisible();
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.evaluate(() =>
+      Promise.all(document.getAnimations().map(({ finished }) => finished.catch(() => {}))).then(
+        () => {},
+      ),
+    );
+    expect(await violations(page), colorScheme).toEqual([]);
+  }
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
