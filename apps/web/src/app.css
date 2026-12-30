@@ -18,6 +18,13 @@
   --interface-radius-lg: var(--forge-radius-lg);
 }
 
+body[data-board-corners="square"] {
+  --forge-radius-sm: 0rem;
+  --forge-radius-md: 0rem;
+  --forge-radius-lg: 0rem;
+}
+
+/* Soft corners are the ones of the theme. */
 body[data-board-corners="round"] {
   --forge-radius-sm: calc(1.75 * var(--interface-radius-sm));
   --forge-radius-md: calc(1.75 * var(--interface-radius-md));

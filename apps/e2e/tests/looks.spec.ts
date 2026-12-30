@@ -58,3 +58,19 @@ test('two people see the same look, styles and code', async ({ arrive }) => {
   // The content security policy of the server allows the fonts and the worker.
   expect(errors).toEqual([]);
 });
+
+test('each choice of corners changes the interface', async ({ arrive }) => {
+  const ana = await arrive('Ana', 0);
+  await ana.page.goto('/demo');
+  await look(ana).click();
+  const menu = ana.page.getByRole('dialog', { name: 'Board look' });
+  const corners = menu.getByRole('group', { name: 'Corners' });
+  for (const [name, radius] of [
+    ['Round', '21px'],
+    ['Soft', '12px'],
+    ['Square', '0px'],
+  ] as const) {
+    await corners.getByRole('button', { name }).click();
+    await expect(menu).toHaveCSS('border-radius', radius);
+  }
+});

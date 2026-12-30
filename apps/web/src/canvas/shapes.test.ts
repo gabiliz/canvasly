@@ -73,3 +73,23 @@ test('corners are never rounder than half of the shape', () => {
   tracePath(path, { ...rectangle, height: 20 }, { sketch: false, radius: 32 });
   expect(path.points[0]).toEqual({ x: 10, y: 0 });
 });
+
+test('a block of code is square on a square board, and never very round', () => {
+  const code = {
+    ...rectangle,
+    type: 'code',
+    text: '',
+    fontSize: 16,
+    language: 'json',
+    theme: 'dark',
+  } as const;
+  const startOf = (radius: number) => {
+    const path = new Recorder();
+    tracePath(path, code, { sketch: false, radius });
+    return path.points[0];
+  };
+  // A plain rectangle, which has no curves.
+  expect(startOf(0)).toBeUndefined();
+  expect(startOf(12)).toEqual({ x: 12, y: 0 });
+  expect(startOf(32)).toEqual({ x: 16, y: 0 });
+});
