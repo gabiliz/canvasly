@@ -15,7 +15,9 @@ const selected = ({ page }: Person): Promise<Copied[]> =>
     const clipboardData = new DataTransfer();
     document.body.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true }));
     const copied = clipboardData.getData('text/plain');
-    return copied === '' ? [] : JSON.parse(copied).elements;
+    const { elements } = JSON.parse(copied || '{"elements":[]}') as { elements: Copied[] };
+    // Each person selected them in an order of their own.
+    return elements.sort((a, b) => a.z - b.z);
   });
 
 const announced = ({ page }: Person, text: string) =>
