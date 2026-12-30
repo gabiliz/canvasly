@@ -40,7 +40,7 @@ import {
 } from './geometry.ts';
 import { type GestureContext, type GestureResult, isSnapTarget, runGesture } from './gestures.ts';
 import { type HandlePosition, handleAt, selectionHandles } from './handles.ts';
-import { asChosen, stylesWithLook, withLook } from './look-colors.ts';
+import { asChosen, defaultColorKeys, stylesWithLook, withLook } from './look-colors.ts';
 import {
   type ArrowTool,
   type Command,
@@ -102,6 +102,8 @@ export interface BoardState {
   readonly selection: ReadonlySet<string>;
   /** What can be done with the selection, given its locks and groups. */
   readonly arrangeable: Arrangeable;
+  /** How many times a key did nothing because all that is selected is locked. */
+  readonly lockedTries: number;
   readonly editing: EditableElement | null;
   /** The open text editor has text that is not in the document yet. */
   readonly hasTyped: boolean;
@@ -219,6 +221,7 @@ export class CanvasEngine {
       tool: 'select',
       selection: NOTHING,
       arrangeable: arrangeableOf([], document.elements),
+      lockedTries: 0,
       editing: null,
       hasTyped: false,
       grid: document.settings.grid,
@@ -407,12 +410,23 @@ export class CanvasEngine {
     else for (const listener of this.#changeListeners) listener({ changed, removed: [] }, action);
   }
 
+  /** A key would have changed the selection. It says nothing when that is not because of a lock. */
+  tellLocked(): void {
+    const { arrangeable, lockedTries, readOnly, tool } = this.store.getState();
+    if (readOnly || tool !== 'select' || arrangeable.locked === 0 || arrangeable.unlocked > 0)
+      return;
+    this.store.setState({ lockedTries: lockedTries + 1 });
+  }
+
   /**
    * Moves the selection with the arrow keys. Like a drag, it is a preview until `finishNudge`, so
    * holding a key down is one step to undo. Returns whether there was something to move.
    */
   nudge(delta: Point): boolean {
-    if (this.store.getState().arrangeable.unlocked === 0) return false;
+    if (this.store.getState().arrangeable.unlocked === 0) {
+      this.tellLocked();
+      return false;
+    }
     this.#send({ type: 'nudge', delta });
     return isMovingByKeys(this.#state);
   }
@@ -526,15 +540,21 @@ export class CanvasEngine {
       font !== undefined && font !== this.store.getState().settings.font
         ? createBoardFont(font, this.#sansFont).measure
         : null;
+    const hasSize = (element: CanvasElement) =>
+      element.type === 'text' || element.type === 'sticky' ? element : null;
     const changed: CanvasElement[] = [];
-    if (look || measure)
+    if (look || font)
       for (const element of this.#document.elements.values()) {
         const colored = look ? withLook(element, look) : element;
-        const hasText = colored.type === 'text' || colored.type === 'sticky';
-        const next = measure && hasText ? withText(colored, colored.text, measure) : colored;
-        if (next !== element) changed.push(next);
+        const sized = measure && hasSize(colored);
+        changed.push(sized ? withText(sized, sized.text, measure) : colored);
       }
-    this.#write((document) => document.changeSettings(settings, changed));
+    // Also what stays the same, or it would go away when someone undoes the look before this one.
+    const rewrite = (element: CanvasElement) => [
+      ...(look ? defaultColorKeys(element) : []),
+      ...(font && hasSize(element) ? ['width', 'height'] : []),
+    ];
+    this.#write((document) => document.changeSettings(settings, changed, rewrite));
   }
 
   /** Measures with the font of the board, and again when it has loaded. */

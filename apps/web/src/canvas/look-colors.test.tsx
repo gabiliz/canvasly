@@ -276,12 +276,16 @@ describe('two people at once', () => {
       ana.engine.setStyle({ fill: box.fill });
       bruno.engine.changeSettings(toMat);
       sync();
-      // Only Bruno wrote the color, so it is his for both, and the choice decides about the next.
-      const isChosen = ana.box().lookFill === null;
-      expect(isChosen).toBe(ids[0] > ids[1]);
+      // The color and its mark come from the same person.
+      const isChosen = ids[0] > ids[1];
+      expect(ana.box()).toMatchObject(
+        isChosen
+          ? { fill: box.fill, lookFill: null }
+          : { fill: mat.fills.rectangle, lookFill: mat.fills.rectangle },
+      );
       bruno.engine.changeSettings(toStudio);
       sync();
-      expect(ana.box().fill).toBe(isChosen ? mat.fills.rectangle : studio.fills.rectangle);
+      expect(ana.box().fill).toBe(isChosen ? box.fill : studio.fills.rectangle);
     },
   );
 
