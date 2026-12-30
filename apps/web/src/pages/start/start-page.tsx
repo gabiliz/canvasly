@@ -11,7 +11,8 @@ const REPOSITORY = 'https://github.com/gabiliz/canvasly';
 export function StartPage() {
   return (
     <div className={styles.page}>
-      <header className={`${styles.green} ${styles.header}`}>
+      <div className={styles.mat} aria-hidden="true" />
+      <header className={styles.green}>
         <nav className={`${styles.column} ${styles.nav}`} aria-label="Main">
           <span className={styles.brand}>
             <Logo />

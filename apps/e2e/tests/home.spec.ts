@@ -62,3 +62,43 @@ test('the start page can be read in both themes and fits a narrow screen', async
   await page.setViewportSize({ width: 320, height: 640 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
+
+test('the start page holds text twice as large on a phone', async ({ arrive }) => {
+  const { page } = await arrive('Ana', 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: HEADING })).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+    return document.fonts.ready.then(() => {});
+  });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  // Every link is on the screen, holds its text and covers no other.
+  const links = await page.getByRole('link').evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const { left, right, top, bottom } = node.getBoundingClientRect();
+      const isCut = node.scrollWidth > node.clientWidth && node.clientWidth > 0;
+      return { name: node.textContent, left, right, top, bottom, isCut };
+    }),
+  );
+  for (const [index, link] of links.entries()) {
+    expect(link.left, `${link.name}`).toBeGreaterThanOrEqual(0);
+    expect(link.right, `${link.name}`).toBeLessThanOrEqual(390);
+    expect(link.isCut, `${link.name}`).toBe(false);
+    for (const other of links.slice(index + 1))
+      expect(
+        link.left < other.right &&
+          other.left < link.right &&
+          link.top < other.bottom &&
+          other.top < link.bottom,
+        `${link.name} over ${other.name}`,
+      ).toBe(false);
+  }
+  // The menu makes the header taller, and does not hang out of it.
+  const [header, nav] = await Promise.all(
+    ['banner', 'navigation'].map((role) =>
+      page.getByRole(role as 'banner' | 'navigation').boundingBox(),
+    ),
+  );
+  expect(nav?.height).toBeLessThanOrEqual(header?.height ?? 0);
+});

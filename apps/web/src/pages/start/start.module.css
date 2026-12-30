@@ -36,36 +36,55 @@ body:has(.page) {
 .page {
   --hand: "Canvasly Start Hand", "Canvasly Start Hand Fallback", cursive;
   --gutter: clamp(1.125rem, 5vw, 4rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  isolation: isolate;
+  overflow-wrap: break-word;
+}
+
+/* The header takes the first row, the two parts of `main` the next ones. */
+.page > header {
+  grid-area: 1 / 1;
+}
+
+.page > main {
+  display: grid;
+  grid-area: 2 / 1 / span 2;
+  grid-template-rows: subgrid;
 }
 
 .column {
   box-sizing: border-box;
+  inline-size: 100%;
   max-inline-size: 72rem;
   margin-inline: auto;
   padding-inline: var(--gutter);
 }
 
-/* A cutting mat, in both themes. */
-.green {
+/* A cutting mat, in both themes. Painted once behind both parts, so its squares stay in line.
+   An element and not a pseudo-element, which contrast checkers cannot see. */
+.mat {
+  z-index: -1;
+  grid-area: 1 / 1 / 3;
   --grid: #ffffff1f;
   background-color: #0f5a4f;
   background-image:
     linear-gradient(var(--grid) 1px, transparent 1px),
     linear-gradient(90deg, var(--grid) 1px, transparent 1px);
   background-size: 24px 24px;
-  color: #f4fbf8;
 }
 
-.header {
-  /* A whole number of squares of the grid, which goes on in the part below. */
-  block-size: 72px;
+.green {
+  color: #f4fbf8;
 }
 
 .nav {
   display: flex;
   gap: var(--forge-space-5);
+  flex-wrap: wrap;
   align-items: center;
-  block-size: 100%;
+  min-block-size: 72px;
+  padding-block: var(--forge-space-2);
 }
 
 .navLink {
@@ -118,7 +137,19 @@ body:has(.page) {
   gap: var(--forge-space-3);
 }
 
-/* Forge UI's styles are in a layer, so these win. */
+/* Forge UI's styles are in a layer, so these win. Large text wraps inside of its button. */
+.actions .primary,
+.actions .secondary,
+.end a {
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  /* As tall as before: the 3rem of Forge UI and the border. */
+  min-block-size: calc(3rem + 2px);
+  padding-block: var(--forge-space-2);
+  text-align: center;
+  white-space: normal;
+}
+
 .actions .primary,
 .actions .secondary {
   border: 1.5px solid;
@@ -155,7 +186,7 @@ body:has(.page) {
 /* Hangs out of the green part. */
 .shot {
   position: relative;
-  margin-block: clamp(2rem, 5vw, 3.5rem) -5.625rem;
+  margin-block: clamp(2rem, 5vw, 3.5rem) -90px;
   overflow: hidden;
   border-radius: 14px;
   box-shadow: 0 18px 50px #06201b66;
@@ -169,7 +200,8 @@ body:has(.page) {
 
 .cursor {
   position: absolute;
-  font-size: 0.8125rem;
+  /* In pixels, as the picture, which does not grow with the text. */
+  font-size: 13px;
 }
 
 .cursor svg {
@@ -188,7 +220,7 @@ body:has(.page) {
 /* The picture shrinks with the screen, so the names do too. */
 @media (max-width: 40rem) {
   .cursor {
-    font-size: 0.6875rem;
+    font-size: 11px;
   }
 
   .cursor > span {
@@ -197,7 +229,8 @@ body:has(.page) {
 }
 
 .body {
-  padding-block: 9.375rem 3.5rem;
+  /* The 90px of the picture that hang into here, and a space. */
+  padding-block: calc(90px + 3.75rem) 3.5rem;
 }
 
 .body h2 {

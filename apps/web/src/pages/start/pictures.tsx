@@ -49,7 +49,7 @@ const LOOKS = {
     note: '#fdeb9b',
   },
   cuttingMat: {
-    paper: '#0f5a4f',
+    paper: '#0f6659',
     grid: 'lines',
     gridColor: '#ffffff2b',
     ink: '#f4fbf8',
