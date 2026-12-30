@@ -80,6 +80,20 @@ test('a viewer exports the whole board in paint order, with a margin', async () 
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:file');
 });
 
+test('a board without a background is exported in the light theme, whatever is on screen', async () => {
+  const theme = document.createElement('style');
+  theme.textContent = `
+    :root { --forge-color-bg-canvas: #000001; --forge-color-fg-default: #fffffe; }
+    [data-theme="light"] { --forge-color-bg-canvas: #fffffd; --forge-color-fg-default: #000002; }
+  `;
+  document.head.append(theme);
+  onTestFinished(() => theme.remove());
+  const svg = await exportedSvg(open([{ ...text, text: 'Plan' }]));
+  expect(svg.querySelector('rect')?.getAttribute('fill')).toBe('#fffffd');
+  expect(svg.querySelector('text')?.getAttribute('fill')).toBe('#000002');
+  expect(document.querySelector('[data-theme]')).toBeNull();
+});
+
 test('exports only the selection, with its arrows where they are on the board', async () => {
   const target = { ...rectangle, id: 'target', x: 300, y: 0 };
   const engine = open([target, { ...arrow, start: { x: 0, y: 25 }, endBinding: 'target' }]);

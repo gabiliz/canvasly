@@ -25,12 +25,6 @@ interface ExportStyle {
 }
 
 const MARGIN = 20;
-/** For a board without a color of its own, which on screen follows the theme. */
-const LIGHT = {
-  background: '#ffffff',
-  /** `--forge-color-fg-default` of the light theme, which may not be the one on screen. */
-  text: '#181b21',
-};
 
 const PNG_SCALE = 2;
 /** The smallest limits among current browsers, which are Safari's. */
@@ -65,7 +59,7 @@ export async function exportBoard(engine: CanvasEngine, format: ExportFormat): P
     await Promise.all([loadFont(font), hasCode && prepareCode()]);
     const fonts = [font, ...(hasCode ? (['mono'] as const) : [])];
     const style = {
-      ...(background === 'auto' ? LIGHT : { background, text: readableOn(background) }),
+      ...(background === 'auto' ? lightTheme() : { background, text: readableOn(background) }),
       fontFamily: engine.fontFamily,
       look: lookOf(settings),
       // Without the font, the text is only less pretty.
@@ -82,6 +76,23 @@ export async function exportBoard(engine: CanvasEngine, format: ExportFormat): P
         : 'Something went wrong in the browser. Try again, or select a smaller part.';
     exportFailure.setState(`Could not export the board. ${reason}`, true);
   }
+}
+
+/**
+ * For a board without a color of its own, which on screen follows the theme. A file is always light,
+ * also when the theme on screen is not.
+ */
+function lightTheme(): Pick<ExportStyle, 'background' | 'text'> {
+  const probe = document.createElement('div');
+  probe.dataset.theme = 'light';
+  document.body.append(probe);
+  const styles = getComputedStyle(probe);
+  const colors = {
+    background: styles.getPropertyValue('--forge-color-bg-canvas').trim(),
+    text: styles.getPropertyValue('--forge-color-fg-default').trim(),
+  };
+  probe.remove();
+  return colors;
 }
 
 async function createFile(
