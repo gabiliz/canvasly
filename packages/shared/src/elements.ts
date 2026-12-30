@@ -19,10 +19,24 @@ const textColor = z.union([color, z.literal('auto')]).optional();
 
 export const pointSchema = z.object({ x: coordinate, y: coordinate }).readonly();
 
+const id = z.string().min(1).max(64);
+
+/**
+ * An option that boards from before it do not have. One that only a newer version knows counts as
+ * missing, because an element that is not valid would not show at all.
+ */
+const option = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
+
 const base = {
-  id: z.string().min(1).max(64),
+  id,
   /** Paint order: higher is on top. Ties are broken by id, so every client agrees. */
   z: z.number().finite(),
+  /** Missing is 1. */
+  opacity: option(z.number().min(0.1).max(1)),
+  /** The elements with the same one are selected together. `null` is what is left of a group. */
+  groupId: option(id.nullable()),
+  /** Protects from accidents. It is not a permission, and the server does not look at it. */
+  locked: option(z.boolean()),
 };
 
 /** Position and size before rotating. `rotation` is in radians, clockwise, around the center. */
@@ -36,7 +50,15 @@ const box = {
 };
 
 export const rectangleSchema = z
-  .object({ ...box, type: z.literal('rectangle'), fill, stroke: color, ...line })
+  .object({
+    ...box,
+    type: z.literal('rectangle'),
+    /** Not a type of its own, so that a tab from before it still shows a box in the same place. */
+    shape: option(z.enum(['box', 'diamond'])),
+    fill,
+    stroke: color,
+    ...line,
+  })
   .readonly();
 
 export const ellipseSchema = z
@@ -44,7 +66,14 @@ export const ellipseSchema = z
   .readonly();
 
 export const stickySchema = z
-  .object({ ...box, type: z.literal('sticky'), fill: color, text, color: textColor })
+  .object({
+    ...box,
+    type: z.literal('sticky'),
+    fill: color,
+    text,
+    color: textColor,
+    fontSize: option(z.number().positive().max(10_000)),
+  })
   .readonly();
 
 export const textSchema = z
@@ -70,6 +99,8 @@ export const freehandSchema = z
   })
   .readonly();
 
+const head = option(z.enum(['none', 'arrow', 'triangle', 'dot', 'bar']));
+
 export const arrowSchema = z
   .object({
     ...base,
@@ -81,6 +112,9 @@ export const arrowSchema = z
     endBinding: z.string().nullable(),
     stroke: color,
     ...line,
+    /** Missing is `none` at the start and `arrow` at the end. A line has `none` at both. */
+    startHead: head,
+    endHead: head,
     /**
      * How far the middle of the arrow is from the straight line between its ends, as a share of the
      * length of that line. Positive is to the right of someone walking along the arrow.

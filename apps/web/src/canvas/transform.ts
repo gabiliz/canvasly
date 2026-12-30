@@ -1,4 +1,4 @@
-import type { CanvasElement } from '@canvasly/shared';
+import type { CanvasElement, CodeElement, TextElement } from '@canvasly/shared';
 import { type Box, boxCenter, isBox, mapArrow, shapeBounds } from './elements.ts';
 import { type Point, rotatePoint, unionBounds } from './geometry.ts';
 
@@ -41,13 +41,18 @@ export function selectionFrame(elements: readonly CanvasElement[]): Box | null {
 export function keepsAspect(elements: readonly CanvasElement[]): boolean {
   return elements.some(
     (element) =>
-      'fontSize' in element || (elements.length > 1 && isBox(element) && element.rotation !== 0),
+      scalesText(element) || (elements.length > 1 && isBox(element) && element.rotation !== 0),
   );
 }
 
 export function translate(element: CanvasElement, dx: number, dy: number): CanvasElement {
   if (isBox(element)) return { ...element, x: element.x + dx, y: element.y + dy };
   return mapArrow(element, ({ x, y }) => ({ x: x + dx, y: y + dy }));
+}
+
+/** Text and code are as big as their box. A note can have a size of its own, and wraps its text. */
+function scalesText(element: CanvasElement): element is TextElement | CodeElement {
+  return element.type === 'text' || element.type === 'code';
 }
 
 export function rotateAbout(element: CanvasElement, pivot: Point, angle: number): CanvasElement {
@@ -100,7 +105,7 @@ export function resize(
     const width = element.width * scaleX;
     const height = element.height * scaleY;
     const box = { x: middle.x - width / 2, y: middle.y - height / 2, width, height };
-    return 'fontSize' in element
+    return scalesText(element)
       ? { ...element, ...box, fontSize: element.fontSize * scaleX }
       : { ...element, ...box };
   });
