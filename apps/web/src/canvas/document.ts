@@ -98,7 +98,10 @@ export class BoardDocument {
     this.#doc.transact(() => this.#writeSettings(settings));
   }
 
-  /** Some settings change elements too, and that is the same step to undo. */
+  /**
+   * Some settings change elements too, and that is the same step to undo. One that is `undefined` goes
+   * back to missing.
+   */
   changeSettings(settings: Partial<BoardSettings>, changed: Iterable<CanvasElement> = []): void {
     this.#doc.transact(() => {
       for (const element of changed) this.#write(element);
@@ -123,7 +126,10 @@ export class BoardDocument {
   }
 
   #writeSettings(settings: Partial<BoardSettings>): void {
-    for (const [key, value] of Object.entries(settings)) this.#settingsMap.set(key, value);
+    for (const [key, value] of Object.entries(settings)) {
+      if (value === undefined) this.#settingsMap.delete(key);
+      else this.#settingsMap.set(key, value);
+    }
   }
 
   #write(element: CanvasElement): void {

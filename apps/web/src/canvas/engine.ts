@@ -11,7 +11,7 @@ import {
   isUnlocked,
   releasedArrows,
 } from './arrange.ts';
-import { canBind } from './bindings.ts';
+import { canBind, resolveArrow } from './bindings.ts';
 import {
   type Camera,
   centerOn,
@@ -611,6 +611,59 @@ export class CanvasEngine {
     this.#insert(elements, {
       x: target.x - (bounds.minX + bounds.maxX) / 2,
       y: target.y - (bounds.minY + bounds.maxY) / 2,
+    });
+  }
+
+  /**
+   * Adds copies of what a saved board has, as one step to undo. A board without elements also takes
+   * its settings and its locks, so it looks as it did when it was saved. A board that has something
+   * keeps its look, and the copies arrive selected in the middle of the screen.
+   */
+  importBoard(elements: readonly CanvasElement[], settings: BoardSettings): void {
+    if (this.store.getState().readOnly || elements.length === 0) return;
+    this.#settle();
+    this.setTool('select');
+    if (this.#document.elements.size === 0) this.#restoreBoard(elements, settings);
+    else this.#addBoard(elements, settings);
+  }
+
+  #restoreBoard(elements: readonly CanvasElement[], settings: BoardSettings): void {
+    // What the saved board never chose goes back to missing here too.
+    const missing = Object.keys(this.#document.settings).map((key) => [key, undefined]);
+    const next: Partial<BoardSettings> = { ...Object.fromEntries(missing), ...settings };
+    this.#gridChoice = null;
+    // A setting that still waits for its font is older than this.
+    this.#settingCalls.clear();
+    const copies = cloneElements(elements, { x: 0, y: 0 }, 0, true);
+    this.#write((document) => document.changeSettings(next, copies));
+    this.zoomToFit();
+  }
+
+  #addBoard(elements: readonly CanvasElement[], { font }: BoardSettings): void {
+    // The size of a text is the size that it has in the font of its board.
+    const { measure } = this.#font;
+    const sized =
+      font === this.#document.settings.font
+        ? elements
+        : elements.map((element) =>
+            element.type === 'text' || element.type === 'sticky'
+              ? withText(element, element.text, measure)
+              : element,
+          );
+    // The ends of an attached arrow are where its elements are, and not where the file has them.
+    const byId = new Map(sized.map((element) => [element.id, element]));
+    const bounds = unionBounds(
+      sized.map((element) =>
+        shapeBounds(
+          element.type === 'arrow' ? resolveArrow(element, (id) => byId.get(id)) : element,
+        ),
+      ),
+    );
+    if (!bounds) return;
+    const middle = screenToWorld(this.#camera, this.#center());
+    this.#insert(sized, {
+      x: middle.x - (bounds.minX + bounds.maxX) / 2,
+      y: middle.y - (bounds.minY + bounds.maxY) / 2,
     });
   }
 

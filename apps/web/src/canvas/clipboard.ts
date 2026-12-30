@@ -29,11 +29,15 @@ export function parseElements(text: string): CanvasElement[] | null {
   }
 }
 
-/** Copies with new ids, on top of everything, not locked, and still attached and grouped together. */
+/**
+ * Copies with new ids, on top of everything, and still attached and grouped together. They are not
+ * locked, unless `keepLocks`.
+ */
 export function cloneElements(
   elements: readonly CanvasElement[],
   offset: { readonly x: number; readonly y: number },
   topZ: number,
+  keepLocks = false,
 ): CanvasElement[] {
   const ids = new Map(elements.map((element) => [element.id, crypto.randomUUID() as string]));
   const groups = new Map<string, string>();
@@ -49,7 +53,7 @@ export function cloneElements(
       id: renamed(element.id) ?? element.id,
       z: topZ + index + 1,
       ...(element.groupId && { groupId: newGroup(element.groupId) }),
-      ...(element.locked && { locked: false }),
+      ...(element.locked && !keepLocks && { locked: false }),
     };
     return copy.type === 'arrow'
       ? { ...copy, startBinding: renamed(copy.startBinding), endBinding: renamed(copy.endBinding) }

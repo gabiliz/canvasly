@@ -1,4 +1,9 @@
-import type { ArrowElement, CanvasElement, RectangleElement } from '@canvasly/shared';
+import type {
+  ArrowElement,
+  BoardSettings,
+  CanvasElement,
+  RectangleElement,
+} from '@canvasly/shared';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { stubCanvas } from '../test-canvas.ts';
@@ -354,6 +359,110 @@ test('duplicating and pasting add copies and select them', () => {
   engine.paste([sticky]);
   // The first note was centered on the screen, so this copy lands exactly on it.
   expect(board.elements.get(selection()[0] ?? '')).toMatchObject({ x: 0, y: 0, z: 2 });
+});
+
+describe('opening a saved board', () => {
+  const { mat, notebook, studio } = LOOKS;
+  const plain = new BoardDocument().settings;
+  const withLookOf = (settings: Partial<BoardSettings>) =>
+    new BoardDocument([], undefined, settings).settings;
+  const saved: CanvasElement[] = [
+    { ...square('a', 1_000), z: 5, groupId: 'group', locked: true },
+    { ...square('b', 1_400), z: 7, groupId: 'group' },
+    // The ends are old: the elements moved after the arrow was attached.
+    { ...arrow, z: 9, startBinding: 'a', endBinding: 'b', end: { x: -9_000, y: 0 } },
+  ];
+
+  test('a board without elements comes back as it was, in one step', () => {
+    const { board, camera, engine, selection } = setup([]);
+    engine.importBoard(saved, withLookOf(mat.settings));
+
+    const [a, b, line] = [...board.elements.values()];
+    expect([a, b, line]).toEqual([
+      { ...saved[0], id: a?.id, groupId: a?.groupId, z: 1 },
+      { ...saved[1], id: b?.id, groupId: a?.groupId, z: 2 },
+      { ...saved[2], id: line?.id, startBinding: a?.id, endBinding: b?.id, z: 3 },
+    ]);
+    expect(saved.map(({ id }) => id)).not.toContain(a?.id);
+    expect(board.settings).toEqual(withLookOf(mat.settings));
+    expect(selection()).toEqual([]);
+    // All of it is in view.
+    expect(screenToWorld(camera(), { x: 400, y: 300 }).x).toBeCloseTo(1_250);
+
+    engine.undo();
+    expect(board.elements.size).toBe(0);
+    expect(board.settings).toEqual(plain);
+    expect(board.canUndo).toBe(false);
+    engine.redo();
+    expect(board.elements.size).toBe(3);
+    expect(board.settings).toEqual(withLookOf(mat.settings));
+  });
+
+  test('what the saved board never chose is missing again, also for someone else', () => {
+    const { board, engine, other } = setup([]);
+    board.startWith(studio.settings);
+    engine.importBoard(saved, plain);
+    expect(board.settings).toEqual(plain);
+    other((theirs) => expect(theirs.settings).toEqual(plain));
+    engine.undo();
+    expect(board.settings).toEqual(withLookOf(studio.settings));
+  });
+
+  test('a look that still waits for its font does not come after it', async () => {
+    const { board, engine } = setup([]);
+    engine.changeSettings(notebook.settings);
+    engine.importBoard(saved, withLookOf(mat.settings));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(board.settings).toEqual(withLookOf(mat.settings));
+  });
+
+  test('a board with something keeps its look, and the rest arrives in the middle', () => {
+    const { board, engine, camera, selection, send } = setup();
+    const before = { camera: camera(), settings: board.settings };
+    // Not where the pointer is, which was on a menu.
+    send('pointermove', 10, 10);
+    engine.importBoard(saved, withLookOf(mat.settings));
+
+    const [a, b, line] = [...board.elements.values()].slice(3);
+    // 500 wide around (5050, 50), which is the middle of the screen.
+    expect(a).toMatchObject({ x: 4_800, y: 0, locked: false });
+    expect(b).toMatchObject({ x: 5_200, y: 0, groupId: a?.groupId });
+    expect(line).toMatchObject({ startBinding: a?.id, endBinding: b?.id });
+    expect(selection()).toEqual([a?.id, b?.id, line?.id]);
+    expect({ camera: camera(), settings: board.settings }).toEqual(before);
+
+    engine.undo();
+    expect([...board.elements.keys()]).toEqual(['left', 'middle', 'right']);
+    expect(board.canUndo).toBe(false);
+  });
+
+  test('a text from a board with another font gets the size that it has here', () => {
+    const wide = { ...text, width: 500, height: 25 };
+    const { engine, last } = setup();
+    engine.importBoard([wide], plain);
+    expect(last()).toMatchObject({ width: 500 });
+    engine.importBoard([wide], withLookOf({ font: 'hand' }));
+    expect(last()).toMatchObject({ width: 50 });
+  });
+
+  test('the same board twice gives two copies', () => {
+    const { board, engine } = setup([]);
+    engine.importBoard(saved, plain);
+    engine.importBoard(saved, plain);
+    expect(board.elements.size).toBe(6);
+  });
+
+  test('nothing to open changes nothing, and a viewer cannot open anything', () => {
+    const { board, engine } = setup([]);
+    engine.importBoard([], withLookOf(mat.settings));
+    expect(board.settings).toEqual(plain);
+    expect(board.canUndo).toBe(false);
+
+    const viewer = setup([], true);
+    viewer.engine.importBoard(saved, withLookOf(mat.settings));
+    expect(viewer.board.elements.size).toBe(0);
+    expect(viewer.board.settings).toEqual(plain);
+  });
 });
 
 describe('someone else changes the board', () => {
