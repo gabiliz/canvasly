@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import axe from 'axe-core';
 import { afterEach, expect, test, vi } from 'vitest';
 import { stubCanvas } from '../test-canvas.ts';
-import { rectangle, sticky } from '../test-elements.ts';
+import { arrow, rectangle, sticky } from '../test-elements.ts';
 import { CanvasView } from './canvas-view.tsx';
 import { BoardDocument } from './document.ts';
 import type { CanvasEngine } from './engine.ts';
@@ -56,6 +56,13 @@ test('Ctrl+F opens a bar with the focus in its field, also for viewers', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     cleanup();
   }
+});
+
+test('says the text of an arrow', () => {
+  const { announced, find, type } = setup([{ ...arrow, text: 'yes' }]);
+  find();
+  type('yes');
+  expect(announced()).toBe('1 of 1: Arrow “yes”');
 });
 
 test('says the text of a shape', () => {

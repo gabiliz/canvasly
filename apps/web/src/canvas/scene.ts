@@ -1,7 +1,8 @@
 import type { CanvasElement } from '@canvasly/shared';
 import RBush from 'rbush';
+import { arrowLabel, boundsWithText } from './arrow-label.ts';
 import { resolveArrow } from './bindings.ts';
-import { boxCenter, elementBounds, hitsElement, isShape, textOf } from './elements.ts';
+import { boxCenter, hitsElement, isShape, textOf } from './elements.ts';
 import { type Bounds, expandBounds, type Point, rotatePoint, unionBounds } from './geometry.ts';
 import { type CenteredText, type MeasureText, shapeText } from './text.ts';
 
@@ -41,6 +42,9 @@ export class Scene {
   /** For another font, or the same one once it has loaded. */
   setMeasure(measure: MeasureText): void {
     this.#measure = measure;
+    // Their text takes another part of the board now.
+    const labeled = (element: CanvasElement) => element.type === 'arrow' && textOf(element) !== '';
+    this.apply([...this.#sources.values()].filter(labeled));
   }
 
   get size(): number {
@@ -110,7 +114,7 @@ export class Scene {
         source.type === 'arrow'
           ? resolveArrow(source, (target) => this.#sources.get(target))
           : source;
-      const entry = { ...elementBounds(element), element };
+      const entry = { ...boundsWithText(element, this.#measure), element };
       this.#entries.set(id, entry);
       if (this.#indexed) this.#index.insert(entry);
     }
@@ -192,14 +196,16 @@ export class Scene {
   }
 }
 
-/** The text of a shape counts as part of it, also where the shape has no fill. */
+/** Text counts as part of its shape or arrow, also without a fill and next to the line. */
 function hitsText(
   element: CanvasElement,
   point: Point,
   tolerance: number,
   measure: MeasureText,
 ): boolean {
-  if (!isShape(element) || element.fill !== 'none' || textOf(element) === '') return false;
+  if (textOf(element) === '') return false;
+  if (element.type === 'arrow') return isInText(arrowLabel(element, measure), point, tolerance);
+  if (!isShape(element) || element.fill !== 'none') return false;
   const local = rotatePoint(point, boxCenter(element), -element.rotation);
   // What is cut at the outline cannot be seen.
   return (

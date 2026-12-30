@@ -1,5 +1,5 @@
 /** How new elements look, and how to change the look of the ones on the board. */
-import type { CanvasElement, LookName } from '@canvasly/shared';
+import type { ArrowElement, CanvasElement, LookName } from '@canvasly/shared';
 import { CODE_SIZE } from './code.ts';
 import {
   type Head,
@@ -56,11 +56,12 @@ export interface LookColors {
 type LookFill = Pick<LookColors, 'lookFill'>;
 type LookStroke = Pick<LookColors, 'lookStroke'>;
 
-/** Of a shape, which has them once someone chose one for the text in it. */
+/** Of a shape or an arrow, which has them once someone chose one for the text in it. */
 type WritingStyle = Partial<Pick<ElementStyle, 'color' | 'fontSize'>>;
 
 type ShapeStyle = Styled<'fill' | 'stroke' | 'strokeWidth' | 'dash'> & WritingStyle & LookColors;
 type ArrowStyle = Styled<'stroke' | 'strokeWidth' | 'dash' | 'bend' | 'startHead' | 'endHead'> &
+  WritingStyle &
   LookStroke;
 
 /** What each tool draws with, which is what was last chosen for it. See `toolStyle` for arrows. */
@@ -125,7 +126,13 @@ export function styleKeys(tool: ShapeTool): readonly StyleKey[] {
 
 const WRITING_KEYS: readonly StyleKey[] = ['color', 'fontSize'];
 /** They can have text, which is something to choose about only once it is there. */
-const WRITABLE: ReadonlySet<ShapeTool> = new Set(['rectangle', 'diamond', 'ellipse']);
+const WRITABLE: ReadonlySet<ShapeTool> = new Set([
+  'rectangle',
+  'diamond',
+  'ellipse',
+  'arrow',
+  'line',
+]);
 
 /**
  * What a tool draws with now. The heads chosen for a selected element can turn an arrow into a line
@@ -172,6 +179,7 @@ function ownStyleOf(element: CanvasElement): Partial<Record<StyleKey, unknown>> 
         bend: hasPoints(element) ? undefined : (element.bend ?? 0),
         startHead: headOf(element, 'start'),
         endHead: headOf(element, 'end'),
+        ...writingStyleOf(element),
       };
     default:
       return {
@@ -185,7 +193,7 @@ function ownStyleOf(element: CanvasElement): Partial<Record<StyleKey, unknown>> 
 }
 
 /** Nothing without a text, so that nobody is asked about its color and its size. */
-function writingStyleOf(element: ShapeElement): Partial<Record<StyleKey, unknown>> {
+function writingStyleOf(element: ShapeElement | ArrowElement): Partial<Record<StyleKey, unknown>> {
   if (textOf(element) === '') return {};
   return { color: element.color ?? 'auto', fontSize: textSizeOf(element) };
 }

@@ -1,5 +1,5 @@
 import type { CanvasElement } from '@canvasly/shared';
-import { isBox, isDiamond, isHighlighter, isLine, isShape, textOf } from './elements.ts';
+import { isBox, isDiamond, isHighlighter, isLine, keepsWithoutText, textOf } from './elements.ts';
 
 const NAMES: Record<CanvasElement['type'], string> = {
   rectangle: 'Rectangle',
@@ -20,7 +20,7 @@ export function describeElement(element: CanvasElement, elements: Elements): str
   if (isBox(element)) return nameWithText(element);
   const from = describeEnd(element.startBinding, elements);
   const to = describeEnd(element.endBinding, elements);
-  return `${nameOf(element)}${from && ` from ${from}`}${to && ` to ${to}`}`;
+  return `${nameWithText(element)}${from && ` from ${from}`}${to && ` to ${to}`}`;
 }
 
 function describeEnd(id: string | null, elements: Elements): string {
@@ -39,8 +39,9 @@ function nameOf(element: CanvasElement): string {
 function nameWithText(element: CanvasElement, maxLength = Number.POSITIVE_INFINITY): string {
   const name = nameOf(element);
   const text = textOf(element).trim().replace(/\s+/g, ' ');
-  // Most shapes have no text, and that is not worth saying.
-  if (text === '') return isShape(element) || !('text' in element) ? name : `${name}, empty`;
+  // Most shapes and arrows have no text, and that is not worth saying.
+  if (text === '')
+    return keepsWithoutText(element) || !('text' in element) ? name : `${name}, empty`;
   return `${name} “${text.length > maxLength ? `${text.slice(0, maxLength)}…` : text}”`;
 }
 

@@ -1,5 +1,6 @@
 import type { CanvasElement } from '@canvasly/shared';
 import { createStore } from 'zustand/vanilla';
+import { boundsWithText } from './arrow-label.ts';
 import { releaseBindings } from './bindings.ts';
 import {
   BOARD_FILE_EXTENSION,
@@ -12,7 +13,6 @@ import { MIN_ZOOM } from './camera.ts';
 import { CODE_LINE_HEIGHT, codeFont, prepareCode } from './code.ts';
 import { boardText } from './colors.ts';
 import { countElements } from './element-labels.ts';
-import { elementBounds } from './elements.ts';
 import type { CanvasEngine } from './engine.ts';
 import { toSvg } from './export-svg.ts';
 import { embeddedFont, loadFont } from './fonts.ts';
@@ -260,7 +260,10 @@ async function createFile(
 function exportBounds(elements: readonly CanvasElement[], measure: MeasureText): Bounds {
   const painted = elements.map((element) =>
     // Its size comes from the fonts of whoever wrote it, and it is drawn with the ones here.
-    elementBounds(element.type === 'text' ? withText(element, element.text, measure) : element),
+    boundsWithText(
+      element.type === 'text' ? withText(element, element.text, measure) : element,
+      measure,
+    ),
   );
   // There is at least one element.
   return expandBounds(unionBounds(painted) as Bounds, MARGIN);

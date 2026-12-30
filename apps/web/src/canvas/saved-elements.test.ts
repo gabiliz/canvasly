@@ -21,6 +21,7 @@ const OPTIONS: [CanvasElement, Record<string, unknown>][] = [
   [sticky, { lookFill: 'none' }],
   [rectangle, { text: 'Login', color: 'auto', fontSize: 28 }],
   [ellipse, { text: '', color: '#dc2626' }],
+  [arrow, { text: 'yes', color: '#dc2626', fontSize: 14 }],
   [ellipse, { opacity: 0.1, groupId: null, locked: false }],
   [sticky, { fontSize: 32, opacity: 1 }],
   [arrow, { startHead: 'dot', endHead: 'none', opacity: 0.5, lookStroke: arrow.stroke }],
@@ -46,6 +47,7 @@ test.each([
   [sticky, { fontSize: -1 }],
   [rectangle, { text: ['rich'], color: 'rainbow', fontSize: 0 }],
   [ellipse, { text: 'x'.repeat(10_001) }],
+  [arrow, { text: null, color: 7, fontSize: 'large' }],
   [arrow, { startHead: 'heart', endHead: 'heart' }],
 ])('a value that this version does not know leaves the element: %o %o', (element, options) => {
   const { board, map } = saved({ ...element, ...options });

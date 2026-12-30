@@ -1,4 +1,12 @@
-import type { BoardSettings, CanvasElement, CodeElement } from '@canvasly/shared';
+import type { ArrowElement, BoardSettings, CanvasElement, CodeElement } from '@canvasly/shared';
+import {
+  aroundLine,
+  arrowLabel,
+  boundsWithText,
+  labelGap,
+  traceAround,
+  traceBounds,
+} from './arrow-label.ts';
 import { type Camera, visibleBounds, worldToScreen } from './camera.ts';
 import { CODE_LINE_HEIGHT, codeFont, codePadding, linesOfCode } from './code.ts';
 import { type CodeTheme, codeTheme } from './code-themes.ts';
@@ -147,30 +155,10 @@ function paint(
       if (!hideText && textOf(element) !== '') drawShapeText(context, element, style);
       break;
     case 'arrow':
-      if (style.look.sketch) {
-        strokeLine(context, element, element.dash, sketchPath(element, style.look));
-        if (hasOpenHead(element)) strokeLine(context, element, 'solid', sketchedOpenHeads(element));
-        if (hasFilledHead(element)) {
-          context.fillStyle = element.stroke;
-          context.fill(sketchedFilledHeads(element));
-        }
-        break;
-      }
-      context.beginPath();
-      traceArrowLine(context, element);
-      // A dashed head would not look like one.
-      if (isDashed(element)) {
-        strokeLine(context, element);
-        context.beginPath();
-      }
-      traceOpenHeads(context, element);
-      strokeLine(context, element, 'solid');
-      if (hasFilledHead(element)) {
-        context.beginPath();
-        traceFilledHeads(context, element);
-        context.fillStyle = element.stroke;
-        context.fill();
-      }
+      drawArrow(context, element, style);
+      if (hideText || textOf(element) === '') break;
+      context.fillStyle = textColorOf(element, style.textColor);
+      drawCentered(context, arrowLabel(element, style.measure), style.fontFamily);
       break;
     case 'freehand':
       context.fillStyle = element.stroke;
@@ -219,6 +207,53 @@ function paint(
   }
 }
 
+function drawArrow(context: Context2D, element: ArrowElement, style: SceneStyle): void {
+  // Only the line stops at the text. The heads are always whole.
+  const gap = labelGap(element, style.measure);
+  if (style.look.sketch) {
+    const line = sketchPath(element, style.look);
+    if (gap) clipAround(context, element, gap, style.measure);
+    strokeLine(context, element, element.dash, line);
+    if (gap) context.restore();
+    if (hasOpenHead(element)) strokeLine(context, element, 'solid', sketchedOpenHeads(element));
+    if (hasFilledHead(element)) {
+      context.fillStyle = element.stroke;
+      context.fill(sketchedFilledHeads(element));
+    }
+    return;
+  }
+  if (gap) clipAround(context, element, gap, style.measure);
+  context.beginPath();
+  traceArrowLine(context, element);
+  // A dashed head would not look like one.
+  if (gap || isDashed(element)) {
+    strokeLine(context, element);
+    context.beginPath();
+  }
+  if (gap) context.restore();
+  traceOpenHeads(context, element);
+  strokeLine(context, element, 'solid');
+  if (hasFilledHead(element)) {
+    context.beginPath();
+    traceFilledHeads(context, element);
+    context.fillStyle = element.stroke;
+    context.fill();
+  }
+}
+
+/** Until `restore`, nothing is painted where the text goes, so what is behind it still shows. */
+function clipAround(
+  context: Context2D,
+  arrow: ArrowElement,
+  gap: Bounds,
+  measure: MeasureText,
+): void {
+  context.save();
+  context.beginPath();
+  traceAround(context, aroundLine(arrow, measure), gap);
+  context.clip('evenodd');
+}
+
 function drawShapeText(context: Context2D, element: ShapeElement, style: SceneStyle): void {
   const text = shapeText(element, style.measure);
   const lines = visibleLines(element, text);
@@ -230,15 +265,13 @@ function drawShapeText(context: Context2D, element: ShapeElement, style: SceneSt
     context.clip();
   }
   context.fillStyle = textColorOf(element, style.textColor);
-  drawCentered(context, lines, text, style.fontFamily);
+  drawCentered(context, { ...text, lines }, style.fontFamily);
   if (text.isCut) context.restore();
 }
 
 function drawCentered(
   context: Context2D,
-  lines: readonly string[],
-  /** The middle of every line, and the top of the first one. */
-  { x, y, fontSize }: CenteredText,
+  { lines, x, y, fontSize }: CenteredText,
   fontFamily: string,
 ): void {
   context.textAlign = 'center';
@@ -333,7 +366,7 @@ function isPaintedOnce(element: CanvasElement, look: Look, editingId: string | n
     case 'ellipse':
       return element.fill === 'none' && (textOf(element) === '' || element.id === editingId);
     case 'arrow':
-      if (hasFilledHead(element)) return false;
+      if (hasFilledHead(element) || textOf(element) !== '') return false;
       return !hasOpenHead(element) || !(look.sketch || isDashed(element));
     case 'freehand':
       return true;
@@ -508,7 +541,10 @@ function areaOf(
 }
 
 function paintedBounds(element: CanvasElement, measure: MeasureText): Bounds {
-  const bounds = elementBounds(element);
+  const bounds = boundsWithText(element, measure);
+  // Letters reach out of their box.
+  if (element.type === 'arrow' && textOf(element) !== '')
+    return expandBounds(bounds, Math.max(SKETCH_MARGIN, textSizeOf(element) / 2));
   if (element.type !== 'text' && element.type !== 'code')
     return expandBounds(bounds, SKETCH_MARGIN);
   // The font of whoever wrote it can be narrower than the one here, and letters reach out of a line.
@@ -630,6 +666,7 @@ export interface OverlayStyle {
   readonly guide: string;
   readonly handleFill: string;
   readonly look: Look;
+  readonly measure: MeasureText;
 }
 
 const ROUND_HANDLES: ReadonlySet<Handle> = new Set(['rotate', 'start', 'end']);
@@ -646,13 +683,28 @@ export function drawOverlay(
   const toScreen = (point: Point) => worldToScreen(camera, point);
 
   if (model.highlighted) {
+    const { highlighted } = model;
+    const gap = labelGap(highlighted, style.measure);
     context.save();
     setWorldUnits(surface, camera);
-    if (isBox(model.highlighted)) rotateContext(context, model.highlighted);
+    if (isBox(highlighted)) rotateContext(context, highlighted);
     context.strokeStyle = style.accent;
-    context.lineWidth = strokeWidthOf(model.highlighted) + 2 / camera.zoom;
-    context.beginPath();
-    tracePath(context, model.highlighted, style.look);
+    context.lineWidth = strokeWidthOf(highlighted) + 2 / camera.zoom;
+    if (gap && highlighted.type === 'arrow') {
+      clipAround(context, highlighted, gap, style.measure);
+      context.beginPath();
+      traceArrowLine(context, highlighted);
+      context.stroke();
+      context.restore();
+      context.beginPath();
+      traceOpenHeads(context, highlighted);
+      traceFilledHeads(context, highlighted);
+      // Around the text, because the arrow can be so short that nothing else of it shows.
+      traceBounds(context, gap);
+    } else {
+      context.beginPath();
+      tracePath(context, highlighted, style.look);
+    }
     context.stroke();
     context.restore();
   }
@@ -663,17 +715,26 @@ export function drawOverlay(
   context.beginPath();
   for (const element of model.selected) {
     if (isBox(element)) tracePolygon(context, boxCorners(element).map(toScreen));
-    else {
-      arrowPoints(element).forEach((point, index) => {
-        const { x, y } = toScreen(point);
-        if (index === 0) context.moveTo(x, y);
-        else context.lineTo(x, y);
-      });
-    }
+    else if (textOf(element) === '') tracePoints(context, arrowPoints(element).map(toScreen));
   }
   if (model.frame && model.selected.length > 1)
     tracePolygon(context, boxCorners(model.frame).map(toScreen));
   if (model.selected.length > 0) context.stroke();
+  // Each of these has its own gap, so they cannot be in the same path.
+  for (const element of model.selected) {
+    const gap = labelGap(element, style.measure);
+    if (!gap || element.type !== 'arrow') continue;
+    context.save();
+    setWorldUnits(surface, camera);
+    clipAround(context, element, gap, style.measure);
+    context.lineWidth = 1 / camera.zoom;
+    context.beginPath();
+    tracePoints(context, arrowPoints(element));
+    context.stroke();
+    // The clip, and then the units of the board.
+    context.restore();
+    context.restore();
+  }
 
   context.lineWidth = 1.5;
   for (const { handle, screen } of model.handles) {
@@ -732,6 +793,13 @@ function rotateContext(context: Context2D, box: Box): void {
   context.translate(x, y);
   context.rotate(box.rotation);
   context.translate(-x, -y);
+}
+
+function tracePoints(context: Context2D, points: readonly Point[]): void {
+  points.forEach(({ x, y }, index) => {
+    if (index === 0) context.moveTo(x, y);
+    else context.lineTo(x, y);
+  });
 }
 
 /**

@@ -1,4 +1,5 @@
 import {
+  type ArrowElement,
   type CanvasElement,
   type EllipseElement,
   elementSchema,
@@ -9,19 +10,20 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { z } from 'zod';
 import { stubCanvas } from '../test-canvas.ts';
-import { ellipse, rectangle, sticky } from '../test-elements.ts';
+import { arrow, ellipse, rectangle, sticky } from '../test-elements.ts';
+import { labelGap } from './arrow-label.ts';
 import { BoardDocument } from './document.ts';
 import { describeElement } from './element-labels.ts';
 import { boxCorners, type ShapeElement } from './elements.ts';
 import { CanvasEngine } from './engine.ts';
 import { toSvg } from './export-svg.ts';
 import type { Size } from './geometry.ts';
-import { drawScene } from './renderer.ts';
+import { drawOverlay, drawScene } from './renderer.ts';
 import { Scene } from './scene.ts';
 import { withStyle } from './styles.ts';
 import { type MeasureText, shapeText, textArea, visibleLines, withText } from './text.ts';
 
-/** Text in shapes, through everything that it meets. */
+/** Text in shapes and on arrows, through everything that it meets. */
 
 /** Every character is as wide as half of the size, which is 10 for the usual one. */
 const measure: MeasureText = (line, fontSize) => (line.length * fontSize) / 2;
@@ -33,6 +35,13 @@ const SHAPES: [string, ShapeElement][] = [
   ['ellipse', oval],
   ['diamond', diamond],
 ];
+/** Its middle is at 150, 200. */
+const line: ArrowElement = {
+  ...arrow,
+  id: 'line',
+  start: { x: 0, y: 200 },
+  end: { x: 300, y: 200 },
+};
 const LONG = 'one two three four five six seven eight nine ten eleven twelve';
 
 const isInside = (shape: ShapeElement, x: number, y: number) => {
@@ -188,6 +197,9 @@ function paintedLines(elements: CanvasElement[], sketch = false) {
   );
   getContext.mockRestore();
   vi.unstubAllGlobals();
+  expect(calls.filter(([name]) => name === 'save')).toHaveLength(
+    calls.filter(([name]) => name === 'restore').length,
+  );
   // Whatever is painted next is not centered.
   expect(state.textAlign).toBe('start');
   const count = (name: string) => calls.filter(([each]) => each === name).length;
@@ -195,8 +207,10 @@ function paintedLines(elements: CanvasElement[], sketch = false) {
 }
 
 function exportedLines(elements: CanvasElement[], sketch = false) {
+  const everywhere = { minX: -5_000, minY: -5_000, maxX: 5_000, maxY: 5_000 };
   const svg = toSvg(
-    elements,
+    // With the arrows between their shapes, as the engine gives them.
+    new Scene(elements, measure).query(everywhere),
     { minX: -500, minY: -500, maxX: 1_500, maxY: 1_500 },
     {
       fontFamily: 'sans-serif',
@@ -235,6 +249,14 @@ describe('on the canvas and in an SVG', () => {
     ['a color of its own', [{ ...box, text: 'Hello', color: '#dc2626' }]],
     ['without a fill', [{ ...box, fill: 'none', text: 'Hello' }]],
     ['a dark fill', [{ ...box, fill: '#1f2937', text: 'Hello' }]],
+    ['an arrow', [{ ...line, text: LONG }]],
+    ['a curved arrow with another size', [{ ...line, bend: 0.4, text: 'yes\nno', fontSize: 28 }]],
+    [
+      'an arrow with points',
+      [{ ...line, points: [{ x: 40, y: 90 }], text: 'yes', color: '#dc2626' }],
+    ],
+    ['a see-through arrow', [{ ...line, text: 'yes', opacity: 0.5, dash: 'dashed' }]],
+    ['an attached arrow', [box, { ...line, startBinding: 'box', text: 'yes' }]],
     [
       'several, and a note',
       [
@@ -603,6 +625,274 @@ describe('another font', () => {
   });
 });
 
+describe('the line of an arrow', () => {
+  const labeled: ArrowElement = { ...line, text: 'yes' };
+  /** From the gap of 6 around the 30 × 25 of the text. */
+  const HOLE = { x: 129, y: 181.5, width: 42, height: 37 };
+
+  test('without text, nothing is different', () => {
+    for (const each of [line, { ...line, dash: 'dashed' }, { ...line, endHead: 'dot' }] as const)
+      for (const more of [{ text: '' }, { text: undefined }, { fontSize: 36, color: '#dc2626' }])
+        for (const sketch of [false, true]) {
+          const changed = { ...each, ...more } as ArrowElement;
+          expect(paintedLines([changed], sketch).calls).toEqual(paintedLines([each], sketch).calls);
+          expect(exportedLines([changed], sketch).root.outerHTML).toBe(
+            exportedLines([each], sketch).root.outerHTML,
+          );
+        }
+  });
+
+  test('stops around the text, and nothing is painted or erased there', () => {
+    for (const sketch of [false, true]) {
+      const { calls, count } = paintedLines([labeled], sketch);
+      const names = calls.map(([name]) => name);
+      expect(count('clip')).toBe(1);
+      expect(calls).toContainEqual(['clip', 'evenodd']);
+      const [outside, hole, ...others] = calls.filter(([name]) => name === 'rect');
+      expect(others).toEqual([]);
+      expect(hole).toEqual(['rect', ...Object.values(HOLE)]);
+      // Between the two is all of the line, or some of it would be missing.
+      const [, x, y, width, height] = outside as [string, number, number, number, number];
+      expect(x).toBeLessThan(-10);
+      expect(y).toBeLessThan(HOLE.y - 10);
+      expect(x + width).toBeGreaterThan(310);
+      expect(y + height).toBeGreaterThan(HOLE.y + HOLE.height + 10);
+      // One of the lines is clipped, and the head comes after that.
+      const [clip, restore] = [names.indexOf('clip'), names.lastIndexOf('restore')];
+      const strokes = names.flatMap((name, index) => (name === 'stroke' ? [index] : []));
+      expect(strokes.filter((index) => index > clip && index < restore)).toHaveLength(1);
+      expect(strokes.filter((index) => index > restore)).toHaveLength(1);
+      expect(count('clearRect')).toBe(1);
+      expect(count('fillRect')).toBe(0);
+    }
+  });
+
+  test('in an SVG, only the line has the clip', () => {
+    for (const endHead of ['arrow', 'triangle', 'dot', 'bar'] as const)
+      for (const sketch of [false, true]) {
+        const { root } = exportedLines([{ ...labeled, endHead }], sketch);
+        const clip = root.querySelector('clipPath');
+        const area = clip?.querySelector('path');
+        expect(area?.getAttribute('clip-rule')).toBe('evenodd');
+        expect(area?.getAttribute('d')).toContain('M129 181.5L171 181.5L171 218.5L129 218.5Z');
+        const paths = [...root.querySelectorAll('g > path')];
+        expect(paths).toHaveLength(2);
+        expect(paths.map((path) => path.getAttribute('clip-path'))).toEqual([
+          `url(#${clip?.id})`,
+          null,
+        ]);
+        expect(root.querySelector('text')?.closest('[clip-path]')).toBeNull();
+      }
+  });
+
+  test('two arrows do not share a clip', () => {
+    const { root } = exportedLines([labeled, { ...labeled, id: 'other', z: 1, bend: 0.2 }]);
+    const ids = [...root.querySelectorAll('clipPath')].map(({ id }) => id);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  test('is all of what an arrow and its text fade as', () => {
+    const faded = { ...line, opacity: 0.5 };
+    expect(paintedLines([faded]).count('drawImage')).toBe(0);
+    expect(paintedLines([{ ...faded, text: 'yes' }]).count('drawImage')).toBe(1);
+  });
+
+  test('is outlined without crossing the letters, also when it is selected', () => {
+    const context = Object.assign(stubCanvas({ width: 800, height: 600 }), {});
+    const model = { frame: null, handles: [], point: null, marquee: null, guides: [] };
+    const draw = (highlighted: CanvasElement | null, selected: CanvasElement[]) => {
+      context.clip.mockClear();
+      drawOverlay(
+        { context: context as never, size: { width: 800, height: 600 }, pixelRatio: 1 },
+        { ...model, highlighted, selected },
+        { x: 0, y: 0, zoom: 1 },
+        {
+          accent: '#0000ff',
+          guide: '#ff0000',
+          handleFill: '#ffffff',
+          look: { sketch: false, radius: 0, codeRadius: 0 },
+          measure,
+        },
+      );
+      // Or the handles, which come later, would be in another place.
+      expect(context.restore.mock.calls).toHaveLength(context.save.mock.calls.length);
+      return context.clip.mock.calls;
+    };
+    expect(draw(line, [line, box])).toEqual([]);
+    expect(draw(labeled, [])).toEqual([['evenodd']]);
+    expect(draw(null, [labeled, line, { ...labeled, id: 'other' }])).toHaveLength(2);
+  });
+});
+
+describe('writing on an arrow', () => {
+  const two: CanvasElement[] = [
+    { ...box, width: 100 },
+    { ...oval, x: 300, width: 100, z: 1 },
+  ];
+  /** In the document, its ends are not where its shapes are. */
+  const attached: ArrowElement = {
+    ...line,
+    z: 2,
+    start: { x: 1, y: 2 },
+    end: { x: 3, y: 4 },
+    startBinding: 'box',
+    endBinding: 'oval',
+  };
+
+  test('a double click and Enter open it, and only the text is written', () => {
+    const { board, editing, engine, saved, selection, send } = open([...two, attached]);
+    send('dblclick', 200, 50);
+    expect(editing()?.id).toBe('line');
+    engine.updateText('yes');
+    // It stays between its shapes while the text is typed.
+    expect(engine.elementOnScreen('line')).toMatchObject({ start: { y: 50 }, end: { y: 50 } });
+    engine.finishEditing();
+    expect(saved('line')).toEqual({ ...attached, text: 'yes' });
+    expect(selection()).toEqual(['line']);
+    engine.undo();
+    expect(saved('line')).toEqual(attached);
+    expect(board.canUndo).toBe(false);
+    engine.editSelection();
+    expect(editing()?.id).toBe('line');
+  });
+
+  test('a double click where a new point can be made opens it, and on a point removes that', () => {
+    const { editing, engine, saved, send } = open([{ ...line, points: [{ x: 150, y: 250 }] }]);
+    engine.select(['line']);
+    send('dblclick', 150, 250);
+    expect(editing()).toBeNull();
+    expect(saved('line').points).toEqual([]);
+    send('dblclick', 150, 200);
+    expect(editing()?.id).toBe('line');
+  });
+
+  test('the handle under the text still bends the arrow, and is not drawn on the letters', async () => {
+    const { context, drag, engine, saved } = open([line]);
+    const handles = async () => {
+      context.arc.mockClear();
+      engine.select(['line']);
+      await new Promise(requestAnimationFrame);
+      return context.arc.mock.calls.map(([x]) => x);
+    };
+    expect(await handles()).toEqual([150, 0, 300]);
+    engine.editSelection();
+    engine.updateText('yes');
+    engine.finishEditing();
+    expect(await handles()).toEqual([0, 300]);
+    drag([150, 200], [150, 260]);
+    expect(saved('line').points ?? saved('line').bend).toBeTruthy();
+    expect(saved('line')).toMatchObject({ text: 'yes', start: line.start, end: line.end });
+  });
+
+  test('not for locked ones or viewers, and drawing one does not open it', () => {
+    for (const [element, readOnly] of [
+      [{ ...line, locked: true }, false],
+      [line, true],
+    ] as const) {
+      const { editing, engine, send } = open([element], readOnly);
+      send('dblclick', 50, 200);
+      engine.select(['line']);
+      engine.editSelection();
+      engine.editElement('line');
+      expect(editing()).toBeNull();
+    }
+    const { board, drag, editing, engine } = open([]);
+    engine.setTool('arrow');
+    drag([10, 10], [200, 100]);
+    expect(board.elements.size).toBe(1);
+    expect(editing()).toBeNull();
+  });
+
+  test('closing it without typing writes nothing, and an empty text does not delete it', () => {
+    const { board, doc, engine, saved, write } = open([...two, attached]);
+    const before = Y.encodeStateAsUpdate(doc);
+    engine.editElement('line');
+    engine.finishEditing();
+    write('line', '  ');
+    expect(Y.encodeStateAsUpdate(doc)).toEqual(before);
+    expect(board.canUndo).toBe(false);
+    write('line', 'yes');
+    write('line', ' ');
+    expect(saved('line')).toEqual({ ...attached, text: '' });
+  });
+
+  test('the text follows when only the shapes move, on screen and for who writes it', () => {
+    const { engine, other, saved } = open([...two, attached]);
+    engine.editElement('line');
+    engine.updateText('yes');
+    const gap = () =>
+      labelGap(
+        engine.elementOnScreen('line') as ArrowElement,
+        engine.store.getState().font.measure,
+      );
+    const before = gap();
+    other((theirs) => theirs.change(two.map((each) => ({ ...each, y: 200 }) as CanvasElement)));
+    expect(gap()?.minY).toBeCloseTo((before?.minY ?? 0) + 200);
+    engine.finishEditing();
+    expect(saved('line')).toEqual({ ...attached, text: 'yes' });
+    // The index has the new place too.
+    expect(engine.elementsInView.map(({ id }) => id)).toContain('line');
+  });
+
+  test('its text can be clicked, dragged and erased where it is wider than the line', () => {
+    const short = { ...line, end: { x: 10, y: 200 }, text: 'a long text' };
+    const { board, drag, engine, saved, selection } = open([short]);
+    drag([55, 200], [65, 230]);
+    expect(selection()).toEqual(['line']);
+    expect(saved('line')).toMatchObject({ start: { x: 10, y: 230 }, end: { x: 20, y: 230 } });
+    engine.setTool('eraser');
+    drag([60, 260], [60, 225]);
+    expect(board.elements.size).toBe(0);
+  });
+
+  test('it is found next to the line in the font that the board has now', () => {
+    const labeled = { ...line, end: { x: 10, y: 200 }, text: 'a long text' };
+    const scene = new Scene([labeled, box], () => 1);
+    const found = () => scene.hitTest({ x: 100, y: 200 })?.id;
+    expect(found()).toBeUndefined();
+    scene.setMeasure(() => 200);
+    expect(found()).toBe('line');
+    expect(scene.query({ minX: 95, minY: 195, maxX: 100, maxY: 200 })).toHaveLength(1);
+  });
+
+  test('another font writes nothing to it, and a look keeps its text', () => {
+    const labeled = { ...line, text: LONG, color: '#dc2626', fontSize: 28 };
+    const { engine, saved } = open([labeled]);
+    engine.changeSettings({ font: 'hand' });
+    expect(saved('line')).toEqual(labeled);
+    engine.changeSettings({ look: 'chalk' });
+    expect(saved('line')).toMatchObject({ text: LONG, color: '#dc2626', fontSize: 28 });
+  });
+
+  test('what was chosen for its text is for the next arrow, and not for one without', () => {
+    const { board, engine, saved } = open([
+      { ...line, text: 'yes' },
+      { ...line, id: 'plain', z: 1 },
+    ]);
+    engine.selectAll();
+    engine.setStyle({ fontSize: 28, color: '#dc2626' });
+    expect(saved('line')).toMatchObject({ fontSize: 28, color: '#dc2626' });
+    expect(saved('plain')).toEqual({ ...line, id: 'plain', z: 1 });
+    engine.setTool('arrow');
+    engine.addInMiddle();
+    const next = [...board.elements.values()].at(-1);
+    expect(next).toMatchObject({ type: 'arrow', fontSize: 28, color: '#dc2626' });
+  });
+});
+
+test('a screen reader says the text of an arrow before what it connects', () => {
+  const elements = new Map<string, CanvasElement>([
+    ['box', { ...box, text: 'Login' }],
+    ['oval', oval],
+  ]);
+  const say = (more: object) =>
+    describeElement({ ...line, startBinding: 'box', endBinding: 'oval', ...more }, elements);
+  expect(say({ text: 'yes' })).toBe('Arrow “yes” from rectangle “Login” to ellipse');
+  for (const text of [undefined, '', ' '])
+    expect(say({ text })).toBe('Arrow from rectangle “Login” to ellipse');
+  expect(say({ text: 'yes', endHead: 'none' })).toContain('Line “yes” from');
+});
+
 test('a screen reader says the text of a shape, and nothing about one that is empty', () => {
   const say = (more: object) => describeElement({ ...box, ...more }, new Map());
   expect(say({ text: ' Log\nin ' })).toBe('Rectangle “Log in”');
@@ -637,7 +927,7 @@ describe('old boards and old tabs', () => {
       const shared = await original<typeof import('@canvasly/shared')>();
       const schemas = shared.elementSchema.options.map((schema) => {
         const { text, color, fontSize, ...older } = schema.unwrap().shape as z.ZodRawShape;
-        const isWritable = ['rectangle', 'ellipse'].some(
+        const isWritable = ['rectangle', 'ellipse', 'arrow'].some(
           (type) => older.type instanceof z.ZodLiteral && older.type.value === type,
         );
         if (isWritable && !(text && color && fontSize)) throw new Error('Nothing to leave out');

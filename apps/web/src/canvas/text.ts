@@ -30,7 +30,7 @@ export function textColorOf(element: ColoredText, boardText: string): string {
   return 'fill' in element && element.fill !== 'none' ? readableOn(element.fill) : boardText;
 }
 
-/** A note from before there was a choice has none, and neither has a shape without text. */
+/** A note from before there was a choice has none, and neither has a shape or an arrow without text. */
 export function textSizeOf({ fontSize = TEXT_SIZE }: EditableElement): number {
   return fontSize;
 }
@@ -209,7 +209,7 @@ export function visibleLines(shape: ShapeElement, text: ShapeText): readonly str
 }
 
 /** Not with `Math.max(...)`, which has a limit on how many it takes. */
-function widthOf(lines: readonly string[], measure: (line: string) => number): number {
+export function widthOf(lines: readonly string[], measure: (line: string) => number): number {
   return lines.reduce((widest, line) => Math.max(widest, measure(line)), 0);
 }
 
@@ -238,6 +238,8 @@ export function withText<T extends EditableElement>(
 ): T {
   const next: EditableElement = { ...element, text };
   if (isShape(next)) return withShapeText(next, text, measure) as T;
+  // The middle of an arrow has room for any text.
+  if (next.type === 'arrow') return next as T;
   if (next.type === 'code') {
     const { width, height } = codeBoxSize(text, next.fontSize);
     return growFromTopLeft(next, width, height) as T;

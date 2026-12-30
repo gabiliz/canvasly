@@ -154,6 +154,8 @@ export const arrowSchema = z
      * only one end is attached to. When there are any, `bend` does not count.
      */
     points: z.array(pointSchema).max(200).readonly().optional(),
+    /** In the middle of the arrow. Where that is, and where its lines break, is not saved. */
+    ...writing,
   })
   .readonly();
 

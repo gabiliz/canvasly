@@ -2,7 +2,7 @@ import type { CanvasElement } from '@canvasly/shared';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { stubCanvas } from '../test-canvas.ts';
-import { rectangle, sticky, text } from '../test-elements.ts';
+import { arrow, rectangle, sticky, text } from '../test-elements.ts';
 import { BoardDocument } from './document.ts';
 import { CanvasEngine } from './engine.ts';
 import { excerptOf, FOLLOW_INTERVAL, foldText, TextSearch } from './find-text.ts';
@@ -98,16 +98,19 @@ test('looks in texts, notes and code, in the order of the list of elements', () 
   expect(state()).toMatchObject({ results: [], current: null });
 });
 
-test('finds the text of a shape, and forgets it when the text goes away', () => {
-  const box = { ...rectangle, text: 'Login' };
-  const { search, state, other, outline } = open([box, { ...rectangle, id: 'empty', x: 200 }]);
-  search.find('login');
-  expect(state().results).toEqual(['rectangle']);
-  expect(outline).toHaveBeenLastCalledWith('rectangle');
-  other((theirs) => theirs.change([{ ...box, text: '' }]));
-  expect(state()).toMatchObject({ results: [], current: null });
-  expect(outline).toHaveBeenLastCalledWith(null);
-});
+test.each([rectangle, arrow])(
+  'finds the text of a $type, and forgets it when it goes away',
+  (element) => {
+    const box = { ...element, text: 'Login' };
+    const { search, state, other, outline } = open([box, { ...rectangle, id: 'empty', x: 200 }]);
+    search.find('login');
+    expect(state().results).toEqual([box.id]);
+    expect(outline).toHaveBeenLastCalledWith(box.id);
+    other((theirs) => theirs.change([{ ...box, text: '' }]));
+    expect(state()).toMatchObject({ results: [], current: null });
+    expect(outline).toHaveBeenLastCalledWith(null);
+  },
+);
 
 test('goes to the next and the previous one, around the end', () => {
   const { search, state } = open([note('a', 0, 0), note('b', 200, 0), note('c', 400, 0)]);

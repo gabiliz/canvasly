@@ -1,10 +1,12 @@
-import type { CSSProperties, KeyboardEvent } from 'react';
+import type { ArrowElement } from '@canvasly/shared';
+import { type CSSProperties, type KeyboardEvent, useCallback, useSyncExternalStore } from 'react';
 import { useStore } from 'zustand';
+import { arrowLabel, LABEL_WIDTH } from './arrow-label.ts';
 import { worldToScreen } from './camera.ts';
 import styles from './canvas-view.module.css';
 import { CODE_LINE_HEIGHT, codeFont, codePadding } from './code.ts';
 import { codeTheme } from './code-themes.ts';
-import { boxCenter, isShape, opacityOf, type ShapeElement, textOf } from './elements.ts';
+import { boxCenter, isLine, isShape, opacityOf, type ShapeElement, textOf } from './elements.ts';
 import type { CanvasEngine } from './engine.ts';
 import type { Point } from './geometry.ts';
 import {
@@ -25,8 +27,18 @@ export function TextEditor({ engine }: { engine: CanvasEngine }) {
   if (!element) return null;
   if (isShape(element)) {
     const place = placeInShape(element, font.measure);
-    return <CenteredEditor engine={engine} element={element} font={font} place={place} />;
+    return (
+      <CenteredEditor
+        engine={engine}
+        element={element}
+        label="Shape text"
+        font={font}
+        place={place}
+      />
+    );
   }
+  if (element.type === 'arrow')
+    return <ArrowEditor engine={engine} element={element} font={font} />;
 
   const { width, height, rotation } = element;
   const isSticky = element.type === 'sticky';
@@ -89,6 +101,36 @@ function placeInShape(shape: ShapeElement, measure: MeasureText): Place {
   return { center, rotation: shape.rotation, top: y - center.y, width: lineWidth, height };
 }
 
+/** An attached arrow follows its shapes, which someone else can move while the text is typed. */
+function ArrowEditor({
+  engine,
+  element,
+  font,
+}: {
+  engine: CanvasEngine;
+  element: ArrowElement;
+  font: BoardFont;
+}) {
+  const subscribe = useCallback(
+    (onChange: () => void) => engine.onElementsChange(onChange),
+    [engine],
+  );
+  // The one in the document does not know where its shapes are.
+  const onScreen = useSyncExternalStore(subscribe, () => engine.elementOnScreen(element.id));
+  const arrow = onScreen?.type === 'arrow' ? onScreen : element;
+  const { x, y, height } = arrowLabel(arrow, font.measure);
+  const center = { x, y: y + height / 2 };
+  return (
+    <CenteredEditor
+      engine={engine}
+      element={element}
+      label={isLine(element) ? 'Line text' : 'Arrow text'}
+      font={font}
+      place={{ center, rotation: 0, top: -height / 2, width: LABEL_WIDTH, height }}
+    />
+  );
+}
+
 /**
  * A text field does not center its lines from top to bottom, so it is only as tall as they are, and
  * goes where the canvas starts them.
@@ -96,11 +138,14 @@ function placeInShape(shape: ShapeElement, measure: MeasureText): Place {
 function CenteredEditor({
   engine,
   element,
+  label,
   font,
   place: { center, rotation, top, width, height },
 }: {
   engine: CanvasEngine;
-  element: ShapeElement;
+  element: ShapeElement | ArrowElement;
+  /** For screen readers. */
+  label: string;
   font: BoardFont;
   place: Place;
 }) {
@@ -120,7 +165,7 @@ function CenteredEditor({
         lineHeight: LINE_HEIGHT,
         ...textColors(textColorOf(element, engine.colors.text), opacityOf(element)),
       }}
-      aria-label="Shape text"
+      aria-label={label}
       maxLength={10_000}
       value={textOf(element)}
       onChange={(event) => engine.updateText(event.target.value)}

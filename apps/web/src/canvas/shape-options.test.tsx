@@ -1,4 +1,4 @@
-import type { CanvasElement } from '@canvasly/shared';
+import type { ArrowElement, CanvasElement } from '@canvasly/shared';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -159,6 +159,43 @@ test('a shape has a color and a size for its text only when it has one', () => {
   // Before drawing there is no text yet.
   press('r');
   expect([has('Text'), has('Text size')]).toEqual([false, false]);
+});
+
+test('an arrow has a color and a size for its text only when it has one', () => {
+  const board = setup(arrow);
+  start();
+  const has = (name: string) => screen.queryByRole('group', { name }) !== null;
+  expect([has('Text'), has('Text size')]).toEqual([false, false]);
+  press('Enter');
+  const field = screen.getByRole('textbox', { name: 'Arrow text' });
+  fireEvent.change(field, { target: { value: 'yes' } });
+  fireEvent.keyDown(field, { key: 'Escape' });
+  choose('Text', 'Red');
+  choose('Text size', 'Small');
+  const { color, fontSize, ...rest } = board.elements.get('arrow') as ArrowElement;
+  expect(rest).toEqual({ ...arrow, text: 'yes' });
+  expect(color).toBe('#dc2626');
+  expect(marked('Text size')).toEqual(['Small']);
+  expect(fontSize).toBeLessThan(20);
+});
+
+test('the text field of an attached arrow follows when someone else moves its shape', () => {
+  const box = { ...rectangle, width: 100, height: 100 };
+  const attached = { ...arrow, z: 1, start: { x: 300, y: 50 }, endBinding: 'rectangle' };
+  const board = setup(box, attached);
+  const list = screen.getByRole('listbox');
+  act(() => list.focus());
+  // From the list of elements, where the arrow is the second one.
+  for (const key of ['ArrowDown', 'Enter']) act(() => fireEvent.keyDown(list, { key }));
+  const field = screen.getByRole('textbox', { name: 'Arrow text' });
+  fireEvent.change(field, { target: { value: 'yes' } });
+  const placeOf = () => /translate\((.+?)px, (.+?)px\)/.exec(field.style.transform)?.slice(1);
+  const before = placeOf()?.map(Number) ?? [];
+  act(() => board.change([{ ...box, y: 200 }]));
+  const after = placeOf()?.map(Number) ?? [];
+  expect(after[1]).toBeGreaterThan((before[1] ?? 0) + 50);
+  fireEvent.keyDown(field, { key: 'Escape' });
+  expect(board.elements.get('arrow')).toEqual({ ...attached, text: 'yes' });
 });
 
 test('Enter opens the text of a shape, and a screen reader hears what someone else writes', async () => {

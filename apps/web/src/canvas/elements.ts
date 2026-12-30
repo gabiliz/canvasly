@@ -82,6 +82,11 @@ export function isShape(element: CanvasElement): element is ShapeElement {
   return element.type === 'rectangle' || element.type === 'ellipse';
 }
 
+/** Text is something more on these. Most have none, and the others are made to have it. */
+export function keepsWithoutText(element: CanvasElement): element is ShapeElement | ArrowElement {
+  return isShape(element) || element.type === 'arrow';
+}
+
 /** Always a string: `''` when there is none, or when this kind of element cannot have one. */
 export function textOf(element: CanvasElement): string {
   return 'text' in element ? (element.text ?? '') : '';

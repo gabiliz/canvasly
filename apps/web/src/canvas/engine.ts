@@ -11,6 +11,7 @@ import {
   isUnlocked,
   releasedArrows,
 } from './arrange.ts';
+import { labelGap } from './arrow-label.ts';
 import { canBind, resolveArrow } from './bindings.ts';
 import {
   type Camera,
@@ -31,8 +32,8 @@ import type { BoardDocument, DocumentChange } from './document.ts';
 import {
   boxCenter,
   isShape,
+  keepsWithoutText,
   opacityOf,
-  type ShapeElement,
   STROKE_WIDTH,
   shapeBounds,
   textOf,
@@ -899,7 +900,10 @@ export class CanvasEngine {
   #edit(element: CanvasElement, isNew = false): void {
     if (!isEditable(element) || element.locked) return;
     this.#originalText = textOf(element);
-    this.#send({ type: 'edit', element, isNew });
+    // On screen, an attached arrow has ends that are not the ones in the document.
+    const saved = this.#document.elements.get(element.id);
+    const edited = saved && isEditable(saved) ? saved : element;
+    this.#send({ type: 'edit', element: edited, isNew });
   }
 
   /** The open text editor has something else than when it opened. */
@@ -1405,7 +1409,7 @@ export class CanvasEngine {
           (hoveredHandle ? null : (this.#hovered()?.id ?? null)),
         selected: editing ? NOTHING : selection,
         frame: selectionFrame(unlocked.length > 0 ? unlocked : this.selectedElements),
-        handles,
+        handles: this.#outsideOfText(handles),
         point: this.#point,
         marquee: this.#state.type === 'marquee' ? marqueeBounds(this.#state) : null,
         guides: result?.guides ?? [],
@@ -1421,6 +1425,18 @@ export class CanvasEngine {
     if (readOnly) return [];
     const resting = this.#state.type === 'idle' || this.#state.type === 'pressing';
     return resting && tool === 'select' ? selectionHandles(unlocked, this.#camera) : [];
+  }
+
+  /** The handle that bends an arrow still works under its text, but would cover the letters. */
+  #outsideOfText(handles: readonly HandlePosition[]): readonly HandlePosition[] {
+    const [arrow] = this.#unlocked;
+    const gap = arrow && labelGap(arrow, this.#font.measure);
+    if (!gap) return handles;
+    return handles.filter(({ handle, screen }) => {
+      if (typeof handle !== 'object' || !handle.isNew) return true;
+      const { x, y } = screenToWorld(this.#camera, screen);
+      return !containsBounds(gap, { minX: x, minY: y, maxX: x, maxY: y });
+    });
   }
 
   #hovered(): CanvasElement | null {
@@ -1533,7 +1549,10 @@ export class CanvasEngine {
         const { screen, world } = this.#toPointer(event);
         const handle = handleAt(this.#handles(this.#unlocked), screen)?.handle;
         if (typeof handle === 'object') {
-          if (!handle.isNew) this.#removePoint(handle.point);
+          // The place for a new point is where the text of the arrow goes.
+          const [arrow] = this.#unlocked;
+          if (handle.isNew && arrow) this.#edit(arrow);
+          else this.#removePoint(handle.point);
           return;
         }
         // Inside of a shape without a fill, when nothing else is there.
@@ -1769,11 +1788,6 @@ function isEditable(element: CanvasElement): element is EditableElement {
     element.type === 'code' ||
     keepsWithoutText(element)
   );
-}
-
-/** Text is something more on these. Most have none, and the others are made to have it. */
-function keepsWithoutText(element: CanvasElement): element is ShapeElement {
-  return isShape(element);
 }
 
 /** The others go away when their text does. */

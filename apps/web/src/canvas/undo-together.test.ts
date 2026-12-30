@@ -1,7 +1,12 @@
-import { type CanvasElement, elementSchema, type RectangleElement } from '@canvasly/shared';
+import {
+  type ArrowElement,
+  type CanvasElement,
+  elementSchema,
+  type RectangleElement,
+} from '@canvasly/shared';
 import { describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
-import { rectangle, sticky } from '../test-elements.ts';
+import { arrow, rectangle, sticky } from '../test-elements.ts';
 import { BoardDocument } from './document.ts';
 import { textOf } from './elements.ts';
 import { seededRandom } from './shapes.ts';
@@ -341,6 +346,28 @@ describe.each(BOTH_ORDERS)('two people and the text of a shape, and Ana $who', (
         expect(settle()).toEqual(start);
         expect(ana.board.settings.font).toBe('sans');
       }
+  });
+});
+
+describe.each(BOTH_ORDERS)('two people and the text of an arrow, and Ana $who', ({ ids }) => {
+  test('one writes while the other makes the text larger and moves the arrow', () => {
+    for (const first of [0, 1]) {
+      const start: ArrowElement = { ...arrow, text: 'Before' };
+      const [ana, bruno] = peopleWith([start], ids) as [Person, Person];
+      const get = ({ board }: Person) => board.elements.get('arrow') as ArrowElement;
+      ana.board.change([withText(get(ana), 'yes', measure)]);
+      bruno.board.change([withStyle(get(bruno), { fontSize: 36 }, measure)]);
+      bruno.board.change([{ ...get(bruno), end: { x: 7, y: 7 } }]);
+      meet([ana, bruno]);
+      // They belong to different parts of the arrow, so both stay.
+      expect(get(ana)).toEqual({ ...start, text: 'yes', fontSize: 36, end: { x: 7, y: 7 } });
+      const order = first === 0 ? [ana, bruno] : [bruno, ana];
+      order[0]?.board.undo();
+      order[1]?.board.undo();
+      bruno.board.undo();
+      meet([ana, bruno]);
+      for (const person of [ana, bruno]) expect(get(person)).toEqual(start);
+    }
   });
 });
 
