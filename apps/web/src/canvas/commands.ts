@@ -1,6 +1,7 @@
 import { type ArrangeAction, canArrange } from './arrange.ts';
 import type { BoardState, CanvasEngine } from './engine.ts';
 import { copyImage, exportBoard } from './export.ts';
+import { requestSearch } from './find-text.ts';
 import type { Point } from './geometry.ts';
 import { isBrush } from './machine.ts';
 import { GRID_SIZE } from './snapping.ts';
@@ -178,6 +179,12 @@ export const COMMANDS: readonly BoardCommand[] = [
     label: 'Select all',
     shortcuts: [{ key: 'a', mod: true }],
     run: (engine) => engine.selectAll(),
+  },
+  {
+    id: 'find',
+    label: 'Find text',
+    shortcuts: [{ key: 'f', mod: true }],
+    run: requestSearch,
   },
   {
     id: 'duplicate',

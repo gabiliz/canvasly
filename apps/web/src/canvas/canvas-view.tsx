@@ -12,6 +12,7 @@ import { ElementList } from './element-list.tsx';
 import { CanvasEngine, type Rendering } from './engine.ts';
 import { ImageNotice } from './export-notice.tsx';
 import { LookMenu, useBoardLook } from './look-menu.tsx';
+import { Search } from './search.tsx';
 import { StylePanel } from './style-panel.tsx';
 import { TextEditor } from './text-editor.tsx';
 
@@ -106,6 +107,8 @@ function Interface({ engine, notices, share, cornerRef }: InterfaceProps) {
         const isPlain = !event.altKey && !event.ctrlKey && !event.metaKey;
         const nudge = event.target === document.body && isPlain ? nudgeOf(event) : null;
         if (nudge) {
+          // The board would follow an outlined match of the search, and not what moves.
+          engine.focusElement(null);
           if (engine.nudge(nudge)) event.preventDefault();
           return;
         }
@@ -160,6 +163,7 @@ function Interface({ engine, notices, share, cornerRef }: InterfaceProps) {
         <div ref={cornerRef} className={styles.slot} />
       </div>
       <AddHint engine={engine} onAdd={add} />
+      <Search engine={engine} />
       <div className={styles.styleArea}>
         <StylePanel engine={engine} onFocusLost={focusList} />
       </div>

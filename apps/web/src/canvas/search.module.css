@@ -1,0 +1,71 @@
+/* Under the toolbar, and above the panel of styles. */
+.bar {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 5rem;
+  inset-inline: var(--forge-space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--forge-space-1);
+  box-sizing: border-box;
+  max-inline-size: 26rem;
+  margin-inline: auto;
+  padding: var(--forge-space-1);
+  border: 1px solid var(--forge-color-border-default);
+  border-radius: var(--forge-radius-lg);
+  background: var(--forge-color-bg-surface);
+  box-shadow: var(--forge-shadow-md);
+}
+
+.field {
+  flex: 1;
+  min-inline-size: 0;
+  padding: var(--forge-space-1) var(--forge-space-2);
+  border: 1px solid var(--forge-color-border-default);
+  border-radius: var(--forge-radius-md);
+  background: var(--forge-color-bg-canvas);
+  color: var(--forge-color-fg-default);
+  font: inherit;
+}
+
+.field:focus-visible {
+  outline: 2px solid var(--forge-color-accent-fg);
+  outline-offset: -1px;
+}
+
+.count {
+  flex: none;
+  min-inline-size: 5.5rem;
+  color: var(--forge-color-fg-muted);
+  font-size: var(--forge-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.bar .button {
+  flex: none;
+  inline-size: 2.25rem;
+  padding-inline: 0;
+  color: var(--forge-color-fg-default);
+}
+
+.belowHint {
+  inset-block-start: 8.5rem;
+}
+
+/* The title of the board and the buttons of the corner take the room above. */
+@media (max-width: 75rem) {
+  .bar {
+    inset-block-start: 8.25rem;
+  }
+
+  .belowHint {
+    inset-block-start: 11.75rem;
+  }
+}
+
+@media (max-width: 40rem) {
+  .belowHint {
+    inset-block-start: 18.25rem;
+  }
+}
