@@ -1,5 +1,5 @@
 import type { ArrowElement, BoxElement, CanvasElement } from '@canvasly/shared';
-import { arrowNeighbors, boxCenter, isBox } from './elements.ts';
+import { arrowNeighbors, boxCenter, isBox, isDiamond } from './elements.ts';
 import { type Point, rotatePoint } from './geometry.ts';
 
 /** Space between the arrow and the outline of the element it points at. */
@@ -20,13 +20,14 @@ export function outlinePoint(element: BoxElement, target: Point): Point {
   if (length === 0) return center;
   const halfWidth = element.width / 2;
   const halfHeight = element.height / 2;
-  const edge =
-    element.type === 'ellipse'
-      ? 1 / Math.hypot(dx / halfWidth, dy / halfHeight)
-      : Math.min(
-          dx === 0 ? Number.POSITIVE_INFINITY : halfWidth / Math.abs(dx),
-          dy === 0 ? Number.POSITIVE_INFINITY : halfHeight / Math.abs(dy),
-        );
+  let edge: number;
+  if (element.type === 'ellipse') edge = 1 / Math.hypot(dx / halfWidth, dy / halfHeight);
+  else {
+    // How many times the way to the target fits before each side.
+    const alongX = dx === 0 ? Number.POSITIVE_INFINITY : halfWidth / Math.abs(dx);
+    const alongY = dy === 0 ? Number.POSITIVE_INFINITY : halfHeight / Math.abs(dy);
+    edge = isDiamond(element) ? 1 / (1 / alongX + 1 / alongY) : Math.min(alongX, alongY);
+  }
   // When the target is inside the element, stop there instead of going past it.
   const along = Math.min(edge + GAP / length, 1);
   return rotatePoint(

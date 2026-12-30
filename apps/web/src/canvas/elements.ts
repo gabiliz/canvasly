@@ -2,6 +2,7 @@ import type { ArrowElement, BoxElement, CanvasElement } from '@canvasly/shared';
 import {
   type Bounds,
   boundsOfPoints,
+  clamp,
   distance,
   distanceToSegment,
   expandBounds,
@@ -14,6 +15,11 @@ const PEN_WIDTH = 5;
 export const HIGHLIGHTER_WIDTH = 20;
 const ARROW_HEAD_LENGTH = 14;
 const ARROW_HEAD_ANGLE = Math.PI / 7;
+/** Of a dot, as a share of the length that another head would have. */
+const DOT_RADIUS = 0.35;
+
+export type Head = NonNullable<ArrowElement['endHead']>;
+export type ArrowEnd = 'start' | 'end';
 
 export interface Box {
   readonly x: number;
@@ -41,6 +47,28 @@ export function isHighlighter(element: CanvasElement): boolean {
   return element.type === 'freehand' && element.brush === 'highlighter';
 }
 
+export function isDiamond(element: CanvasElement): boolean {
+  return element.type === 'rectangle' && element.shape === 'diamond';
+}
+
+/** Boards from before there was a choice have a head only at the end. */
+export function headOf(arrow: ArrowElement, at: ArrowEnd): Head {
+  return at === 'start' ? (arrow.startHead ?? 'none') : (arrow.endHead ?? 'arrow');
+}
+
+/** An arrow without a head at either end. */
+export function isLine(element: CanvasElement): boolean {
+  return (
+    element.type === 'arrow' &&
+    headOf(element, 'start') === 'none' &&
+    headOf(element, 'end') === 'none'
+  );
+}
+
+export function opacityOf(element: CanvasElement): number {
+  return element.opacity ?? 1;
+}
+
 export function isBox(element: CanvasElement): element is BoxElement {
   return element.type !== 'arrow';
 }
@@ -56,6 +84,22 @@ export function boxCorners(box: Box): readonly [Point, Point, Point, Point] {
   const right = box.x + box.width;
   const bottom = box.y + box.height;
   return [corner(box.x, box.y), corner(right, box.y), corner(right, bottom), corner(box.x, bottom)];
+}
+
+/** Clockwise from the top: the middle of each side of the box, before rotating. */
+export function diamondCorners({
+  x,
+  y,
+  width,
+  height,
+}: Box): readonly [Point, Point, Point, Point] {
+  const middle = { x: x + width / 2, y: y + height / 2 };
+  return [
+    { x: middle.x, y },
+    { x: x + width, y: middle.y },
+    { x: middle.x, y: y + height },
+    { x, y: middle.y },
+  ];
 }
 
 /** Where the middle of a line with this bend is, or with twice the bend, its control point. */
@@ -171,19 +215,152 @@ export function arrowPoints(arrow: ArrowElement): readonly Point[] {
   });
 }
 
-/** The two outer points of the arrow's head. The third one is `end`. */
-export function arrowHead(arrow: ArrowElement): readonly [Point, Point] {
-  const { start, end } = arrow;
-  const { beforeEnd: from } = arrowNeighbors(arrow);
-  const angle = Math.atan2(end.y - from.y, end.x - from.x);
+/** Where a head is, which way it points and how long it is. */
+function placeHead(arrow: ArrowElement, at: ArrowEnd): { tip: Point; angle: number; size: number } {
+  const isEnd = at === 'end';
+  const neighbors = arrowNeighbors(arrow);
+  const tip = isEnd ? arrow.end : arrow.start;
+  let from = isEnd ? neighbors.beforeEnd : neighbors.afterStart;
+  const other = isEnd ? arrow.start : arrow.end;
   // A thick line would cover a small head.
-  const size = ARROW_HEAD_LENGTH + 2 * Math.max(0, strokeWidthOf(arrow) - STROKE_WIDTH);
-  const length = Math.min(size, distance(hasPoints(arrow) ? from : start, end));
+  const longest = ARROW_HEAD_LENGTH + 2 * Math.max(0, strokeWidthOf(arrow) - STROKE_WIDTH);
+  const room = distance(hasPoints(arrow) ? from : other, tip);
+  // The one that boards always had can be as long as the arrow. The others leave some of the line.
+  const isAlone = headOf(arrow, 'start') === 'none' && headOf(arrow, 'end') === 'arrow';
+  const size = Math.min(longest, isAlone ? room : room / 2);
+  const head = headOf(arrow, at);
+  if (isFilledHead(head) && (arrow.bend || hasPoints(arrow))) {
+    // Towards where the line goes into it, or the line of a tight curve would come out at a side.
+    const curve = allCurves(arrow).at(isEnd ? -1 : 0);
+    if (curve) from = pointOnCurve(curve, placeAt(curve, isEnd ? 1 : 0, depthOf(head, size)));
+  }
+  return { tip, angle: Math.atan2(tip.y - from.y, tip.x - from.x), size };
+}
+
+/** How far from the tip the line goes into a filled head. */
+const depthOf = (head: Head, size: number) =>
+  size * (head === 'dot' ? DOT_RADIUS : Math.cos(ARROW_HEAD_ANGLE));
+
+/** The two outer points of an open head or a triangle. The third one is the end of the arrow. */
+export function arrowHead(arrow: ArrowElement, at: ArrowEnd = 'end'): readonly [Point, Point] {
+  const { tip, angle, size } = placeHead(arrow, at);
   const corner = (side: number): Point => ({
-    x: end.x - length * Math.cos(angle + side * ARROW_HEAD_ANGLE),
-    y: end.y - length * Math.sin(angle + side * ARROW_HEAD_ANGLE),
+    x: tip.x - size * Math.cos(angle + side * ARROW_HEAD_ANGLE),
+    y: tip.y - size * Math.sin(angle + side * ARROW_HEAD_ANGLE),
   });
   return [corner(1), corner(-1)];
+}
+
+/** The ends of a bar, which crosses the end of the arrow. */
+export function arrowBar(arrow: ArrowElement, at: ArrowEnd): readonly [Point, Point] {
+  const { tip, angle, size } = placeHead(arrow, at);
+  const x = (Math.sin(angle) * size) / 2;
+  const y = (Math.cos(angle) * size) / 2;
+  return [
+    { x: tip.x - x, y: tip.y + y },
+    { x: tip.x + x, y: tip.y - y },
+  ];
+}
+
+/** A dot touches the end of the arrow, and does not go past it. */
+export function arrowDot(arrow: ArrowElement, at: ArrowEnd): { center: Point; radius: number } {
+  const { tip, angle, size } = placeHead(arrow, at);
+  const radius = depthOf('dot', size);
+  return { center: behind(tip, angle, radius), radius };
+}
+
+function behind(tip: Point, angle: number, length: number): Point {
+  return { x: tip.x - length * Math.cos(angle), y: tip.y - length * Math.sin(angle) };
+}
+
+export function isFilledHead(head: Head): boolean {
+  return head === 'triangle' || head === 'dot';
+}
+
+export function hasFilledHead(arrow: ArrowElement): boolean {
+  return isFilledHead(headOf(arrow, 'start')) || isFilledHead(headOf(arrow, 'end'));
+}
+
+export function hasBar(arrow: ArrowElement): boolean {
+  return headOf(arrow, 'start') === 'bar' || headOf(arrow, 'end') === 'bar';
+}
+
+export function hasOpenHead(arrow: ArrowElement): boolean {
+  const isOpen = (head: Head) => head === 'arrow' || head === 'bar';
+  return isOpen(headOf(arrow, 'start')) || isOpen(headOf(arrow, 'end'));
+}
+
+/** How much shorter the line is because of a head. */
+function coveredBy(arrow: ArrowElement, at: ArrowEnd, barGap: number): number {
+  const head = headOf(arrow, at);
+  if (head === 'bar') return barGap && Math.min(barGap, placeHead(arrow, at).size);
+  return isFilledHead(head) ? depthOf(head, placeHead(arrow, at).size) : 0;
+}
+
+/**
+ * The line of an arrow with a filled head. It stops inside of the head, or a thick line would show
+ * on both sides of the tip. The rest of the curve does not move. `barGap` is for lines that may go
+ * a bit further than they should.
+ */
+export function shortenedCurves(arrow: ArrowElement, barGap = 0): readonly Curve[] {
+  const curves = [...allCurves(arrow)];
+  const [atStart, atEnd] = [coveredBy(arrow, 'start', barGap), coveredBy(arrow, 'end', barGap)];
+  const last = curves.pop();
+  if (last) curves.push(cutCurve(last, 0, placeAt(last, 1, atEnd)));
+  const first = curves.shift();
+  if (first) curves.unshift(cutCurve(first, placeAt(first, 0, atStart), 1));
+  return curves;
+}
+
+function allCurves(arrow: ArrowElement): readonly Curve[] {
+  if (hasPoints(arrow)) return curvesThrough(arrowStops(arrow));
+  const { start, end } = arrow;
+  const control = arrowControl(arrow) ?? beside(start, end, 0);
+  // The same curve with one control point more.
+  const towards = ({ x, y }: Point): Point => ({
+    x: x + ((control.x - x) * 2) / 3,
+    y: y + ((control.y - y) * 2) / 3,
+  });
+  return [{ from: start, control1: towards(start), control2: towards(end), to: end }];
+}
+
+/** How far along a curve, from 0 to 1, it is at this distance from its start (0) or its end (1). */
+function placeAt(curve: Curve, side: 0 | 1, length: number): number {
+  if (length === 0) return side;
+  const tip = side === 0 ? curve.from : curve.to;
+  let near: number = side;
+  let far = 1 - side;
+  for (let step = 0; step < 30; step++) {
+    const middle = (near + far) / 2;
+    if (distance(pointOnCurve(curve, middle), tip) < length) near = middle;
+    else far = middle;
+  }
+  return near;
+}
+
+/** The part of a curve between two places on it. */
+function cutCurve(curve: Curve, first: number, last: number): Curve {
+  if (first === 0 && last === 1) return curve;
+  const { from, control1, control2, to } = curve;
+  const mix = (a: Point, b: Point, share: number): Point => ({
+    x: a.x + (b.x - a.x) * share,
+    y: a.y + (b.y - a.y) * share,
+  });
+  // De Casteljau's algorithm, with a place of its own for each of its three steps.
+  const at = (one: number, two: number, three: number) => {
+    const [a, b, c] = [
+      mix(from, control1, one),
+      mix(control1, control2, one),
+      mix(control2, to, one),
+    ];
+    return mix(mix(a, b, two), mix(b, c, two), three);
+  };
+  return {
+    from: at(first, first, first),
+    control1: at(first, first, last),
+    control2: at(first, last, last),
+    to: at(last, last, last),
+  };
 }
 
 /** The box around the shape itself, which is what people align and select by. */
@@ -214,6 +391,19 @@ export function shapeBounds(element: CanvasElement): Bounds {
       maxY: center.y + halfHeight,
     };
   }
+  if (isDiamond(element)) {
+    const center = boxCenter(element);
+    const cos = Math.abs(Math.cos(rotation));
+    const sin = Math.abs(Math.sin(rotation));
+    const halfWidth = Math.max(width * cos, height * sin) / 2;
+    const halfHeight = Math.max(width * sin, height * cos) / 2;
+    return {
+      minX: center.x - halfWidth,
+      minY: center.y - halfHeight,
+      maxX: center.x + halfWidth,
+      maxY: center.y + halfHeight,
+    };
+  }
   // Four corners always have bounds.
   return boundsOfPoints(boxCorners(element)) as Bounds;
 }
@@ -222,23 +412,35 @@ export function shapeBounds(element: CanvasElement): Bounds {
 export function elementBounds(element: CanvasElement): Bounds {
   const bounds = shapeBounds(element);
   switch (element.type) {
-    case 'arrow': {
-      const head = boundsOfPoints(arrowHead(element)) as Bounds;
+    case 'arrow':
       return expandBounds(
-        {
-          minX: Math.min(bounds.minX, head.minX),
-          minY: Math.min(bounds.minY, head.minY),
-          maxX: Math.max(bounds.maxX, head.maxX),
-          maxY: Math.max(bounds.maxY, head.maxY),
-        },
+        withHead(withHead(bounds, element, 'end'), element, 'start'),
         strokeWidthOf(element) / 2,
       );
-    }
     case 'freehand':
       return expandBounds(bounds, strokeWidthOf(element));
     default:
       return expandBounds(bounds, strokeWidthOf(element) / 2);
   }
+}
+
+/** The bounds with a head of the arrow in them. */
+function withHead(bounds: Bounds, arrow: ArrowElement, at: ArrowEnd): Bounds {
+  const kind = headOf(arrow, at);
+  if (kind === 'none') return bounds;
+  let head: Bounds;
+  if (kind === 'dot') {
+    const { center, radius } = arrowDot(arrow, at);
+    head = expandBounds({ minX: center.x, minY: center.y, maxX: center.x, maxY: center.y }, radius);
+  } else {
+    head = boundsOfPoints(kind === 'bar' ? arrowBar(arrow, at) : arrowHead(arrow, at)) as Bounds;
+  }
+  return {
+    minX: Math.min(bounds.minX, head.minX),
+    minY: Math.min(bounds.minY, head.minY),
+    maxX: Math.max(bounds.maxX, head.maxX),
+    maxY: Math.max(bounds.maxY, head.maxY),
+  };
 }
 
 /**
@@ -252,14 +454,12 @@ export function hitsElement(
   solid = false,
 ): boolean {
   const reach = strokeWidthOf(element) / 2 + tolerance;
-  if (element.type === 'arrow') {
-    const [left, right] = arrowHead(element);
+  if (element.type === 'arrow')
     return (
       hitsLine(point, arrowPoints(element), reach) ||
-      distanceToSegment(point, left, element.end) <= reach ||
-      distanceToSegment(point, right, element.end) <= reach
+      hitsHead(element, 'end', point, reach) ||
+      hitsHead(element, 'start', point, reach)
     );
-  }
   // Turning the point back is the same as turning the element, and simpler.
   const local = rotatePoint(point, boxCenter(element), -element.rotation);
   switch (element.type) {
@@ -278,6 +478,35 @@ export function hitsElement(
   }
 }
 
+function hitsHead(arrow: ArrowElement, at: ArrowEnd, point: Point, reach: number): boolean {
+  switch (headOf(arrow, at)) {
+    case 'none':
+      return false;
+    case 'dot': {
+      const { center, radius } = arrowDot(arrow, at);
+      return distance(center, point) <= radius + reach;
+    }
+    case 'bar':
+      return distanceToSegment(point, ...arrowBar(arrow, at)) <= reach;
+    case 'arrow': {
+      const [left, right] = arrowHead(arrow, at);
+      return (
+        distanceToSegment(point, left, arrow[at]) <= reach ||
+        distanceToSegment(point, right, arrow[at]) <= reach
+      );
+    }
+    case 'triangle': {
+      // From the side, where the triangle gets wider the further the point is from the tip.
+      const { tip, angle, size } = placeHead(arrow, at);
+      const { x, y } = rotatePoint(point, tip, -angle);
+      const back = tip.x - x;
+      const length = depthOf('triangle', size);
+      const halfWidth = clamp(back, 0, length) * Math.tan(ARROW_HEAD_ANGLE);
+      return back >= -reach && back <= length + reach && Math.abs(y - tip.y) <= halfWidth + reach;
+    }
+  }
+}
+
 function hitsLine(point: Point, line: readonly Point[], reach: number): boolean {
   return line.some(
     (current, index) => distanceToSegment(point, line[index - 1] ?? current, current) <= reach,
@@ -293,6 +522,14 @@ function isInside(element: BoxElement, point: Point, reach: number): boolean {
   const { x, y } = boxCenter(element);
   const dx = Math.abs(point.x - x);
   const dy = Math.abs(point.y - y);
+  if (isDiamond(element))
+    return (
+      // The first two are for the tips, which are round and do not go as far as the sides would.
+      dx <= halfWidth &&
+      dy <= halfHeight &&
+      dx * element.height + dy * element.width <=
+        (element.width * element.height) / 2 + reach * Math.hypot(element.width, element.height)
+    );
   if (element.type !== 'ellipse') return dx <= halfWidth && dy <= halfHeight;
   return halfWidth > 0 && halfHeight > 0 && (dx / halfWidth) ** 2 + (dy / halfHeight) ** 2 <= 1;
 }
