@@ -106,6 +106,26 @@ function Grid({ look }: { look: Look }) {
   return null;
 }
 
+const roundedRect = (x: number, y: number, width: number, height: number, r: number) =>
+  `M${x + r} ${y}h${width - 2 * r}q${r} 0 ${r} ${r}v${height - 2 * r}q0 ${r} ${-r} ${r}` +
+  `h${2 * r - width}q${-r} 0 ${-r} ${-r}v${2 * r - height}q0 ${-r} ${r} ${-r}z`;
+
+const CLEAN_ARROWS =
+  'M294 146H354m-11-8 11 8-11 8M566 146H630m-11-8 11 8-11 8M462 234C462 330 520 366 604 372m-12-9 12 9-13 7';
+
+/** The shapes as a hand draws them: nothing is quite straight, and the curves stay smooth. */
+const HAND_SHAPES = {
+  box: 'M117 98C160 92 226 101 279 95Q288 96 286 105C282 132 290 160 285 188Q285 197 276 196C224 192 170 201 118 195Q109 196 110 187C114 160 106 132 111 104Q110 97 117 98Z',
+  diamond:
+    'M460 67C494 89 524 122 561 145C530 174 496 196 463 227C431 204 400 170 363 147C398 125 428 92 460 67Z',
+  ellipse:
+    'M640 141C646 108 690 92 735 95C786 96 823 117 821 148C818 181 778 200 727 198C675 199 634 176 638 144C639 139 642 135 646 131',
+  arrows:
+    'M294 148C312 142 336 150 354 145m-12-8 12 8-10 9M566 144C586 150 610 141 630 147m-12-10 12 10-12 7M461 234C466 332 516 362 604 373m-13-10 13 10-14 6',
+  dashed:
+    'M618 320C678 314 736 323 796 317Q803 318 802 325C798 356 806 388 801 420Q801 427 794 426C736 422 676 430 619 425Q611 426 612 419C616 388 608 356 613 326Q612 319 618 320Z',
+};
+
 /** The same small diagram in every style. */
 function Drawing({ look, viewBox }: { look: Look; viewBox: string }) {
   const id = useId();
@@ -116,11 +136,19 @@ function Drawing({ look, viewBox }: { look: Look; viewBox: string }) {
     strokeLinejoin: 'round',
     strokeLinecap: 'round',
   } as const;
-  const filter = look.isHandDrawn ? `url(#${id}wobble)` : undefined;
   const diamond =
     look.corner > 16
       ? 'M450 74q12-10 24 0l74 62q12 10 0 20l-74 62q-12 10-24 0l-74-62q-12-10 0-20z'
       : 'M462 66l98 80-98 80-98-80z';
+  const shapes = look.isHandDrawn
+    ? HAND_SHAPES
+    : {
+        box: roundedRect(110, 96, 176, 100, look.corner),
+        diamond,
+        ellipse: 'M638 146a92 52 0 1 0 184 0a92 52 0 1 0-184 0z',
+        arrows: CLEAN_ARROWS,
+        dashed: roundedRect(612, 318, 190, 108, look.corner),
+      };
   const label = (x: number, y: number, text: string, size = 20, fill = look.ink) => (
     <text x={x} y={y} textAnchor="middle" fontSize={size} fill={fill}>
       {text}
@@ -137,37 +165,13 @@ function Drawing({ look, viewBox }: { look: Look; viewBox: string }) {
         <pattern id={`${id}grid`} width="24" height="24" patternUnits="userSpaceOnUse">
           <Grid look={look} />
         </pattern>
-        {look.isHandDrawn && (
-          <filter
-            id={`${id}wobble`}
-            x="0"
-            y="0"
-            width="900"
-            height="500"
-            filterUnits="userSpaceOnUse"
-          >
-            <feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="1" seed="4" />
-            <feDisplacementMap
-              in="SourceGraphic"
-              scale="9"
-              xChannelSelector="R"
-              yChannelSelector="G"
-            />
-          </filter>
-        )}
       </defs>
       <rect width="900" height="500" fill={look.paper} />
       <rect width="900" height="500" fill={`url(#${id}grid)`} />
-      <g filter={filter}>
-        <rect x="110" y="96" width="176" height="100" rx={look.corner} fill={first} {...stroke} />
-        <path d={diamond} fill={second} {...stroke} />
-        <ellipse cx="730" cy="146" rx="92" ry="52" fill={third} {...stroke} />
-        <path
-          d="M294 146H354m-11-8 11 8-11 8M566 146H630m-11-8 11 8-11 8M462 234C462 330 520 366 604 372m-12-9 12 9-13 7"
-          fill="none"
-          {...stroke}
-        />
-      </g>
+      <path d={shapes.box} fill={first} {...stroke} />
+      <path d={shapes.diamond} fill={second} {...stroke} />
+      <path d={shapes.ellipse} fill={third} {...stroke} />
+      <path d={shapes.arrows} fill="none" {...stroke} />
       <rect
         x="128"
         y="296"
@@ -176,18 +180,7 @@ function Drawing({ look, viewBox }: { look: Look; viewBox: string }) {
         rx={Math.min(look.corner, 18)}
         fill={look.note}
       />
-      <g filter={filter}>
-        <rect
-          x="612"
-          y="318"
-          width="190"
-          height="108"
-          rx={look.corner}
-          fill={first}
-          {...stroke}
-          strokeDasharray={look.width * 3}
-        />
-      </g>
+      <path d={shapes.dashed} fill={first} {...stroke} strokeDasharray={look.width * 3} />
       {label(198, 153, 'Sketch')}
       {label(462, 153, 'Good?')}
       {label(730, 153, 'Ship it')}

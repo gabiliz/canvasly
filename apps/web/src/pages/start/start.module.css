@@ -239,6 +239,7 @@ body:has(.page) {
 }
 
 .styles svg {
+  box-sizing: border-box;
   display: block;
   inline-size: 100%;
   border: 1px solid var(--forge-color-border-default);
@@ -297,6 +298,14 @@ body:has(.page) {
   border-block-start: 1px solid var(--forge-color-border-default);
   color: var(--forge-color-fg-muted);
   font-size: var(--forge-font-size-sm);
+}
+
+/* The line above is as wide as the content. A phone keeps it from edge to edge. */
+@media (min-width: 40rem) {
+  .footer {
+    max-inline-size: min(100% - 2 * var(--gutter), 72rem - 2 * var(--gutter));
+    padding-inline: 0;
+  }
 }
 
 .footer a {
