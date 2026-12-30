@@ -1,7 +1,8 @@
 import type { ArrowElement } from '@canvasly/shared';
 import { describe, expect, test, vi } from 'vitest';
-import { arrow } from '../test-elements.ts';
+import { arrow, elbow, rectangle } from '../test-elements.ts';
 import { arrowLabel, arrowMiddle, boundsWithText, labelGap } from './arrow-label.ts';
+import { resolveArrow } from './bindings.ts';
 import * as elements from './elements.ts';
 import { arrowPoints, elementBounds, mapArrow } from './elements.ts';
 import { distance, type Point } from './geometry.ts';
@@ -135,4 +136,15 @@ test('there is a gap only for a text, and the bounds have room for it', () => {
   const gap = labelGap(short, measure);
   expect(gap).toEqual({ minX: 10 - 76, maxX: 10 + 76, minY: -18.5, maxY: 18.5 });
   expect(boundsWithText(short, measure)).toMatchObject({ minX: -66, maxX: 86 });
+});
+
+test('the text of an arrow with right angles is in the middle of its path', () => {
+  const box = { ...rectangle, width: 100, height: 100 };
+  const shapes = [
+    { ...box, id: 'from' },
+    { ...box, id: 'to', x: 300, y: 40 },
+  ];
+  const labeled = resolveArrow({ ...elbow, text: 'yes' }, (id) => shapes.find((e) => e.id === id));
+  expect(arrowMiddle(labeled)).toEqual(at(200, 70));
+  expect(arrowLabel(labeled, measure)).toMatchObject({ x: 200, y: 70 - 12.5 });
 });

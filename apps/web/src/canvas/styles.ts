@@ -29,6 +29,7 @@ export interface ElementStyle {
   readonly dash: Dash;
   /** Of an arrow. See `arrowSchema`. */
   readonly bend: number;
+  readonly route: 'elbow' | null;
   readonly startHead: Head;
   readonly endHead: Head;
   /** Of code. The names are in `code-themes.ts`. */
@@ -60,7 +61,9 @@ type LookStroke = Pick<LookColors, 'lookStroke'>;
 type WritingStyle = Partial<Pick<ElementStyle, 'color' | 'fontSize'>>;
 
 type ShapeStyle = Styled<'fill' | 'stroke' | 'strokeWidth' | 'dash'> & WritingStyle & LookColors;
-type ArrowStyle = Styled<'stroke' | 'strokeWidth' | 'dash' | 'bend' | 'startHead' | 'endHead'> &
+type ArrowStyle = Styled<
+  'stroke' | 'strokeWidth' | 'dash' | 'bend' | 'route' | 'startHead' | 'endHead'
+> &
   WritingStyle &
   LookStroke;
 
@@ -79,7 +82,14 @@ export type ToolStyles = {
 };
 
 const LINE = { strokeWidth: STROKE_WIDTH, dash: 'solid' } as const;
-const ARROW = { stroke: '#8b93a1', ...LINE, bend: 0, startHead: 'none', opacity: 1 } as const;
+const ARROW = {
+  stroke: '#8b93a1',
+  ...LINE,
+  bend: 0,
+  route: null,
+  startHead: 'none',
+  opacity: 1,
+} as const;
 
 /**
  * On a board without a look. The keys are also what people can choose before drawing each kind of
@@ -177,6 +187,7 @@ function ownStyleOf(element: CanvasElement): Partial<Record<StyleKey, unknown>> 
         dash: element.dash ?? 'solid',
         // With points it is none of the simple curves.
         bend: hasPoints(element) ? undefined : (element.bend ?? 0),
+        route: element.route ?? null,
         startHead: headOf(element, 'start'),
         endHead: headOf(element, 'end'),
         ...writingStyleOf(element),
@@ -232,7 +243,8 @@ export function withStyle(
   style: Partial<ElementStyle>,
   measure: MeasureText,
 ): CanvasElement {
-  const simple = element.type === 'arrow' && hasPoints(element) && style.bend !== undefined;
+  // Also the ones that do not count now, because of right angles.
+  const simple = element.type === 'arrow' && element.points?.length && style.bend !== undefined;
   const next = { ...element, ...style, ...(simple && { points: [] }) } as CanvasElement;
   if (style.fontSize === undefined || !(isSizedByText(next) || next.type === 'code')) return next;
   return withText(next, textOf(next), measure);

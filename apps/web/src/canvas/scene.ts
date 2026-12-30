@@ -32,10 +32,19 @@ export class Scene {
   readonly #groups = new Map<string, Set<string>>();
 
   #measure: MeasureText;
+  readonly #isResolved: boolean;
 
-  /** Without `measure`, text has no width, which is enough for a scene that has none. */
-  constructor(elements: Iterable<CanvasElement> = [], measure: MeasureText = () => 0) {
+  /**
+   * Without `measure`, text has no width, which is enough for a scene that has none. `isResolved` is
+   * for arrows from another scene. They stay as they are, also without the elements at their ends.
+   */
+  constructor(
+    elements: Iterable<CanvasElement> = [],
+    measure: MeasureText = () => 0,
+    isResolved = false,
+  ) {
     this.#measure = measure;
+    this.#isResolved = isResolved;
     this.apply(elements);
   }
 
@@ -111,7 +120,7 @@ export class Scene {
         continue;
       }
       const element =
-        source.type === 'arrow'
+        source.type === 'arrow' && !this.#isResolved
           ? resolveArrow(source, (target) => this.#sources.get(target))
           : source;
       const entry = { ...boundsWithText(element, this.#measure), element };

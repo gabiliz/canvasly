@@ -1,7 +1,8 @@
+import type { ArrowElement, CanvasElement } from '@canvasly/shared';
 import { describe, expect, test } from 'vitest';
-import { arrow, ellipse, rectangle } from '../test-elements.ts';
+import { arrow, elbow, ellipse, rectangle } from '../test-elements.ts';
 import { createDemoScene } from './demo-scene.ts';
-import { elementBounds, hitsElement } from './elements.ts';
+import { arrowPoints, elementBounds, hitsElement } from './elements.ts';
 import type { Bounds } from './geometry.ts';
 import { Scene } from './scene.ts';
 
@@ -150,4 +151,37 @@ test('knows the groups, through every change', () => {
   expect(scene.hasGroups).toBe(true);
   scene.apply([], ['c']);
   expect(scene.hasGroups).toBe(false);
+});
+
+describe('an arrow with right angles', () => {
+  const from = { ...rectangle, id: 'from' };
+  const to = { ...rectangle, id: 'to', x: 400, y: 300 };
+  const pathIn = (scene: Scene) => arrowPoints(scene.get('elbow') as ArrowElement);
+
+  test('has the same path in the scene of the worker, which gets a copy of each change', () => {
+    const [here, there] = [new Scene(), new Scene()];
+    const apply = (changed: CanvasElement[]) => {
+      here.apply(changed);
+      there.apply(structuredClone(changed));
+      expect(pathIn(there)).toEqual(pathIn(here));
+    };
+    apply([from, to, elbow]);
+    apply([{ ...to, x: -500 }]);
+    apply([{ ...to, rotation: 1 }]);
+    // What a gesture gives is an arrow that was on the screen.
+    apply([{ ...(here.get('elbow') as ArrowElement), endBinding: null, end: { x: 9, y: 400 } }]);
+    expect(pathIn(here).at(-1)).toEqual({ x: 9, y: 400 });
+  });
+
+  test('is found where its line is', () => {
+    const scene = new Scene([from, { ...from, id: 'to', x: 110 }, elbow]);
+    const found = scene.query({ minX: 100, minY: 65, maxX: 105, maxY: 75 });
+    expect(found.map(({ id }) => id)).toEqual(['elbow']);
+  });
+
+  test('stays as it is in a scene for what is already resolved', () => {
+    const scene = new Scene([from, to, elbow]);
+    const shown = scene.get('elbow') as ArrowElement;
+    expect(new Scene([shown], undefined, true).get('elbow')).toBe(shown);
+  });
 });

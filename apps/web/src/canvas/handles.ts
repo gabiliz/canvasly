@@ -1,6 +1,6 @@
 import type { CanvasElement } from '@canvasly/shared';
 import { type Camera, worldToScreen } from './camera.ts';
-import { arrowPieces, boxCenter } from './elements.ts';
+import { arrowPieces, boxCenter, isElbow } from './elements.ts';
 import { distance, type Point, rotatePoint } from './geometry.ts';
 import type { Handle } from './machine.ts';
 import { keepsAspect, RESIZE_HANDLES, type ResizeHandle, selectionFrame } from './transform.ts';
@@ -36,7 +36,9 @@ export function selectionHandles(
       ...arrowPieces(first).flatMap(({ middle, length }, point) =>
         length * camera.zoom < MIN_PIECE ? [] : place({ point, isNew: true }, middle, 'grab'),
       ),
-      ...(first.points ?? []).map((at, point) => place({ point, isNew: false }, at, 'move')),
+      ...(isElbow(first) ? [] : (first.points ?? [])).map((at, point) =>
+        place({ point, isNew: false }, at, 'move'),
+      ),
       place('start', start, 'move'),
       place('end', end, 'move'),
     ];

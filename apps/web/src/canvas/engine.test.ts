@@ -1,19 +1,25 @@
-import type {
-  ArrowElement,
-  BoardSettings,
-  CanvasElement,
-  RectangleElement,
+import {
+  type ArrowElement,
+  type BoardSettings,
+  type CanvasElement,
+  elementSchema,
+  type RectangleElement,
 } from '@canvasly/shared';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { stubCanvas } from '../test-canvas.ts';
-import { arrow, rectangle, sticky, text } from '../test-elements.ts';
+import { arrow, elbow, rectangle, sticky, text } from '../test-elements.ts';
+import { resolveArrow } from './bindings.ts';
 import { MAX_ZOOM, MIN_ZOOM, screenToWorld } from './camera.ts';
+import { parseElements, serializeElements } from './clipboard.ts';
 import { BoardDocument } from './document.ts';
-import { arrowPieces } from './elements.ts';
+import { arrowPieces, arrowPoints } from './elements.ts';
 import { CanvasEngine } from './engine.ts';
+import { selectionHandles } from './handles.ts';
 import { LOOKS } from './looks.ts';
 import { DEFAULT_STYLES } from './styles.ts';
+
+const at = (x: number, y: number) => ({ x, y });
 
 const square = (id: string, x: number): RectangleElement => ({
   ...rectangle,
@@ -55,7 +61,20 @@ function setup(elements: CanvasElement[] = SQUARES, readOnly = false) {
     change(new BoardDocument([], theirDoc));
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(theirDoc), 'other');
   };
-  return { board, camera, click, context, drag, engine, last, other, overlay, selection, send };
+  return {
+    board,
+    camera,
+    click,
+    context,
+    doc,
+    drag,
+    engine,
+    last,
+    other,
+    overlay,
+    selection,
+    send,
+  };
 }
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
@@ -2243,5 +2262,248 @@ describe('two fingers', () => {
       gesture(overlay, 'gesturechange', 2);
       expect(camera().zoom).toBe(1);
     });
+  });
+});
+
+describe('an arrow with right angles', () => {
+  /** On the screen, `from` is from (100, 100) to (200, 200), and `to` is 300 to its right. */
+  const from: RectangleElement = { ...square('from', 100), y: 100 };
+  const to: RectangleElement = { ...square('to', 400), y: 140, z: 1 };
+  const between: ArrowElement = { ...elbow, z: 2 };
+
+  function connected(elements: CanvasElement[] = [from, to, between], readOnly = false) {
+    const parts = setup(elements, readOnly);
+    parts.engine.showView({ x: 400, y: 300, zoom: 1 });
+    const { board, engine } = parts;
+    const path = (id = 'elbow') => arrowPoints(engine.elementOnScreen(id) as ArrowElement);
+    /** Every element is what the schema knows and nothing else. */
+    const expectClean = () => {
+      for (const element of board.elements.values())
+        expect(elementSchema.parse(element)).toEqual(element);
+      expect(JSON.stringify([...board.elements.values()])).not.toContain('corners');
+      const arrows = [...board.elements.values()].filter(({ type }) => type === 'arrow');
+      const known = [...Object.keys(elbow), 'groupId', 'locked'];
+      for (const each of arrows)
+        for (const key of Reflect.ownKeys(each)) expect(known).toContain(key);
+    };
+    return { ...parts, expectClean, path };
+  }
+
+  test('follows a shape that is moved, resized and turned, and is not written', () => {
+    const { board, drag, engine, path } = connected();
+    const saved = board.elements.get('elbow');
+    expect(path()).toEqual([at(204, 150), at(300, 150), at(300, 190), at(396, 190)]);
+    drag([450, 190], [450, 450], { ctrlKey: true });
+    expect(path().at(-1)?.y).toBe(396);
+    engine.select(['to']);
+    drag([500, 500], [560, 560], { ctrlKey: true });
+    expect(path().at(-1)).toEqual(at(480, 396));
+    // From the handle over its middle to its right.
+    drag([480, 374], [600, 480], { ctrlKey: true });
+    expect(board.elements.get('to')).toMatchObject({ rotation: expect.closeTo(Math.PI / 2) });
+    for (const [index, point] of path().entries()) {
+      const next = path()[index + 1] ?? point;
+      expect(point.x === next.x || point.y === next.y).toBe(true);
+    }
+    expect(board.elements.get('elbow')).toBe(saved);
+  });
+
+  test('is worked out on every step of a drag', async () => {
+    const { path, send } = connected();
+    send('pointerdown', 450, 190);
+    for (const y of [300, 400, 500]) {
+      send('pointermove', 450, y, { ctrlKey: true });
+      await nextFrame();
+      expect(path().at(-1)?.y).toBe(y - 54);
+    }
+    send('pointerup', 450, 500, { ctrlKey: true });
+  });
+
+  test('someone else moves a shape, and nothing is written here', () => {
+    const { doc, other, path } = connected();
+    const updates = vi.fn();
+    doc.on('update', (_: Uint8Array, origin: unknown) => origin !== 'other' && updates());
+    other((theirs) => theirs.change([{ ...to, y: 600 }]));
+    expect(path().at(-1)).toEqual(at(450, 596));
+    expect(updates).not.toHaveBeenCalled();
+  });
+
+  test('opening a board writes nothing', async () => {
+    const { doc, engine } = connected();
+    const before = Y.encodeStateAsUpdate(doc);
+    engine.zoomToFit();
+    await nextFrame();
+    new BoardDocument([], doc);
+    expect(Y.encodeStateAsUpdate(doc)).toEqual(before);
+  });
+
+  test.each<[string, (parts: ReturnType<typeof connected>) => void, number]>([
+    [
+      'duplicating',
+      ({ engine }) => {
+        engine.selectAll();
+        engine.duplicateSelection();
+      },
+      6,
+    ],
+    [
+      'duplicating only the arrow',
+      ({ engine }) => {
+        engine.select(['elbow']);
+        engine.duplicateSelection();
+      },
+      4,
+    ],
+    [
+      'copying and pasting',
+      ({ engine }) => {
+        engine.selectAll();
+        const copied = serializeElements(engine.selectedElements);
+        expect(copied).not.toContain('corners');
+        engine.paste(parseElements(copied) ?? []);
+      },
+      6,
+    ],
+    [
+      'moving all of it',
+      ({ drag, engine }) => {
+        engine.selectAll();
+        drag([150, 150], [180, 230], { ctrlKey: true });
+      },
+      3,
+    ],
+    [
+      'moving the arrow',
+      ({ drag, engine }) => {
+        engine.select(['elbow']);
+        drag([300, 170], [330, 400], { ctrlKey: true });
+      },
+      3,
+    ],
+    [
+      'dragging an end',
+      ({ drag, engine }) => {
+        engine.select(['elbow']);
+        drag([396, 190], [600, 500], { ctrlKey: true });
+      },
+      3,
+    ],
+    [
+      'deleting a shape',
+      ({ engine }) => {
+        engine.select(['to']);
+        engine.deleteSelection();
+      },
+      2,
+    ],
+    [
+      'grouping, and moving the group',
+      ({ drag, engine }) => {
+        engine.selectAll();
+        engine.arrange('group');
+        drag([150, 150], [180, 230], { ctrlKey: true });
+      },
+      3,
+    ],
+    [
+      'aligning',
+      ({ engine }) => {
+        engine.selectAll();
+        engine.arrange('top');
+      },
+      3,
+    ],
+    [
+      'opening a file',
+      ({ engine }) => engine.importBoard([from, to, between], engine.store.getState().settings),
+      6,
+    ],
+  ])('nothing that is worked out is saved after %s', (_, act, count) => {
+    const parts = connected();
+    act(parts);
+    expect(parts.board.elements.size).toBe(count);
+    parts.expectClean();
+    // What is on the screen is the path of what is saved.
+    const { elements } = parts.board;
+    for (const element of elements.values())
+      if (element.type === 'arrow') {
+        const again = resolveArrow({ ...element }, (id) => elements.get(id));
+        expect(parts.path(element.id)).toEqual(arrowPoints(again));
+      }
+  });
+
+  test('its bend and its points stay when the shapes move', () => {
+    const points = [at(250, 50)];
+    const { board, drag, engine } = connected([from, to, { ...between, bend: 0.3, points }]);
+    engine.select(['from', 'to']);
+    drag([150, 150], [150, 250], { ctrlKey: true });
+    expect(board.elements.get('to')).toMatchObject({ y: 240 });
+    expect(board.elements.get('elbow')).toEqual({ ...between, bend: 0.3, points });
+  });
+
+  test('has handles only at its ends, and dragging one attaches it elsewhere', () => {
+    const third = { ...square('third', 400), y: 400, z: 3 };
+    const { board, drag, engine, path } = connected([
+      from,
+      to,
+      third,
+      { ...between, points: [at(250, 50)] },
+    ]);
+    engine.select(['elbow']);
+    const camera = engine.store.getState().camera;
+    const handles = selectionHandles(engine.selectedElements, camera).map(({ handle }) => handle);
+    expect(handles).toEqual(['start', 'end']);
+    // It starts from the end, and not from the point that does not count.
+    drag([396, 190], [450, 450]);
+    expect(board.elements.get('elbow')).toMatchObject({ endBinding: 'third', route: 'elbow' });
+    expect(path().at(-1)).toEqual(at(450, 396));
+  });
+
+  test('a double click on its line opens its text', () => {
+    const { engine, send } = connected();
+    engine.select(['elbow']);
+    send('dblclick', 300, 170);
+    expect(engine.store.getState().editing?.id).toBe('elbow');
+    engine.updateText('yes');
+    engine.finishEditing();
+    expect(engine.savedElements.get('elbow')).toEqual({ ...between, text: 'yes' });
+  });
+
+  test('is clicked and erased where its line is, and not between its ends', () => {
+    const wide = { ...to, y: 400 };
+    const { board, click, engine, selection } = connected([from, wide, between]);
+    // A straight one would pass here.
+    click(300, 300);
+    expect(selection()).toEqual([]);
+    click(320, 150);
+    expect(selection()).toEqual(['elbow']);
+    engine.setTool('eraser');
+    click(320, 151);
+    expect([...board.elements.keys()]).toEqual(['from', 'to']);
+  });
+
+  test('is drawn with the tool, and connects two shapes without a pointer', () => {
+    const { drag, engine, last, path } = connected([from, to]);
+    engine.setTool('arrow');
+    engine.setStyle({ route: 'elbow' });
+    drag([150, 150], [450, 190]);
+    expect(last()).toMatchObject({ route: 'elbow', startBinding: 'from', endBinding: 'to' });
+    const drawn = path((last() as ArrowElement).id);
+    expect(drawn).toEqual([at(204, 150), at(300, 150), at(300, 190), at(396, 190)]);
+    engine.select(['from', 'to']);
+    engine.setTool('arrow');
+    engine.addInMiddle();
+    expect(path((last() as ArrowElement).id)).toEqual(drawn);
+  });
+
+  test('when its shape is deleted, it still has right angles, and undo brings both back', () => {
+    const { board, engine, path } = connected();
+    const before = path();
+    engine.select(['to']);
+    engine.deleteSelection();
+    expect(board.elements.get('elbow')).toMatchObject({ endBinding: null, end: before.at(-1) });
+    engine.undo();
+    expect(board.elements.get('elbow')).toEqual(between);
+    expect(path()).toEqual(before);
   });
 });

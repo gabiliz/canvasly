@@ -1,9 +1,11 @@
-import type { CanvasElement } from '@canvasly/shared';
-import { expect, test, vi } from 'vitest';
+import type { ArrowElement, CanvasElement } from '@canvasly/shared';
+import { describe, expect, test, vi } from 'vitest';
 import { stubCanvas } from '../test-canvas.ts';
-import { arrow, rectangle, sticky, text } from '../test-elements.ts';
-import { drawScene, type SceneStyle } from './renderer.ts';
+import { arrow, elbow, rectangle, sticky, text } from '../test-elements.ts';
+import { toSvg } from './export-svg.ts';
+import { drawOverlay, drawScene, type SceneStyle } from './renderer.ts';
 import { Scene } from './scene.ts';
+import type { Look } from './shapes.ts';
 
 /** Draws on a board, and returns how the see-through parts were painted. */
 function draw(
@@ -263,4 +265,155 @@ test('the dots get further apart when zooming out, as the lines do', () => {
 test('a large screen full of dots is one line for each row', () => {
   const log = drawGrid({ gridStyle: 'dots', size: { width: 2560, height: 1440 } });
   expect(log.filter(([name]) => name === 'lineTo').length).toBeLessThan(80);
+});
+
+describe('an arrow with right angles', () => {
+  const boxes = [
+    { ...rectangle, id: 'from', y: 100 },
+    { ...rectangle, id: 'to', x: 300, y: 300 },
+  ];
+  const measure = (line: string) => line.length * 10;
+
+  /** Everything that is traced, as in the `d` of a path, without what only clips. */
+  class Traced {
+    data = '';
+    #add(letter: string, numbers: number[]) {
+      this.data += letter + numbers.map((each) => Number(each.toFixed(3))).join(' ');
+    }
+    moveTo = (...to: number[]) => this.#add('M', to);
+    lineTo = (...to: number[]) => this.#add('L', to);
+    quadraticCurveTo = (...to: number[]) => this.#add('Q', to);
+    bezierCurveTo = (...to: number[]) => this.#add('C', to);
+    ellipse() {}
+    rect() {}
+    closePath() {}
+  }
+  /** A dot is an ellipse on a canvas and four arcs in a file, and both start at the same point. */
+  const linesOf = (data: string) =>
+    data
+      .replace(/A[^MLQCZ]*|Z/g, '')
+      .match(/[MLQC][^MLQC]*/g)
+      ?.filter((each, index, all) => each !== all[index - 1]) ?? [];
+
+  function trace(scene: Scene, look: Look, isHighlight = false) {
+    const traced = new Traced();
+    const context = Object.assign(stubCanvas({ width: 800, height: 600 }), { drawImage: vi.fn() });
+    for (const name of ['moveTo', 'lineTo', 'quadraticCurveTo', 'bezierCurveTo'] as const)
+      context[name].mockImplementation((...numbers: number[]) => traced[name](...numbers));
+    vi.stubGlobal('Path2D', Traced);
+    context.stroke.mockImplementation((path?: Traced) => {
+      if (path) traced.data += path.data;
+    });
+    context.fill.mockImplementation((path?: unknown) => {
+      if (path instanceof Traced) traced.data += path.data;
+    });
+    const surface = {
+      context: context as never,
+      size: { width: 800, height: 600 },
+      pixelRatio: 1,
+    };
+    const camera = { x: -100, y: -100, zoom: 1 };
+    if (isHighlight)
+      drawOverlay(
+        surface,
+        {
+          highlighted: scene.get('elbow') ?? null,
+          selected: [],
+          frame: null,
+          handles: [],
+          point: null,
+          marquee: null,
+          guides: [],
+        },
+        camera,
+        { accent: '#000000', guide: '#000000', handleFill: '#000000', look, measure },
+      );
+    else
+      drawScene(surface, scene, camera, {
+        fontFamily: 'sans-serif',
+        textColor: '#000000',
+        gridColor: '#000000',
+        gridMajor: false,
+        look,
+        measure,
+      });
+    return linesOf(traced.data);
+  }
+
+  function traceSvg(scene: Scene, look: Look) {
+    const elements = [scene.get('elbow') as CanvasElement];
+    const svg = toSvg(
+      elements,
+      { minX: 0, minY: 0, maxX: 500, maxY: 500 },
+      {
+        fontFamily: 'Inter',
+        textColor: '#000000',
+        background: '#ffffff',
+        look,
+        fontCss: '',
+        measure,
+        baseline: (fontSize) => fontSize,
+        codeBaseline: (fontSize) => fontSize,
+      },
+    );
+    const { documentElement: root } = new DOMParser().parseFromString(svg, 'image/svg+xml');
+    const paths = [...root.querySelectorAll('g path')].filter((path) => !path.closest('clipPath'));
+    return linesOf(paths.map((path) => path.getAttribute('d')).join(''));
+  }
+
+  const LOOKS: [string, Look][] = [
+    ['square corners', { sketch: false, radius: 0, codeRadius: 0 }],
+    ['round corners', { sketch: false, radius: 32, codeRadius: 16 }],
+    ['square corners by hand', { sketch: true, radius: 0, codeRadius: 0 }],
+    ['round corners by hand', { sketch: true, radius: 32, codeRadius: 16 }],
+  ];
+  const KINDS: [string, Partial<ArrowElement>][] = [
+    ['clean', {}],
+    ['dashed', { dash: 'dashed' }],
+    ['dotted and thick', { dash: 'dotted', strokeWidth: 8 }],
+    ['see-through', { opacity: 0.5 }],
+    ['triangles', { startHead: 'triangle', endHead: 'triangle' }],
+    ['dots', { startHead: 'dot', endHead: 'dot' }],
+    ['bars', { startHead: 'bar', endHead: 'bar' }],
+    ['a line', { endHead: 'none' }],
+    ['text', { text: 'yes' }],
+    ['text, dashed and see-through', { text: 'yes', dash: 'dashed', opacity: 0.5 }],
+  ];
+
+  test.each(
+    LOOKS.flatMap(([look, value]) =>
+      KINDS.map(([kind, more]) => [look, kind, value, more] as const),
+    ),
+  )('is the same on the canvas and in an SVG: %s, %s', (_, __, look, more) => {
+    // The whole board on the screen, and only the arrow in the file.
+    const scene = new Scene([...boxes, { ...elbow, ...more }], measure);
+    const alone = new Scene([scene.get('elbow') as CanvasElement], measure, true);
+    const lines = trace(alone, look);
+    expect(lines.length).toBeGreaterThan(2);
+    expect(traceSvg(scene, look)).toEqual(lines);
+    // Only round corners have curves in clean lines.
+    if (!look.sketch) expect(lines.some((each) => each[0] === 'Q')).toBe(look.radius > 0);
+  });
+
+  test.each(LOOKS.slice(0, 2))('is highlighted with the same %s, also with text', (_, look) => {
+    for (const text of ['', 'yes']) {
+      const scene = new Scene([...boxes, { ...elbow, text }], measure);
+      const alone = new Scene([scene.get('elbow') as CanvasElement], measure, true);
+      expect(trace(alone, look, true)).toEqual(trace(alone, look));
+    }
+  });
+
+  test.each(LOOKS)('one without a route does not depend on this: %s', (_, look) => {
+    for (const more of [{}, { bend: 0.3 }, { points: [{ x: 50, y: 0 }] }] as const)
+      for (const text of ['', 'yes']) {
+        const plain = { ...elbow, ...more, text, route: undefined } as unknown as ArrowElement;
+        const { route: _route, ...before } = plain;
+        const lines = [before as ArrowElement, { ...before, route: null } as ArrowElement].map(
+          (each) => trace(new Scene([each]), look),
+        );
+        expect(lines[1]).toEqual(lines[0]);
+        const square = { ...look, radius: 0 };
+        expect(trace(new Scene([before as ArrowElement]), square)).toEqual(lines[0]);
+      }
+  });
 });

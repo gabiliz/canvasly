@@ -1,6 +1,6 @@
 import type { CanvasElement } from '@canvasly/shared';
 import { describe, expect, test } from 'vitest';
-import { arrow, ellipse, rectangle } from '../test-elements.ts';
+import { arrow, elbow, ellipse, rectangle } from '../test-elements.ts';
 import { outlinePoint, resolveArrow } from './bindings.ts';
 import {
   arrowHead,
@@ -213,5 +213,29 @@ describe('the heads of an arrow', () => {
     const short = { ...flat, end: { x: 20, y: 0 }, startHead: 'triangle' } as const;
     for (const { x } of arrowHead(short, 'start')) expect(x).toBeLessThanOrEqual(10);
     for (const { x } of arrowHead(short, 'end')) expect(x).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe('an arrow with right angles', () => {
+  const shapes = [
+    { ...rectangle, id: 'from' },
+    { ...rectangle, id: 'to', x: 110 },
+  ];
+  // The two are 10 apart, so it goes under them.
+  const under = resolveArrow(elbow, (id) => shapes.find((each) => each.id === id));
+
+  test('takes all of its path, and not only what is between its ends', () => {
+    expect(arrowPoints(under)).toHaveLength(4);
+    expect(shapeBounds(under)).toEqual({ minX: 50, minY: 54, maxX: 160, maxY: 70 });
+    expect(elementBounds(under).maxY).toBe(71);
+    expect(hitsElement(under, { x: 100, y: 70 }, 0)).toBe(true);
+    expect(hitsElement(under, { x: 100, y: 54 }, 4)).toBe(false);
+  });
+
+  test('has no piece to bend, and its bend and points do not count', () => {
+    expect(arrowPieces(under)).toEqual([]);
+    const more = { ...under, bend: 2, points: [{ x: 900, y: 900 }] };
+    expect(shapeBounds(more).maxX).toBeLessThan(200);
+    expect(isLine({ ...more, endHead: 'none' })).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 import type { ArrowElement, CanvasElement } from '@canvasly/shared';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { stubCanvas } from '../test-canvas.ts';
 import { arrow, ellipse, rectangle, sticky, text } from '../test-elements.ts';
 import { CanvasView } from './canvas-view.tsx';
@@ -236,4 +236,74 @@ test('the options have no accessibility problems', async () => {
     rules: { 'color-contrast': { enabled: false } },
   });
   expect(violations.map(({ id }) => id)).toEqual([]);
+});
+
+describe('right angles', () => {
+  const saved = (board: BoardDocument) => board.elements.get('arrow') as ArrowElement;
+
+  test('are chosen for a selected arrow, in one step, and leave the rest of it', () => {
+    const points = [{ x: 20, y: 80 }];
+    const board = setup({ ...arrow, bend: 0.25, points });
+    start();
+    expect(marked('Curve')).toEqual([]);
+    choose('Curve', 'Right angles');
+    expect(marked('Curve')).toEqual(['Right angles']);
+    expect(saved(board)).toEqual({ ...arrow, bend: 0.25, points, route: 'elbow' });
+    act(() => board.undo());
+    expect(saved(board)).toEqual({ ...arrow, bend: 0.25, points });
+  });
+
+  test.each([
+    ['Straight', 0],
+    ['Curved to the left', -0.25],
+    ['Curved to the right', 0.25],
+  ])('%s takes them away, with the points', (curve, bend) => {
+    const board = setup({ ...arrow, route: 'elbow', points: [{ x: 20, y: 80 }] });
+    start();
+    choose('Curve', curve);
+    expect(saved(board)).toEqual({ ...arrow, route: null, bend, points: [] });
+    expect(marked('Curve')).toEqual([curve]);
+  });
+
+  test.each(['a', 'l'])('are chosen before drawing with %s, and kept for the next one', (tool) => {
+    const board = setup();
+    press(tool);
+    openPanel();
+    expect(marked('Curve')).toEqual(['Straight']);
+    choose('Curve', 'Right angles');
+    for (const _ of [1, 2]) {
+      press(tool);
+      press('Enter');
+      expect(last(board)).toMatchObject({ type: 'arrow', route: 'elbow' });
+    }
+    press(tool);
+    choose('Curve', 'Curved to the left');
+    press('Enter');
+    expect(last(board)).toMatchObject({ route: null, bend: -0.25 });
+  });
+
+  test('chosen for a selected arrow, they are for the next one too', () => {
+    const board = setup(arrow);
+    start();
+    choose('Curve', 'Right angles');
+    press('a');
+    expect(marked('Curve')).toEqual(['Right angles']);
+    press('Enter');
+    expect(last(board)).toMatchObject({ route: 'elbow' });
+  });
+
+  test('with other arrows in the selection, no choice is marked', () => {
+    const board = setup({ ...arrow, route: 'elbow' }, { ...arrow, id: 'straight', z: 1 });
+    start();
+    expect(marked('Curve')).toEqual([]);
+    choose('Curve', 'Right angles');
+    expect(marked('Curve')).toEqual(['Right angles']);
+    expect(board.elements.get('straight')).toMatchObject({ route: 'elbow' });
+  });
+
+  test('a shape has no such choice', () => {
+    setup(rectangle);
+    start();
+    expect(screen.queryByRole('group', { name: 'Curve' })).toBeNull();
+  });
 });
