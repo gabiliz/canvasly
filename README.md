@@ -6,14 +6,14 @@ A real-time collaborative whiteboard: an infinite canvas with live cursors, offl
 
 ## What works now
 
-- **Drawing:** shapes, lines and arrows that curve and stay attached, with a head of your choice at each end, a pen and a highlighter, text, notes and code blocks with syntax colors, with snapping, undo and a command palette. Anything can be see-through ([how it works](docs/adr/0013-see-through-elements.md)). On a touch screen, two fingers zoom and move the board, and never leave a stroke behind. A worker draws the board at 120 FPS with 5,000 elements in view, on a 120 Hz screen, and leaves the main thread almost free ([benchmarks](docs/benchmarks.md)).
+- **Drawing:** shapes, lines and arrows that curve and stay attached, with a head of your choice at each end, a pen and a highlighter, text, notes and code blocks with syntax colors, with snapping, undo and a command palette. Shapes, lines and arrows can have text: a shape grows to fit it, and a line stops around it ([how it works](docs/adr/0018-text-in-shapes-and-on-arrows.md)). Anything can be see-through ([how it works](docs/adr/0013-see-through-elements.md)). On a touch screen, two fingers zoom and move the board, and never leave a stroke behind. A worker draws the board at 120 FPS with 5,000 elements in view, on a 120 Hz screen, and leaves the main thread almost free ([benchmarks](docs/benchmarks.md)).
 - **Six looks for the board:** Studio, Notebook, Cutting mat, Blueprint, Chalkboard and Stickers. One click changes the lines, corners, font, paper, grid and colors for everyone, and undo takes it back in one step. Colors that someone chose stay ([how it works](docs/adr/0015-looks-and-default-colors.md)). Each part can also be changed on its own, with four fonts, a grid of dots, lines or ruled paper, and any color.
 - **Order on a busy board:** groups, layers, alignment, even spacing, and locks that prevent accidents ([how groups and locks work](docs/adr/0014-groups-and-locks.md)).
 - **Together:** accounts, boards shared by email with an editor or viewer role, live cursors, a list of who is here, and following someone. A laser pointer shows everyone a trail that goes away after a second and is never saved ([how it works](docs/adr/0017-laser-in-presence.md)).
 - **Bad connections:** you can keep drawing while disconnected, and the changes merge when you are back. They are saved on your device, so you can also close the tab and open the board again later. Opening the app itself still needs a connection.
 - **Without a mouse or a screen:** a list that screen readers can read has every element, and the keyboard is enough to add, select, move, edit and delete. Only freehand drawing needs a pointer. It is tested with axe and real key presses, but not yet with a real screen reader.
 - **Export:** the selection, or the whole board, as PNG or SVG from the command palette, or copied as an image.
-- **Find and keep:** find text in notes, texts and code, without caring about case or accents. A board can be saved as a file, and a file can be opened on any board, which adds to it and never removes anything.
+- **Find and keep:** find text in notes, texts, code, shapes and arrows, without caring about case or accents. A board can be saved as a file, and a file can be opened on any board, which adds to it and never removes anything.
 - **Several servers:** people connected to different API instances share a board through Redis. An edit takes 9.7 ms (p50) and 15.6 ms (p95) to reach the other person, with everything on one computer ([how it was measured](docs/benchmarks.md#sync-latency-between-two-people)).
 
 ## How it works
@@ -62,6 +62,7 @@ An edit reaches the other person in 9.7 ms (p50) and 15.6 ms (p95), through two 
 | Select several                | Shift + click, or drag around them                           |
 | Keep proportions, turn by 15° | Hold shift while resizing or rotating                        |
 | Turn snapping off             | Hold ctrl/⌘ while dragging                                   |
+| Write in a shape or an arrow  | Double-click it, or select it and press Enter                |
 | Edit a text or a note         | Double-click, or Enter                                       |
 | Add without a pointer         | Pick a tool, then Enter                                      |
 | Move the selection            | Arrow keys, with shift for bigger steps                      |
