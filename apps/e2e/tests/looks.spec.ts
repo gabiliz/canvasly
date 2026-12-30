@@ -1,6 +1,6 @@
 import { expect, expectSameBoard, type Person, type Point, test } from '../people.ts';
 
-const look = ({ page }: Person) => page.getByRole('button', { name: 'Board look' });
+const look = ({ page }: Person) => page.getByRole('button', { name: 'Board style' });
 
 /** The color that the board has behind its canvas. */
 const background = ({ page }: Person) =>
@@ -63,7 +63,7 @@ test('each choice of corners changes the interface', async ({ arrive }) => {
   const ana = await arrive('Ana', 0);
   await ana.page.goto('/demo');
   await look(ana).click();
-  const menu = ana.page.getByRole('dialog', { name: 'Board look' });
+  const menu = ana.page.getByRole('dialog', { name: 'Board style' });
   const corners = menu.getByRole('group', { name: 'Corners' });
   const pressed = corners.getByRole('button', { pressed: true });
   // Nobody chose, so the interface has the corners of the theme and no choice is marked.
