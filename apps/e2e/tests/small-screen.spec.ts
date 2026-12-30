@@ -24,8 +24,11 @@ for (const font of ['Simple', 'By hand', 'Rounded', 'Mono'])
     await ana.page.keyboard.press('Enter');
     await expect(ana.page.getByRole('button', { name: 'Arrange' })).toBeVisible();
     // And back to the phone, where the toolbar has to give up tools again.
-    for (const width of [360, 768, 1024, 1130, 1280, 360]) {
+    for (const width of [360, 768, 1024, 1120, 1130, 1280, 360]) {
       await resize(ana.page, width);
+      // From 70rem on, all of the tools are in the toolbar.
+      if (width >= 1120)
+        await expect.soft(ana.page.getByRole('button', { name: /^More tools/ })).toHaveCount(0);
       const buttons = await ana.page.getByRole('button').all();
       expect(buttons.length).toBeGreaterThan(15);
       for (const button of buttons) {
