@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ADD_IN_MIDDLE, canAddInMiddle, TOOL_COMMANDS } from './commands.ts';
+import { ADD_IN_MIDDLE, canAddInMiddle } from './commands.ts';
 import type { DocumentChange } from './document.ts';
 import { countElements, describeElement } from './element-labels.ts';
 import { shapeBounds } from './elements.ts';
 import type { BoardState, CanvasEngine, ChangeCause } from './engine.ts';
 import { unionBounds } from './geometry.ts';
+import { TOOL_COMMANDS } from './tool-commands.ts';
 
 /** What others do is told together, at most this often in milliseconds. */
 const OTHERS_INTERVAL = 5_000;

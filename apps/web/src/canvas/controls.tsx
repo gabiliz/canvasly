@@ -11,7 +11,6 @@ import {
   REDO,
   shortcutLabel,
   TOGGLE_GRID,
-  TOOL_COMMANDS,
   UNDO,
   ZOOM_FIT,
   ZOOM_IN,
@@ -22,6 +21,7 @@ import type { CanvasEngine } from './engine.ts';
 import { ToolIcon } from './icons.tsx';
 import { LookMenu } from './look-menu.tsx';
 import type { Tool } from './machine.ts';
+import { TOOL_COMMANDS } from './tool-commands.ts';
 
 interface ControlsProps {
   engine: CanvasEngine;

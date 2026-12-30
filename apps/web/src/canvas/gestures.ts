@@ -3,6 +3,7 @@ import { canBind, releaseBindings } from './bindings.ts';
 import { type Box, boxCenter, isBox, shapeBounds } from './elements.ts';
 import { type Bounds, boundsOfPoints, type Point, unionBounds } from './geometry.ts';
 import type { Gesture, Pointer } from './machine.ts';
+import { newArrow } from './new-elements.ts';
 import type { Scene } from './scene.ts';
 import {
   type Guide,
@@ -239,15 +240,13 @@ function draw(
     case 'arrow': {
       if (!moved) return NOTHING;
       const startBinding = bindTargetAt(start, context, null);
-      const arrow: ArrowElement = {
-        ...newElement,
-        type: 'arrow',
+      const ends = {
         start: context.grid && !start.mod ? gridPoint(start.world) : start.world,
         end: current.world,
         startBinding,
         endBinding: null,
-        ...styles.arrow,
       };
+      const arrow = newArrow(tool, newElement, ends, styles);
       return connect(arrow, 'end', current, context);
     }
     default: {

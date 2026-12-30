@@ -1,6 +1,7 @@
-import type { ArrowElement, BoardSettings, CanvasElement } from '@canvasly/shared';
+import type { BoardSettings, CanvasElement } from '@canvasly/shared';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import { canBind, releaseBindings } from './bindings.ts';
+import { carriedArrows, freePlace, releasedArrows } from './arrange.ts';
+import { canBind } from './bindings.ts';
 import {
   type Camera,
   centerOn,
@@ -13,10 +14,10 @@ import {
   zoomAt,
 } from './camera.ts';
 import { cloneElements } from './clipboard.ts';
-import { CODE_SIZE, needsCode, prepareCode } from './code.ts';
+import { needsCode, prepareCode } from './code.ts';
 import { type BoardColors, boardColors } from './colors.ts';
 import type { BoardDocument, DocumentChange } from './document.ts';
-import { boxCenter, hasPoints, isBox, STROKE_WIDTH, shapeBounds } from './elements.ts';
+import { boxCenter, STROKE_WIDTH, shapeBounds } from './elements.ts';
 import { isLoaded, loadFont } from './fonts.ts';
 import {
   type Bounds,
@@ -30,11 +31,13 @@ import {
 import { type GestureContext, type GestureResult, isSnapTarget, runGesture } from './gestures.ts';
 import { type HandlePosition, handleAt, selectionHandles } from './handles.ts';
 import {
+  type ArrowTool,
   type Command,
   type EditableElement,
   type Event,
   type Gesture,
   IDLE,
+  isArrowTool,
   isBrush,
   isEditing,
   isGesture,
@@ -46,6 +49,7 @@ import {
   type Tool,
   transition,
 } from './machine.ts';
+import { newArrow, newText } from './new-elements.ts';
 import { type Canvases, MainPainter, type Painter, type PaintTime } from './painter.ts';
 import { rebase } from './rebase.ts';
 import { Scene } from './scene.ts';
@@ -59,7 +63,7 @@ import {
   WIDTHS,
   withStyle,
 } from './styles.ts';
-import { type BoardFont, createBoardFont, LINE_HEIGHT, TEXT_SIZE, withText } from './text.ts';
+import { type BoardFont, createBoardFont, withText } from './text.ts';
 import { selectionFrame } from './transform.ts';
 import { canPaintInWorker, WorkerPainter } from './worker-painter.ts';
 
@@ -68,7 +72,6 @@ const FIT_PADDING = 40;
 /** Space around an element brought into view, in screen pixels. The controls are inside of it. */
 const REVEAL_PADDING = 80;
 const NEW_ARROW_LENGTH = 140;
-const NEW_ELEMENT_OFFSET = 20;
 const WHEEL_LINE_HEIGHT = 16;
 /** Mouse wheels send about 100 per notch and trackpad pinches less than 10. This evens them out. */
 const MAX_ZOOM_DELTA = 25;
@@ -310,6 +313,8 @@ export class CanvasEngine {
     return this.#scene.get(id);
   }
 
+  readonly #onScreen = (id: string) => this.#scene.get(id);
+
   get elementsInView(): CanvasElement[] {
     return this.#scene.query(visibleBounds(this.#camera, this.#size));
   }
@@ -377,12 +382,12 @@ export class CanvasEngine {
     const { tool } = this.store.getState();
     if (tool === 'select' || isBrush(tool) || this.#activePointer !== null) return;
     this.#settle();
-    if (tool === 'arrow') {
-      this.#addArrow();
+    if (isArrowTool(tool)) {
+      this.#addArrow(tool);
       return;
     }
     const screen = this.#center();
-    const world = this.#freePlace(screenToWorld(this.#camera, screen));
+    const world = freePlace(screenToWorld(this.#camera, screen), this.elementsInView);
     const pointer = { screen, world, shift: false, mod: false };
     this.#send({ type: 'down', pointer, tool, target: { type: 'canvas' }, pan: false });
     this.#send({ type: 'up', pointer });
@@ -416,7 +421,9 @@ export class CanvasEngine {
     this.store.setState({ styles: next as ToolStyles });
     if (tool !== 'select' || elements.length === 0) return;
     this.#write((document) =>
-      document.change(elements.map((element) => withStyle(element, styleIn(toolOf(element))))),
+      document.change(
+        elements.map((element) => withStyle(element, styleIn(toolOf(element)), this.#font.measure)),
+      ),
     );
   }
 
@@ -470,17 +477,8 @@ export class CanvasEngine {
     }
     const { selection } = this.store.getState();
     if (selection.size === 0) return;
-    const { elements } = this.#document;
-    const kept = { has: (id: string) => elements.has(id) && !selection.has(id) };
     // Arrows that lose their element stay where they are now.
-    const released: CanvasElement[] = [];
-    for (const element of elements.values()) {
-      if (element.type !== 'arrow' || selection.has(element.id)) continue;
-      const lost = [element.startBinding, element.endBinding].some(
-        (id) => id !== null && !kept.has(id),
-      );
-      if (lost) released.push(releaseBindings(this.#scene.get(element.id) ?? element, kept));
-    }
+    const released = releasedArrows(selection, this.#document.elements, this.#onScreen);
     this.#write((document) => document.change(released, selection));
   }
 
@@ -600,41 +598,25 @@ export class CanvasEngine {
     if (this.#state.type !== 'idle') this.#send({ type: 'cancel' });
   }
 
-  #addArrow(): void {
+  /** Of the next element, on top of the others. */
+  #newIdentity() {
+    return { id: crypto.randomUUID(), z: this.#scene.topZ + 1 };
+  }
+
+  #addArrow(tool: ArrowTool): void {
     const [from, to, ...others] = this.selectedElements;
     const connects = from && to && others.length === 0 && canBind(from) && canBind(to);
-    const { x, y } = this.#freePlace(screenToWorld(this.#camera, this.#center()));
-    const arrow: ArrowElement = {
-      id: crypto.randomUUID(),
-      type: 'arrow',
-      z: this.#scene.topZ + 1,
+    const middle = screenToWorld(this.#camera, this.#center());
+    const { x, y } = freePlace(middle, this.elementsInView);
+    const ends = {
       start: connects ? boxCenter(from) : { x: x - NEW_ARROW_LENGTH / 2, y },
       end: connects ? boxCenter(to) : { x: x + NEW_ARROW_LENGTH / 2, y },
       startBinding: connects ? from.id : null,
       endBinding: connects ? to.id : null,
-      ...this.store.getState().styles.arrow,
     };
+    const arrow = newArrow(tool, this.#newIdentity(), ends, this.store.getState().styles);
     this.store.setState({ tool: 'select' });
     if (this.#write((document) => document.change([arrow]))) this.#select([arrow.id]);
-  }
-
-  /** Several elements added in a row would hide each other in the same place. */
-  #freePlace({ x, y }: Point): Point {
-    const middles = this.elementsInView.map((element) =>
-      isBox(element)
-        ? boxCenter(element)
-        : { x: (element.start.x + element.end.x) / 2, y: (element.start.y + element.end.y) / 2 },
-    );
-    let place = { x, y };
-    // The grid moves an element by less than the offset.
-    const isTaken = (middle: Point) =>
-      Math.abs(middle.x - place.x) < NEW_ELEMENT_OFFSET &&
-      Math.abs(middle.y - place.y) < NEW_ELEMENT_OFFSET;
-    // Each element takes at most two of these places, so one of them is free. The limit is for
-    // coordinates so large that adding the offset does not change them.
-    for (let tries = 0; tries < 2 * middles.length && middles.some(isTaken); tries++)
-      place = { x: place.x + NEW_ELEMENT_OFFSET, y: place.y + NEW_ELEMENT_OFFSET };
-    return place;
   }
 
   #insert(elements: readonly CanvasElement[], offset: Point): void {
@@ -706,7 +688,7 @@ export class CanvasEngine {
     this.#point = null;
     const selected = this.selectedElements;
     const { selection, grid, styles } = this.store.getState();
-    const carried = this.#carriedBy(selection);
+    const carried = carriedArrows(selection, this.#document.elements, this.#onScreen);
     const view = visibleBounds(this.#camera, this.#size);
     this.#session = {
       selectionBefore,
@@ -723,22 +705,10 @@ export class CanvasEngine {
         grid,
         zoom: this.#camera.zoom,
         scene: this.#scene,
-        newElement: { id: crypto.randomUUID(), z: this.#scene.topZ + 1 },
+        newElement: this.#newIdentity(),
         styles,
       },
     };
-  }
-
-  /** The arrows with points between two of these elements, which have to move with them. */
-  #carriedBy(selection: ReadonlySet<string>): ArrowElement[] {
-    if (selection.size < 2) return [];
-    const isMoving = (id: string | null) => id !== null && selection.has(id);
-    return [...this.#document.elements.values()].flatMap((element) => {
-      if (element.type !== 'arrow' || !hasPoints(element) || selection.has(element.id)) return [];
-      if (!isMoving(element.startBinding) || !isMoving(element.endBinding)) return [];
-      const arrow = this.#scene.get(element.id);
-      return arrow?.type === 'arrow' ? [arrow] : [];
-    });
   }
 
   /** Shows the gesture at its current point, without touching the document. */
@@ -777,49 +747,11 @@ export class CanvasEngine {
     // Drawing many strokes in a row is common. Many boxes are not.
     if (drawn && !isBrush(gesture.tool)) this.store.setState({ tool: 'select' });
 
-    if (drawn && gesture.tool === 'code') {
-      const { x, y } = gesture.current.world;
-      const box = { x, y, width: 0, height: 0, rotation: 0 };
+    if (drawn && (gesture.tool === 'text' || gesture.tool === 'code')) {
+      const { newElement } = session.context;
       const { styles } = this.store.getState();
-      this.#edit(
-        withText(
-          {
-            ...session.context.newElement,
-            type: 'code',
-            ...box,
-            fontSize: CODE_SIZE,
-            text: '',
-            ...styles.code,
-          },
-          '',
-          this.#font.measure,
-        ),
-        true,
-      );
-      return;
-    }
-    if (drawn && gesture.tool === 'text') {
-      const { x, y } = gesture.current.world;
-      this.#edit(
-        withText(
-          {
-            ...session.context.newElement,
-            type: 'text',
-            x,
-            // The first line is centered on the pointer.
-            y: y - (TEXT_SIZE * LINE_HEIGHT) / 2,
-            width: 0,
-            height: 0,
-            rotation: 0,
-            fontSize: TEXT_SIZE,
-            text: '',
-            ...this.store.getState().styles.text,
-          },
-          '',
-          this.#font.measure,
-        ),
-        true,
-      );
+      const { world } = gesture.current;
+      this.#edit(newText(gesture.tool, newElement, world, styles, this.#font.measure), true);
       return;
     }
 
@@ -1073,7 +1005,7 @@ export class CanvasEngine {
     const { tool } = this.store.getState();
     if (tool === 'select') return this.#elementAt(this.#pointer.world);
     // Shows what the arrow would start from.
-    return tool === 'arrow' ? this.#scene.hitTest(this.#pointer.world, 0, canBind, true) : null;
+    return isArrowTool(tool) ? this.#scene.hitTest(this.#pointer.world, 0, canBind, true) : null;
   }
 
   #elementAt(world: Point): CanvasElement | null {
