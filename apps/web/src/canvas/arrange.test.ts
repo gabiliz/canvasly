@@ -225,6 +225,46 @@ describe('alignment', () => {
       expect(get('arrow')).toMatchObject({ start: { x: -20 }, end: { x: 80 } });
     });
 
+    test('one with a loose end goes along with its group, once and with its points', () => {
+      const group = { groupId: 'one' };
+      const half: ArrowElement = {
+        ...link,
+        ...group,
+        endBinding: null,
+        start: { x: 210, y: 5 },
+        end: { x: 400, y: 5 },
+        points,
+      };
+      const all = [box('a', 200, group), half, box('c', 0)];
+      const { again, changed, get } = run('left', all);
+      expect(changed).toEqual(['a', 'arrow']);
+      expect(get('a')).toMatchObject({ x: 0 });
+      expect(get('arrow')).toMatchObject({ end: { x: 200, y: 5 }, points: [{ x: -175, y: 80 }] });
+      expect(again()).toEqual([]);
+      // It does not count for the bounds of the group.
+      expect(run('right', all).get('c')).toMatchObject({ x: 200 });
+      // Without a group it stays, and a lock on it holds the group.
+      const alone = { ...half, groupId: null };
+      expect(run('left', [box('a', 200), alone, box('c', 0)]).changed).toEqual(['a']);
+      const held = { ...half, locked: true };
+      expect(run('left', [box('a', 200, group), held, box('c', 0)]).changed).toEqual([]);
+    });
+
+    test('one with a loose end goes along when its group is spaced', () => {
+      const group = { groupId: 'one' };
+      const half = { ...link, ...group, endBinding: null, end: { x: 40, y: 5 } };
+      const row = [box('c', 0), box('a', 20, group), half, box('d', 100)];
+      expect(run('spaceAcross', row).get('a')).toMatchObject({ x: 50 });
+      expect(run('spaceAcross', row).get('arrow')).toMatchObject({ end: { x: 70, y: 5 } });
+    });
+
+    test('one with both ends attached in a group moves only its points', () => {
+      const group = { groupId: 'one' };
+      const both = { ...link, ...group, points };
+      const all = [box('a', 20, group), box('b', 40, group), both, box('c', 0)];
+      expect(run('left', all).get('arrow')).toEqual({ ...both, points: [{ x: 5, y: 80 }] });
+    });
+
     test.each([
       ['a', 'b', 'c', 'arrow'],
       ['a', 'b', 'c'],

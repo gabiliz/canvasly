@@ -44,6 +44,8 @@ export interface Arrangeable {
 /** What is aligned as one: a group, or an element that is not in one. */
 interface Thing {
   readonly elements: readonly CanvasElement[];
+  /** Arrows of the group with one end attached. They do not count, but their loose end goes along. */
+  readonly followers: readonly CanvasElement[];
   /** Moving only a part of a group would break it up, so one locked element holds all of it. */
   readonly isFixed: boolean;
 }
@@ -221,6 +223,7 @@ function moveThings(moves: readonly Move[], elements: Elements): CanvasElement[]
       distances.set(element.id, by);
       changed.push(translate(element, by.x, by.y));
     }
+    changed.push(...thing.followers.map((arrow) => translate(arrow, by.x, by.y)));
   }
   const arrows = carriedArrows(new Set(distances.keys()), elements, (id) => elements.get(id));
   for (const arrow of arrows) {
@@ -243,35 +246,38 @@ function placedThings(selected: readonly CanvasElement[], elements: Elements): P
   });
 }
 
-/** Without the attached arrows, because their ends follow what they are attached to. */
+/** Attached arrows do not count, because their ends follow what they are attached to. */
 function thingsIn(selected: readonly CanvasElement[], elements: Elements): Thing[] {
   const groups = groupsIn(selected);
   const singles: Thing[] = [];
-  const members = new Map<string, CanvasElement[]>();
+  const members = new Map<string, { elements: CanvasElement[]; followers: CanvasElement[] }>();
   for (const element of selected) {
-    if (isAttached(element, elements)) continue;
+    const attached = attachedEnds(element, elements);
     const { groupId } = element;
     if (!groupId || !groups.has(groupId)) {
-      singles.push({ elements: [element], isFixed: !isUnlocked(element) });
+      if (attached === 0)
+        singles.push({ elements: [element], followers: [], isFixed: !isUnlocked(element) });
       continue;
     }
-    const group = members.get(groupId);
-    if (group) group.push(element);
-    else members.set(groupId, [element]);
+    if (attached === 2) continue;
+    const group = members.get(groupId) ?? { elements: [], followers: [] };
+    members.set(groupId, group);
+    (attached === 0 ? group.elements : group.followers).push(element);
   }
   const grouped = Array.from(members.values(), (group) => ({
-    elements: group,
-    isFixed: !group.every(isUnlocked),
-  }));
+    ...group,
+    isFixed: ![...group.elements, ...group.followers].every(isUnlocked),
+  })).filter((group) => group.elements.length > 0);
   return [...singles, ...grouped];
 }
 
-function isAttached(element: CanvasElement, elements: Elements): boolean {
-  if (element.type !== 'arrow') return false;
-  return [element.startBinding, element.endBinding].some((id) => {
+/** How many ends of an arrow are attached to something that is there. */
+function attachedEnds(element: CanvasElement, elements: Elements): number {
+  if (element.type !== 'arrow') return 0;
+  return [element.startBinding, element.endBinding].filter((id) => {
     const target = id === null ? undefined : elements.get(id);
     return target !== undefined && canBind(target);
-  });
+  }).length;
 }
 
 /** One element that is left of a group is not a group. */
