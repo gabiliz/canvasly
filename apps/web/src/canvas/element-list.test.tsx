@@ -1,7 +1,7 @@
 import type { CanvasElement } from '@canvasly/shared';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { stubCanvas } from '../test-canvas.ts';
 import { arrow, rectangle, sticky } from '../test-elements.ts';
@@ -276,4 +276,53 @@ test('adds with Enter where numbers are too large to move by a little', () => {
   press('r');
   press('Enter');
   expect(board.elements.size).toBe(2);
+});
+
+describe('groups and locks', () => {
+  const grouped = NOTES.map((each) => (each.id === 'c' ? each : { ...each, groupId: 'one' }));
+
+  test('going to one of a group selects all of it, and Space takes all of it out', () => {
+    const { active, enter, press, selected } = setup(grouped);
+    enter();
+    press('End');
+    press('ArrowUp');
+    expect(active()).toBe('Sticky note “b”');
+    expect(selected()).toEqual(['Sticky note “a”', 'Sticky note “b”']);
+    press(' ');
+    expect(selected()).toEqual([]);
+    press(' ');
+    expect(selected()).toEqual(['Sticky note “a”', 'Sticky note “b”']);
+    expect(active()).toBe('Sticky note “b”');
+  });
+
+  test('Enter edits the text of the active one of a group', () => {
+    const { active, board, enter, press } = setup(grouped);
+    enter();
+    press('End');
+    press('ArrowUp');
+    press('Enter');
+    const field = screen.getByRole('textbox', { name: 'Note text' });
+    fireEvent.change(field, { target: { value: 'New' } });
+    press('Escape');
+    expect(board.elements.get('b')).toMatchObject({ text: 'New', groupId: 'one' });
+    expect(board.elements.get('a')).toMatchObject({ text: 'a' });
+    expect(active()).toBe('Sticky note “New”');
+  });
+
+  test('a locked one says so, and the keys do not change it', () => {
+    const locked = { ...note('a', 0), locked: true };
+    const { active, board, enter, press, selected } = setup([locked, note('b', 200)]);
+    enter();
+    expect(active()).toBe('Sticky note “a”, locked');
+    press('ArrowRight', { altKey: true });
+    press('Delete');
+    press('Enter');
+    expect(selected()).toEqual(['Sticky note “a”, locked']);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(board.elements.get('a')).toEqual(locked);
+    press('L', { ctrlKey: true, shiftKey: true });
+    expect(active()).toBe('Sticky note “a”');
+    press('ArrowRight', { altKey: true });
+    expect(board.elements.get('a')).toMatchObject({ x: 5 });
+  });
 });
