@@ -6,7 +6,7 @@ A real-time collaborative whiteboard: an infinite canvas with live cursors, offl
 
 ## What works now
 
-- **Drawing:** shapes, arrows that curve and stay attached, a pen and a highlighter, text, notes and code blocks with syntax colors, with snapping, undo and a command palette. A worker draws the board at 120 FPS with 5,000 elements in view, on a 120 Hz screen, and leaves the main thread almost free ([benchmarks](docs/benchmarks.md)).
+- **Drawing:** shapes, lines and arrows that curve and stay attached, with a head of your choice at each end, a pen and a highlighter, text, notes and code blocks with syntax colors, with snapping, undo and a command palette. Anything can be see-through ([how it works](docs/adr/0013-see-through-elements.md)). A worker draws the board at 120 FPS with 5,000 elements in view, on a 120 Hz screen, and leaves the main thread almost free ([benchmarks](docs/benchmarks.md)).
 - **A look for each board:** clean or hand-drawn lines, square or round corners, three fonts, and any color for the background and the grid, such as a green cutting mat with white lines. Everyone on the board sees it ([how it works](docs/adr/0011-board-look.md)).
 - **Together:** accounts, boards shared by email with an editor or viewer role, live cursors, a list of who is here, and following someone.
 - **Bad connections:** you can keep drawing while disconnected, and the changes merge when you are back. They are saved on your device, so you can also close the tab and open the board again later. Opening the app itself still needs a connection.
@@ -43,25 +43,26 @@ An edit reaches the other person in 9.7 ms (p50) and 15.6 ms (p95), through two 
 
 ## Using the board
 
-| Action                        | How                                                              |
-| ----------------------------- | ---------------------------------------------------------------- |
-| Pan                           | Scroll, space + drag, or drag with the middle button             |
-| Zoom around the cursor        | Pinch on a trackpad, or ctrl/⌘ + scroll                          |
-| Pick a tool                   | V, R, O, A, P, H, T, S, C (hover over the toolbar for the names) |
-| Curve an arrow                | Select it and drag a small dot, which splits it in two parts     |
-| Remove a point of an arrow    | Double-click it, or click it and press Delete                    |
-| Color, line, fill, language   | The Style panel, for the selection or the current tool           |
-| Look of the board             | Board style, in the top right corner                             |
-| Show or hide the grid         | G, or the button at the bottom                                   |
-| Select several                | Shift + click, or drag around them                               |
-| Keep proportions, turn by 15° | Hold shift while resizing or rotating                            |
-| Turn snapping off             | Hold ctrl/⌘ while dragging                                       |
-| Edit a text or a note         | Double-click, or Enter                                           |
-| Add without a pointer         | Pick a tool, then Enter                                          |
-| Move the selection            | Arrow keys, with shift for bigger steps                          |
-| Go through the elements       | Tab to the list, then arrow keys. Alt + arrow keys move          |
-| Tools on a small screen       | The ones that do not fit are under “More tools”                  |
-| Every other command, export   | ⌘K or Ctrl+K                                                     |
+| Action                        | How                                                          |
+| ----------------------------- | ------------------------------------------------------------ |
+| Pan                           | Scroll, space + drag, or drag with the middle button         |
+| Zoom around the cursor        | Pinch on a trackpad, or ctrl/⌘ + scroll                      |
+| Pick a tool                   | V, R, D, O, A, L, P, H, T, S, C (hover over it for the name) |
+| Curve an arrow                | Select it and drag a small dot, which splits it in two parts |
+| Remove a point of an arrow    | Double-click it, or click it and press Delete                |
+| Color, line, heads, text size | The Style panel, for the selection or the current tool       |
+| Opacity, language of code     | The Style panel too                                          |
+| Look of the board             | Board style, in the top right corner                         |
+| Show or hide the grid         | G, or the button at the bottom                               |
+| Select several                | Shift + click, or drag around them                           |
+| Keep proportions, turn by 15° | Hold shift while resizing or rotating                        |
+| Turn snapping off             | Hold ctrl/⌘ while dragging                                   |
+| Edit a text or a note         | Double-click, or Enter                                       |
+| Add without a pointer         | Pick a tool, then Enter                                      |
+| Move the selection            | Arrow keys, with shift for bigger steps                      |
+| Go through the elements       | Tab to the list, then arrow keys. Alt + arrow keys move      |
+| Tools on a small screen       | The ones that do not fit are under “More tools”              |
+| Every other command, export   | ⌘K or Ctrl+K                                                 |
 
 Copy and paste also work between boards. The demo needs no account: open `/demo`, or `/demo?elements=5000` to start with that many elements.
 
@@ -118,6 +119,7 @@ pnpm e2e
 - [0010. Deploy one image, on Render and Neon](docs/adr/0010-one-image-on-render-and-neon.md)
 - [0011. The look of a board is part of the board](docs/adr/0011-board-look.md)
 - [0012. An arrow passes through points](docs/adr/0012-arrow-points.md)
+- [0013. A see-through element blends as a whole](docs/adr/0013-see-through-elements.md)
 
 ## License
 
