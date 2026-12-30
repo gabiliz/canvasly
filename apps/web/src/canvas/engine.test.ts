@@ -2005,6 +2005,26 @@ describe('two fingers', () => {
     expect(board.elements.get('middle')).toMatchObject({ x: 5_060, y: 20 });
   });
 
+  test('a mouse or a pen does not draw during a pinch', async () => {
+    const { board, camera, engine, lift, put, send, slide } = touching();
+    engine.setTool('freehand');
+    put(1, 300, 300);
+    put(2, 400, 300);
+    const middle = engine.pointer;
+    for (const pointerType of ['mouse', 'pen']) {
+      send('pointerdown', 100, 100, { pointerId: 20, pointerType });
+      expect(engine.pointer).toBe(middle);
+      send('pointermove', 200, 200, { pointerId: 20, pointerType });
+      send('pointerup', 200, 200, { pointerId: 20, pointerType });
+    }
+    slide(2, 500, 300);
+    await nextFrame();
+    expect(camera().zoom).toBeCloseTo(2);
+    lift(1);
+    lift(2);
+    expect(board.canUndo).toBe(false);
+  });
+
   describe('on the trackpad, in Safari', () => {
     const gesture = (target: HTMLElement, type: string, scale: number, init: object = {}) => {
       const event = new Event(type, { bubbles: true, cancelable: true });
