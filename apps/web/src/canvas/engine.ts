@@ -40,7 +40,7 @@ import {
 } from './geometry.ts';
 import { type GestureContext, type GestureResult, isSnapTarget, runGesture } from './gestures.ts';
 import { type HandlePosition, handleAt, selectionHandles } from './handles.ts';
-import { asChosen, stylesWithLook, withLook } from './look-colors.ts';
+import { asChosen, defaultColorKeys, stylesWithLook, withLook } from './look-colors.ts';
 import {
   type ArrowTool,
   type Command,
@@ -540,15 +540,21 @@ export class CanvasEngine {
       font !== undefined && font !== this.store.getState().settings.font
         ? createBoardFont(font, this.#sansFont).measure
         : null;
+    const hasSize = (element: CanvasElement) =>
+      element.type === 'text' || element.type === 'sticky' ? element : null;
     const changed: CanvasElement[] = [];
-    if (look || measure)
+    if (look || font)
       for (const element of this.#document.elements.values()) {
         const colored = look ? withLook(element, look) : element;
-        const hasText = colored.type === 'text' || colored.type === 'sticky';
-        const next = measure && hasText ? withText(colored, colored.text, measure) : colored;
-        if (next !== element) changed.push(next);
+        const sized = measure && hasSize(colored);
+        changed.push(sized ? withText(sized, sized.text, measure) : colored);
       }
-    this.#write((document) => document.changeSettings(settings, changed));
+    // Also what stays the same, or it would go away when someone undoes the look before this one.
+    const rewrite = (element: CanvasElement) => [
+      ...(look ? defaultColorKeys(element) : []),
+      ...(font && hasSize(element) ? ['width', 'height'] : []),
+    ];
+    this.#write((document) => document.changeSettings(settings, changed, rewrite));
   }
 
   /** Measures with the font of the board, and again when it has loaded. */
