@@ -1,4 +1,4 @@
-import type { CanvasElement } from '@canvasly/shared';
+import type { BoardSettings, CanvasElement } from '@canvasly/shared';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { stubCanvas } from '../test-canvas.ts';
@@ -43,13 +43,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function open(elements: CanvasElement[], readOnly = false) {
+function open(elements: CanvasElement[], readOnly = false, settings: Partial<BoardSettings> = {}) {
   const layers = {
     root: document.createElement('div'),
     scene: document.createElement('canvas'),
     overlay: document.createElement('canvas'),
   };
-  const engine = new CanvasEngine(new BoardDocument(elements), layers, { readOnly });
+  const engine = new CanvasEngine(new BoardDocument(elements, undefined, settings), layers, {
+    readOnly,
+  });
   onTestFinished(() => engine.destroy());
   return engine;
 }
@@ -112,6 +114,28 @@ test('counts what is typed in an open text editor', async () => {
   engine.updateText('typed');
   expect(texts(await exportedSvg(engine))).toEqual(['typed']);
   expect(engine.store.getState().editing).not.toBeNull();
+});
+
+test.each([
+  ['sans', ['JetBrains Mono']],
+  ['hand', ['Patrick Hand', 'JetBrains Mono']],
+  ['mono', ['JetBrains Mono']],
+] as const)('a board in %s with code has each font once', async (font, families) => {
+  vi.stubGlobal('fetch', async () => new Response('font'));
+  const { fill: _fill, stroke: _stroke, ...box } = rectangle;
+  const code = {
+    ...box,
+    type: 'code',
+    text: 'go();',
+    fontSize: 16,
+    language: 'typescript',
+    theme: 'dark',
+  } as const;
+  const svg = await exportedSvg(open([code], false, { font }));
+  const rules = svg.querySelector('style')?.textContent ?? '';
+  const names = [...rules.matchAll(/font-family:"([^"]+)"/g)].map(([, name]) => name);
+  // Two files for each: the common letters, and the others.
+  expect(names).toEqual(families.flatMap((family) => [family, family]));
 });
 
 test('makes the PNG smaller until the browser can', async () => {

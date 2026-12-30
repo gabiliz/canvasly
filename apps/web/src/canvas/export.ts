@@ -58,7 +58,8 @@ export async function exportBoard(engine: CanvasEngine, format: ExportFormat): P
     const text = boardText(settings);
     const hasCode = elements.some(({ type }) => type === 'code');
     await Promise.all([loadFont(font), hasCode && prepareCode()]);
-    const fonts = [font, ...(hasCode ? (['mono'] as const) : [])];
+    // Code has the same font as a board in Mono.
+    const fonts = [...new Set([font, ...(hasCode ? (['mono'] as const) : [])])];
     const style = {
       ...(text === null ? lightTheme() : { background, text }),
       fontFamily: engine.fontFamily,
