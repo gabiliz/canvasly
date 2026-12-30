@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import { expectNoViolations, renderApp, stubApi } from './pages/test-app.tsx';
 import { stubCanvas } from './test-canvas.ts';
@@ -73,6 +73,26 @@ test('the demo starts with as many elements as the address asks for', async () =
   await setup('/demo?elements=30');
   expect(screen.getByText('30 elements on the board')).toBeDefined();
   expect(screen.getByText('Nothing here is saved.')).toBeDefined();
+});
+
+test.each([
+  ['/demo', 0],
+  ['/demo?elements=30', 30],
+])('%s starts in Studio, and undo does not go back from it', async (path, count) => {
+  await setup(path);
+  const pressed = () =>
+    within(screen.getByRole('group', { name: 'Look' }))
+      .queryAllByRole('button', { pressed: true })
+      .map((button) => button.textContent);
+  expect(screen.getByRole('button', { name: 'Undo' }).ariaDisabled).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'Board style' }));
+  expect(pressed()).toEqual(['Studio']);
+  fireEvent.click(screen.getByRole('button', { name: 'Cutting mat' }));
+  expect(pressed()).toEqual(['Cutting mat']);
+  for (let step = 0; step < 2; step++)
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  expect(pressed()).toEqual(['Studio']);
+  expect(screen.getByText(`${count} elements on the board`)).toBeDefined();
 });
 
 test('an unknown address says so', async () => {
