@@ -7,6 +7,7 @@ import {
   SETTINGS_MAP,
 } from '@canvasly/shared';
 import * as Y from 'yjs';
+import { textSizeOf } from './text.ts';
 
 export interface DocumentChange {
   readonly changed: readonly CanvasElement[];
@@ -15,6 +16,9 @@ export interface DocumentChange {
 
 /** What one step of the history deleted and added. */
 type Step = NonNullable<ReturnType<Y.UndoManager['undo']>>;
+
+/** How much text fits in a note depends on all of these. */
+const NOTE_SIZE = ['width', 'height', 'fontSize'] as const;
 
 /** Marks what this user did. Only these changes can be undone. */
 const LOCAL = Symbol('local');
@@ -30,6 +34,8 @@ export class BoardDocument {
   readonly #settingsMap: Y.Map<unknown>;
   #settings: BoardSettings;
   readonly #elements = new Map<string, CanvasElement>();
+  /** The elements with a value that this version does not know, and that it leaves out. */
+  readonly #incomplete = new Set<string>();
   readonly #listeners = new Set<(change: DocumentChange) => void>();
   // No merging by time: one transaction is one gesture, and one gesture is one step.
   readonly #history: Y.UndoManager;
@@ -152,8 +158,16 @@ export class BoardDocument {
       return;
     }
     const before = this.#elements.get(element.id);
-    for (const [key, value] of Object.entries(element)) {
-      if (!isSame(before?.[key as keyof CanvasElement], value)) existing.set(key, value);
+    const isNew = (key: string, value: unknown) =>
+      !isSame(before?.[key as keyof CanvasElement], value);
+    for (const [key, value] of Object.entries(element))
+      if (isNew(key, value)) existing.set(key, value);
+    // Also the ones that stay the same. Otherwise two people could each decide a part of the size,
+    // and the end of the text would not fit.
+    if (element.type === 'sticky' && NOTE_SIZE.some((key) => isNew(key, element[key]))) {
+      const { width, height } = element;
+      const size = { width, height, fontSize: textSizeOf(element) };
+      for (const key of NOTE_SIZE) if (!isNew(key, element[key])) existing.set(key, size[key]);
     }
   }
 
@@ -174,7 +188,7 @@ export class BoardDocument {
     const removed: string[] = [];
     for (const id of ids) {
       const value = this.#map.get(id);
-      const element = value instanceof Y.Map ? toElement(id, value, trusted) : null;
+      const element = value instanceof Y.Map ? this.#toElement(id, value, trusted) : null;
       if (element) {
         this.#elements.set(id, element);
         changed.push(element);
@@ -185,17 +199,25 @@ export class BoardDocument {
     return { changed, removed };
   }
 
+  /**
+   * What this user just did is typed and does not need the schema, which is slow for big gestures. But
+   * the rest of the element comes from the document, and can have what the schema had left out.
+   */
+  #toElement(id: string, map: Y.Map<unknown>, trusted: boolean): CanvasElement | null {
+    const value = map.toJSON();
+    if (trusted && !this.#incomplete.has(id)) return value as CanvasElement;
+    const { success, data } = elementSchema.safeParse(value);
+    if (!success || data.id !== id) return null;
+    const isLeftOut = (key: string) =>
+      value[key] !== undefined && data[key as keyof CanvasElement] === undefined;
+    if (Object.keys(value).some(isLeftOut)) this.#incomplete.add(id);
+    else this.#incomplete.delete(id);
+    return data;
+  }
+
   #notify(change: DocumentChange): void {
     for (const listener of this.#listeners) listener(change);
   }
-}
-
-/** What this user just did is typed and does not need the schema, which is slow for big gestures. */
-function toElement(id: string, map: Y.Map<unknown>, trusted: boolean): CanvasElement | null {
-  const value: unknown = map.toJSON();
-  if (trusted) return value as CanvasElement;
-  const { success, data } = elementSchema.safeParse(value);
-  return success && data.id === id ? data : null;
 }
 
 /** Properties are plain JSON: numbers, strings, points and lists of points. */
