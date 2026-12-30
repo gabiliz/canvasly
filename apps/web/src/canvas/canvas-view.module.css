@@ -98,7 +98,7 @@
  */
 @media (min-width: 70rem) {
   .rail {
-    inset-inline: max(14rem, 50% - 18.75rem);
+    inset-inline: max(14rem, 50% - 20rem);
   }
 }
 
