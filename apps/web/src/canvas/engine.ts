@@ -826,7 +826,11 @@ export class CanvasEngine {
         .filter((element) => isUnlocked(element) && containsBounds(area, shapeBounds(element)))
         .map((element) => element.id);
       const kept = gesture.current.shift ? this.#session.selectionBefore : [];
-      this.#setSelection(new Set([...kept, ...this.#withGroups(inside)]));
+      const next = new Set([...kept, ...this.#withGroups(inside)]);
+      // Most steps of a marquee reach nothing new.
+      const { selection } = this.store.getState();
+      if (next.size !== selection.size || ![...next].every((id) => selection.has(id)))
+        this.#setSelection(next);
       return;
     }
     let result = runGesture(gesture, context);
@@ -1002,22 +1006,39 @@ export class CanvasEngine {
     if (elements.length === 0 && this.#state.type !== 'marquee') this.#send({ type: 'cancel' });
   }
 
-  /** The same for the text editor: what was typed wins, and the rest follows the other person. */
+  /**
+   * The same for the text editor: what was typed wins, and the rest follows the other person. A lock
+   * closes it, and keeps what was typed before.
+   */
   #adaptText(changed: readonly CanvasElement[], removed: ReadonlySet<string>): void {
     if (this.#state.type !== 'editing') return;
     const { id, text } = this.#state.element;
     const theirs = changed.find((element) => element.id === id);
     if (!theirs && !removed.has(id)) return;
-    if (!theirs || !isEditable(theirs) || theirs.locked) {
+    const typed = text !== this.#originalText;
+    // Saving a text with nothing in it would delete the element.
+    const isKept = typed && (theirs?.type === 'sticky' || text.trim() !== '');
+    if (!theirs || !isEditable(theirs) || (theirs.locked && !isKept)) {
       this.#send({ type: 'cancel' });
       return;
     }
-    const typed = text !== this.#originalText;
     if (!typed) this.#originalText = theirs.text;
     this.#send({
       type: 'input',
       element: typed ? withText(theirs, text, this.#font.measure) : theirs,
     });
+    // The document cannot take a change while it reports one.
+    if (theirs.locked) queueMicrotask(() => this.#finishLockedText(id));
+  }
+
+  /** On top of the newest version, because the copy in the editor could undo the lock. */
+  #finishLockedText(id: string): void {
+    if (this.#abort.signal.aborted || this.#state.type !== 'editing') return;
+    const { element } = this.#state;
+    const saved = this.#document.elements.get(id);
+    if (element.id !== id || !saved?.locked || !isEditable(saved)) return;
+    this.#send({ type: 'input', element: withText(saved, element.text, this.#font.measure) });
+    this.finishEditing();
   }
 
   // Drawing

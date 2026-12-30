@@ -144,6 +144,25 @@ describe('selecting and moving', () => {
     expect(selection()).toEqual(['middle']);
   });
 
+  test('a marquee changes the selection only when it reaches something else', async () => {
+    const { engine, selection, send } = setup();
+    let changes = 0;
+    engine.store.subscribe((state, before) => {
+      if (state.selection !== before.selection) changes++;
+    });
+    send('pointerdown', 300, 200);
+    for (const x of [470, 480, 490]) {
+      send('pointermove', x, 400);
+      await nextFrame();
+    }
+    expect(selection()).toEqual(['middle']);
+    expect(changes).toBe(1);
+    send('pointermove', 400, 400);
+    await nextFrame();
+    expect(selection()).toEqual([]);
+    send('pointerup', 400, 400);
+  });
+
   test('dragging a handle resizes', () => {
     const { board, click, drag } = setup();
     click(400, 300);
@@ -874,20 +893,100 @@ describe('locks', () => {
     expect(board.canUndo).toBe(false);
   });
 
-  test('a lock by someone else ends the arrow keys and closes the text', () => {
-    const { board, engine, get, other } = inView([near('a', 0), sticky]);
+  test('a lock by someone else ends the arrow keys', () => {
+    const { engine, get, other } = inView([near('a', 0)]);
     engine.select(['a']);
     engine.nudge({ x: 5, y: 0 });
     other((theirs) => theirs.change([near('a', 0, locked)]));
     expect(engine.nudge({ x: 5, y: 0 })).toBe(false);
     engine.finishNudge();
     expect(get('a').x).toBe(0);
-    engine.select(['sticky']);
-    engine.editSelection();
-    engine.updateText('Mine');
-    other((theirs) => theirs.change([{ ...sticky, ...locked }]));
-    expect(engine.store.getState().editing).toBeNull();
-    expect(board.elements.get('sticky')).toEqual({ ...sticky, ...locked });
+  });
+
+  describe('by someone else, while a text is open', () => {
+    // A small note would grow to fit its text.
+    const tall = { ...sticky, height: 200 };
+    const open = (element: CanvasElement) => {
+      const parts = inView([element]);
+      const { board, engine, other } = parts;
+      const causes: string[] = [];
+      engine.onElementsChange((_, cause) => causes.push(cause));
+      engine.select([element.id]);
+      engine.editSelection();
+      const saved = () => board.elements.get(element.id);
+      const lock = (more: object = {}) =>
+        other((theirs) => theirs.change([{ ...element, ...locked, ...more } as CanvasElement]));
+      return { ...parts, causes, lock, saved };
+    };
+
+    test.each([
+      ['never locked before', tall],
+      ['locked and unlocked before', { ...tall, locked: false }],
+    ])('what was typed is saved, and the lock stays: %s', async (_, note) => {
+      const { board, causes, engine, lock, saved } = open(note);
+      engine.updateText('Mine');
+      lock({ fill: '#ff0000' });
+      await Promise.resolve();
+      expect(engine.store.getState().editing).toBeNull();
+      const theirs = { ...note, ...locked, fill: '#ff0000' };
+      expect(saved()).toEqual({ ...theirs, text: 'Mine' });
+      expect(causes).toEqual(['someoneElse', 'edit']);
+      engine.undo();
+      expect(saved()).toEqual(theirs);
+      expect(board.canUndo).toBe(false);
+    });
+
+    test('uses the newest version when more changes arrive together', async () => {
+      const { engine, lock, saved } = open(tall);
+      engine.updateText('Mine');
+      lock();
+      lock({ x: 500 });
+      await Promise.resolve();
+      expect(saved()).toEqual({ ...tall, ...locked, x: 500, text: 'Mine' });
+    });
+
+    test('without typing, it only closes', async () => {
+      const { board, engine, lock, saved } = open(tall);
+      lock();
+      await Promise.resolve();
+      expect(engine.store.getState().editing).toBeNull();
+      expect(saved()).toEqual({ ...tall, ...locked });
+      expect(board.canUndo).toBe(false);
+    });
+
+    test('a text that was emptied keeps what it had, also on screen', async () => {
+      const { board, engine, lock } = open(text);
+      engine.updateText('');
+      lock();
+      await Promise.resolve();
+      expect(engine.store.getState().editing).toBeNull();
+      expect(board.elements.get('text')).toEqual({ ...text, ...locked });
+      expect(engine.elementOnScreen('text')).toEqual({ ...text, ...locked });
+      expect(board.canUndo).toBe(false);
+    });
+
+    test('a note can be saved empty', async () => {
+      const { engine, lock, saved } = open(tall);
+      engine.updateText('');
+      lock();
+      await Promise.resolve();
+      expect(saved()).toEqual({ ...tall, ...locked, text: '' });
+    });
+
+    test('nothing is written after a deletion, or when the board closes', async () => {
+      const deleted = open(tall);
+      deleted.engine.updateText('Mine');
+      deleted.lock();
+      deleted.other((theirs) => theirs.change([], ['sticky']));
+      await Promise.resolve();
+      expect(deleted.board.elements.size).toBe(0);
+      const closed = open(tall);
+      closed.engine.updateText('Mine');
+      closed.lock();
+      closed.engine.destroy();
+      await Promise.resolve();
+      expect(closed.saved()).toEqual({ ...tall, ...locked });
+    });
   });
 });
 
