@@ -5,18 +5,21 @@ import { arrow, rectangle, sticky, text } from '../test-elements.ts';
 import { drawScene } from './renderer.ts';
 import { Scene } from './scene.ts';
 
-/** Draws on a board of 800 × 600, and returns how the see-through parts were painted. */
-function draw(elements: CanvasElement[], { sketch = false, zoom = 1 } = {}) {
-  const context = Object.assign(stubCanvas({ width: 800, height: 600 }), {
+/** Draws on a board, and returns how the see-through parts were painted. */
+function draw(
+  elements: CanvasElement[],
+  { sketch = false, size = { width: 800, height: 600 } } = {},
+) {
+  const context = Object.assign(stubCanvas(size), {
     drawImage: vi.fn(),
     globalAlpha: 1,
   });
   const alphas: number[] = [];
   Object.defineProperty(context, 'globalAlpha', { set: (value: number) => alphas.push(value) });
   drawScene(
-    { context: context as never, size: { width: 800, height: 600 }, pixelRatio: 1 },
+    { context: context as never, size, pixelRatio: 1 },
     new Scene(elements),
-    { x: -20, y: -20, zoom },
+    { x: -20, y: -20, zoom: 1 },
     {
       fontFamily: 'sans-serif',
       textColor: '#000000',
@@ -94,4 +97,38 @@ test('only the part of the board that can be seen is copied', () => {
   const [copy, ...others] = draw([huge]).copies;
   expect(others).toEqual([]);
   expect(copy?.slice(3)).toEqual([786, 586, 14, 14, 786, 586]);
+});
+
+test('an element larger than the sheet is copied in pieces that meet and do not overlap', () => {
+  const large = { ...rectangle, width: 5_000, height: 3_000, opacity: 0.5 };
+  const { copies, alphas } = draw([large], { size: { width: 6_000, height: 4_000 } });
+  const pieces = copies.map(([, fromX, fromY, fromWidth, fromHeight, x, y, width, height]) => {
+    // Each fills the sheet from its corner, and keeps its size.
+    expect([fromX, fromY, fromWidth, fromHeight]).toEqual([0, 0, width, height]);
+    expect(Math.max(width, height)).toBeLessThanOrEqual(2_048);
+    return { x, y, right: x + width, bottom: y + height };
+  });
+  expect(alphas).toEqual(pieces.map(() => 0.5));
+  const area = {
+    x: Math.min(...pieces.map(({ x }) => x)),
+    y: Math.min(...pieces.map(({ y }) => y)),
+    right: Math.max(...pieces.map(({ right }) => right)),
+    bottom: Math.max(...pieces.map(({ bottom }) => bottom)),
+  };
+  // All of the element, with its line. The camera is 20 away.
+  expect(area.x).toBeLessThanOrEqual(19);
+  expect(area.y).toBeLessThanOrEqual(19);
+  expect(area.right).toBeGreaterThanOrEqual(5_021);
+  expect(area.bottom).toBeGreaterThanOrEqual(3_021);
+  // An overlap would be darker, and a gap would show the board. Every place is in one piece.
+  const edges = (side: 'x' | 'y', end: 'right' | 'bottom') =>
+    [...new Set(pieces.flatMap((piece) => [piece[side], piece[end]]))].sort((a, b) => a - b);
+  for (const x of edges('x', 'right').slice(0, -1))
+    for (const y of edges('y', 'bottom').slice(0, -1)) {
+      const here = pieces.filter(
+        (piece) => piece.x <= x && x < piece.right && piece.y <= y && y < piece.bottom,
+      );
+      expect(here).toHaveLength(1);
+    }
+  expect(pieces).toHaveLength(6);
 });
