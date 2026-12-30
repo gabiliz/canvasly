@@ -3,10 +3,21 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { stubCanvas } from '../test-canvas.ts';
 import { arrow, rectangle, sticky, text } from '../test-elements.ts';
+import { CanvasView } from './canvas-view.tsx';
+import { COMMANDS, isEnabled } from './commands.ts';
 import { BoardDocument } from './document.ts';
 import { CanvasEngine } from './engine.ts';
-import { exportBoard, fileName, imageFailure, pngScale } from './export.ts';
-import { ImageNotice } from './export-notice.tsx';
+import {
+  boardNotice,
+  boardOpened,
+  exportBoard,
+  fileName,
+  openBoard,
+  pngScale,
+  saveBoard,
+} from './export.ts';
+import { BoardNotice } from './export-notice.tsx';
+import { LOOKS } from './looks.ts';
 
 let toBlob: ReturnType<typeof vi.fn<(canvas: HTMLCanvasElement) => Blob | null>>;
 let downloads: { name: string; file: Blob }[];
@@ -39,7 +50,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  imageFailure.setState(null, true);
+  boardNotice.setState(null, true);
+  boardOpened.setState(null, true);
   vi.useRealTimers();
 });
 
@@ -59,7 +71,7 @@ function open(elements: CanvasElement[], readOnly = false, settings: Partial<Boa
 async function exportedSvg(engine: CanvasEngine) {
   await exportBoard(engine, 'svg');
   const file = downloads.at(-1)?.file;
-  if (!file) throw new Error(imageFailure.getState() ?? 'No file');
+  if (!file) throw new Error(boardNotice.getState() ?? 'No file');
   const reader = new FileReader();
   const read = new Promise((resolve) => reader.addEventListener('load', resolve));
   reader.readAsText(file);
@@ -148,7 +160,7 @@ test('makes the PNG smaller until the browser can', async () => {
     [142, 92],
   ]);
   expect(downloads).toMatchObject([{ name: 'Plans – Canvasly.png' }]);
-  expect(imageFailure.getState()).toBeNull();
+  expect(boardNotice.getState()).toBeNull();
 });
 
 test.each([
@@ -162,7 +174,7 @@ test.each([
 test('says why there is no file, until it is dismissed or an export works', async () => {
   const engine = open([rectangle, { ...rectangle, id: 'far', x: 1e9 }]);
   const onDismiss = vi.fn();
-  render(<ImageNotice onDismiss={onDismiss} />);
+  render(<BoardNotice onDismiss={onDismiss} />);
   await act(() => exportBoard(engine, 'png'));
   expect(screen.getByRole('alert').textContent).toMatch(/too large for a PNG.*SVG/);
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
@@ -189,7 +201,7 @@ test('does not make a file with infinite sizes', async () => {
   ]);
   await exportBoard(engine, 'svg');
   expect(downloads).toEqual([]);
-  expect(imageFailure.getState()).toContain('too large');
+  expect(boardNotice.getState()).toContain('too large');
 });
 
 test.each([
@@ -200,4 +212,167 @@ test.each([
   ['🎨'.repeat(100), `${'🎨'.repeat(60)}.png`],
 ])('the title %j becomes a safe file name', (title, name) => {
   expect(fileName(title, 'png')).toBe(name);
+});
+
+const signal = new AbortController().signal;
+
+async function savedFile(engine: CanvasEngine): Promise<Blob> {
+  saveBoard(engine);
+  const file = downloads.at(-1)?.file;
+  if (!file) throw new Error(boardNotice.getState() ?? 'No file');
+  return file;
+}
+
+/** Without what a copy is given anew: its ids, its place in the order and the id of its group. */
+function withoutIds(elements: readonly CanvasElement[]) {
+  const index = new Map(elements.map((element, position) => [element.id, position]));
+  return elements.map((element) => ({
+    ...element,
+    id: index.get(element.id),
+    z: 0,
+    ...(element.groupId && { groupId: 'group' }),
+    ...(element.type === 'arrow' && {
+      startBinding: index.get(element.startBinding ?? ''),
+      endBinding: index.get(element.endBinding ?? ''),
+    }),
+  }));
+}
+
+const SAVED: CanvasElement[] = [
+  { ...rectangle, z: 1, groupId: 'g', locked: true },
+  { ...rectangle, id: 'other', z: 2, x: 300, groupId: 'g' },
+  { ...arrow, z: 3, startBinding: 'rectangle', endBinding: 'other' },
+  { ...sticky, z: 4, y: 200 },
+  { ...text, z: 5, y: 400, opacity: 0.5 },
+];
+
+test('a saved board comes back the same on an empty one, as one step to undo', async () => {
+  const { settings } = LOOKS.mat;
+  const source = open(SAVED, true, settings);
+  const file = await savedFile(source);
+  expect(downloads[0]?.name).toBe('Plans – Canvasly.canvasly');
+
+  const target = open([]);
+  const before = target.store.getState().settings;
+  await openBoard(target, file, signal);
+  expect(withoutIds(target.elements)).toEqual(withoutIds(source.elements));
+  expect(target.store.getState().settings).toEqual(source.store.getState().settings);
+  expect(boardOpened.getState()).toBe(SAVED.length);
+  expect(boardNotice.getState()).toBeNull();
+
+  target.undo();
+  expect(target.elements).toEqual([]);
+  expect(target.store.getState().settings).toEqual(before);
+  expect(target.store.getState().canUndo).toBe(false);
+});
+
+test('saves what is in the document, and not what is being typed', async () => {
+  const engine = open([{ ...text, text: 'before' }]);
+  engine.selectAll();
+  engine.editSelection();
+  engine.updateText('typed');
+  const content = await (await savedFile(engine)).text();
+  expect(content).toContain('before');
+  expect(content).not.toContain('typed');
+});
+
+test('opening adds to a board that has something', async () => {
+  const engine = open([rectangle]);
+  const file = await savedFile(open([sticky, text]));
+  await openBoard(engine, file, signal);
+  await openBoard(engine, file, signal);
+  expect(engine.elements).toHaveLength(5);
+  expect(engine.elements[0]).toEqual(rectangle);
+});
+
+test('a viewer can save, and cannot open', async () => {
+  const viewer = open([rectangle], true);
+  const command = (id: string) => {
+    const found = COMMANDS.find((each) => each.id === id);
+    if (!found) throw new Error(id);
+    return isEnabled(found, viewer.store.getState());
+  };
+  expect([command('save-file'), command('open-file')]).toEqual([true, false]);
+  await openBoard(viewer, await savedFile(open([sticky])), signal);
+  expect(viewer.elements).toEqual([rectangle]);
+  expect(boardOpened.getState()).toBeNull();
+});
+
+const content = (elements: unknown[], version = 1) =>
+  new Blob([JSON.stringify({ type: 'canvasly/board', version, elements })]);
+
+test.each([
+  ['is not one of ours', new Blob(['<b>hello</b>']), 'It is not a Canvasly file.'],
+  ['is from the future', content([rectangle], 2), 'It is from a newer version'],
+  ['is empty', content([]), 'It has nothing in it'],
+  [
+    'is too large',
+    content(
+      Array.from({ length: 500 }, (_, index) => ({
+        ...sticky,
+        id: `${index}`,
+        text: 'a'.repeat(10_000),
+      })),
+    ),
+    'It is too large to open.',
+  ],
+])('a file that %s says why, and changes nothing', async (_, file, reason) => {
+  const engine = open([rectangle]);
+  render(<BoardNotice onDismiss={() => {}} />);
+  await act(() => openBoard(engine, file, signal));
+  expect(screen.getByRole('alert').textContent).toContain(`Could not open the file. ${reason}`);
+  expect(engine.elements).toEqual([rectangle]);
+  expect(engine.store.getState().canUndo).toBe(false);
+});
+
+test('opens what is valid and says how much was left out', async () => {
+  const engine = open([]);
+  const file = content([rectangle, { type: 'video' }, { ...rectangle, x: 5 }]);
+  await openBoard(engine, file, signal);
+  expect(engine.elements).toHaveLength(1);
+  expect(boardNotice.getState()).toBe(
+    'Opened the file, but left out 2 elements that are not valid.',
+  );
+});
+
+test('a file that is read after the board is gone does nothing', async () => {
+  const engine = open([]);
+  const gone = new AbortController();
+  const opening = openBoard(engine, content([rectangle]), gone.signal);
+  gone.abort();
+  await opening;
+  expect(engine.elements).toEqual([]);
+  expect(boardNotice.getState()).toBeNull();
+});
+
+test.each([
+  [[sticky], '1 element added'],
+  [[sticky, text], '2 elements added'],
+])('the command asks for a file, also twice, and says %j', async (elements, message) => {
+  const board = new BoardDocument([]);
+  const { container } = render(<CanvasView document={board} />);
+  const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!input) throw new Error('No file input');
+  expect(input.accept).toBe('.canvasly');
+  const ask = vi.spyOn(input, 'click').mockImplementation(() => {});
+  const file = content(elements);
+  for (const times of [1, 2]) {
+    fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Search for a command' }), {
+      target: { value: 'Open a file' },
+    });
+    await act(async () => fireEvent.click(screen.getByRole('option', { name: 'Open a file' })));
+    expect(ask).toHaveBeenCalledTimes(times);
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    await act(async () => {
+      fireEvent.change(input);
+    });
+    await vi.waitFor(() => expect(board.elements.size).toBe(times * elements.length));
+    expect(input.value).toBe('');
+    await vi.waitFor(() =>
+      expect(screen.getAllByRole('status').map((each) => each.textContent?.trim())).toContain(
+        message,
+      ),
+    );
+  }
 });

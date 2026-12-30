@@ -1,27 +1,28 @@
 import { Button } from '@gabiliz/forge-react/button';
 import { useEffect } from 'react';
 import { useStore } from 'zustand';
-import { COPIED_MESSAGE, imageCopied, imageFailure } from './export.ts';
+import { boardNotice, boardOpened, COPIED_MESSAGE, imageCopied } from './export.ts';
 import styles from './export-notice.module.css';
 
 /** In milliseconds. */
 export const COPIED_DURATION = 4_000;
 
-const dismiss = () => imageFailure.setState(null, true);
+const dismiss = () => boardNotice.setState(null, true);
 const forgetCopy = () => imageCopied.setState(false, true);
 
 /**
- * Says why there is no image, or that it was copied, which a browser does not show. A download shows
- * itself. Screen readers hear about a copy from `Announcements`, which is always on the page.
+ * Says why there is no file or image, what was left out of an opened file, or that an image was
+ * copied, which a browser does not show. A download shows itself. Screen readers hear about a copy from `Announcements`, which is always on the page.
  */
-export function ImageNotice({ onDismiss }: { onDismiss: () => void }) {
-  const failure = useStore(imageFailure);
+export function BoardNotice({ onDismiss }: { onDismiss: () => void }) {
+  const failure = useStore(boardNotice);
   const copied = useStore(imageCopied);
   // It is about this board, and not about the next one that opens.
   useEffect(
     () => () => {
       dismiss();
       forgetCopy();
+      boardOpened.setState(null, true);
     },
     [],
   );

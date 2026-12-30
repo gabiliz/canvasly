@@ -1,6 +1,7 @@
 import { type ArrangeAction, canArrange } from './arrange.ts';
 import type { BoardState, CanvasEngine } from './engine.ts';
-import { copyImage, exportBoard } from './export.ts';
+import { copyImage, exportBoard, requestFile, saveBoard } from './export.ts';
+import { requestSearch } from './find-text.ts';
 import type { Point } from './geometry.ts';
 import { isBrush } from './machine.ts';
 import { GRID_SIZE } from './snapping.ts';
@@ -180,6 +181,12 @@ export const COMMANDS: readonly BoardCommand[] = [
     run: (engine) => engine.selectAll(),
   },
   {
+    id: 'find',
+    label: 'Find text',
+    shortcuts: [{ key: 'f', mod: true }],
+    run: requestSearch,
+  },
+  {
     id: 'duplicate',
     label: 'Duplicate',
     shortcuts: [{ key: 'd', mod: true }],
@@ -213,6 +220,20 @@ export const COMMANDS: readonly BoardCommand[] = [
   ZOOM_RESET,
   ZOOM_FIT,
   TOGGLE_GRID,
+  {
+    id: 'save-file',
+    label: 'Save as a file',
+    shortcuts: [],
+    run: saveBoard,
+    isEnabled: hasElements,
+  },
+  {
+    id: 'open-file',
+    label: 'Open a file',
+    shortcuts: [],
+    run: requestFile,
+    edits: true,
+  },
   {
     id: 'export-png',
     label: 'Export as PNG',

@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { Announcements } from './announcements.tsx';
+import { BOARD_FILE_EXTENSION } from './board-file.ts';
 import styles from './canvas-view.module.css';
 import { parseElements, serializeElements } from './clipboard.ts';
 import { CommandPalette } from './command-palette.tsx';
@@ -10,8 +11,10 @@ import type { BoardDocument } from './document.ts';
 import { countElements } from './element-labels.ts';
 import { ElementList } from './element-list.tsx';
 import { CanvasEngine, type Rendering } from './engine.ts';
-import { ImageNotice } from './export-notice.tsx';
+import { fileRequests, openBoard } from './export.ts';
+import { BoardNotice } from './export-notice.tsx';
 import { LookMenu, useBoardLook } from './look-menu.tsx';
+import { Search } from './search.tsx';
 import { StylePanel } from './style-panel.tsx';
 import { TextEditor } from './text-editor.tsx';
 
@@ -90,6 +93,11 @@ interface InterfaceProps {
 function Interface({ engine, notices, share, cornerRef }: InterfaceProps) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const beforePalette = useRef<Element | null>(null);
+  const openPalette = useCallback(() => {
+    beforePalette.current = document.activeElement;
+    setPaletteOpen(true);
+  }, []);
   useBoardLook(engine);
   const readOnly = useStore(engine.store, (state) => state.readOnly);
   const count = useStore(engine.store, (state) => state.elementCount);
@@ -106,10 +114,12 @@ function Interface({ engine, notices, share, cornerRef }: InterfaceProps) {
         const isPlain = !event.altKey && !event.ctrlKey && !event.metaKey;
         const nudge = event.target === document.body && isPlain ? nudgeOf(event) : null;
         if (nudge) {
+          // The board would follow an outlined match of the search, and not what moves.
+          engine.focusElement(null);
           if (engine.nudge(nudge)) event.preventDefault();
           return;
         }
-        if (runShortcut(event, engine, () => setPaletteOpen(true))) event.preventDefault();
+        if (runShortcut(event, engine, openPalette)) event.preventDefault();
       },
       { signal },
     );
@@ -135,7 +145,7 @@ function Interface({ engine, notices, share, cornerRef }: InterfaceProps) {
       { signal },
     );
     return () => controller.abort();
-  }, [engine, paletteOpen]);
+  }, [engine, paletteOpen, openPalette]);
 
   const focusList = useCallback(() => list.current?.focus({ preventScroll: true }), []);
 
@@ -149,7 +159,7 @@ function Interface({ engine, notices, share, cornerRef }: InterfaceProps) {
     <>
       <TextEditor engine={engine} />
       <ElementList ref={list} engine={engine} />
-      <Toolbar engine={engine} onOpenPalette={() => setPaletteOpen(true)} onAdd={add} />
+      <Toolbar engine={engine} onOpenPalette={openPalette} onAdd={add} />
       <div className={styles.corner}>
         {(!readOnly || share) && (
           <div className={styles.actions}>
@@ -160,6 +170,8 @@ function Interface({ engine, notices, share, cornerRef }: InterfaceProps) {
         <div ref={cornerRef} className={styles.slot} />
       </div>
       <AddHint engine={engine} onAdd={add} />
+      <Search engine={engine} beforePalette={beforePalette} />
+      <FileInput engine={engine} />
       <div className={styles.styleArea}>
         <StylePanel engine={engine} onFocusLost={focusList} />
       </div>
@@ -167,13 +179,42 @@ function Interface({ engine, notices, share, cornerRef }: InterfaceProps) {
       <div className={styles.notices}>
         {notices}
         {/* The button goes away with the focus. */}
-        <ImageNotice onDismiss={focusList} />
+        <BoardNotice onDismiss={focusList} />
       </div>
       <p className="visually-hidden">{`${countElements(count)} on the board`}</p>
       <Announcements engine={engine} />
       <CommandPalette engine={engine} open={paletteOpen} onOpenChange={setPaletteOpen} />
     </>
   );
+}
+
+/** Asks for a file when the command does, and opens it. */
+function FileInput({ engine }: { engine: CanvasEngine }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const input = ref.current;
+    if (!input) return;
+    // What is still being read is for this engine only.
+    const board = new AbortController();
+    const { signal } = board;
+    input.addEventListener(
+      'change',
+      () => {
+        const [file] = input.files ?? [];
+        // Otherwise choosing the same file again would not be a change.
+        input.value = '';
+        if (file) void openBoard(engine, file, signal);
+      },
+      { signal },
+    );
+    // At once, because a browser only shows the files while it handles the click or the key.
+    const unsubscribe = fileRequests.subscribe(() => input.click());
+    return () => {
+      board.abort();
+      unsubscribe();
+    };
+  }, [engine]);
+  return <input ref={ref} type="file" accept={`.${BOARD_FILE_EXTENSION}`} hidden />;
 }
 
 /** The board listens to the whole window, but keys and copies in these places are not for it. */
