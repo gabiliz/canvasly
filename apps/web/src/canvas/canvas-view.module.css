@@ -238,6 +238,8 @@
   border: 0;
   outline: none;
   overflow: hidden;
+  /* It has nothing to scroll, and two fingers on it must not zoom the page. */
+  touch-action: none;
   resize: none;
   background: transparent;
   color: var(--forge-color-fg-default);
