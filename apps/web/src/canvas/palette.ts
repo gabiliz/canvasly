@@ -54,6 +54,7 @@ export const BACKGROUND_COLORS = [
   swatch('#dcfce7', 'Light green'),
   swatch('#fce7f3', 'Light pink'),
   swatch('#1d4ed8', 'Blue'),
+  swatch('#0f6659', 'Teal'),
   swatch('#166534', 'Green'),
   swatch('#1f2937', 'Black'),
 ];
@@ -71,7 +72,7 @@ export const GRID_COLORS = [
 /** Whole looks for the board, in one click. */
 export const BACKGROUNDS = [
   { label: 'Plain', settings: { background: 'auto', gridColor: 'auto', grid: false } },
-  { label: 'Cutting mat', settings: { background: '#1d4ed8', gridColor: '#ffffff', grid: true } },
+  { label: 'Cutting mat', settings: { background: '#0f6659', gridColor: '#ffffff', grid: true } },
   { label: 'Graph paper', settings: { background: '#ffffff', gridColor: '#2563eb', grid: true } },
   { label: 'Chalkboard', settings: { background: '#14532d', gridColor: 'auto', grid: false } },
 ] as const;

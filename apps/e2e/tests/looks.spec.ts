@@ -25,7 +25,7 @@ test('two people see the same look, styles and code', async ({ arrive }) => {
   await ana.page.getByRole('button', { name: 'Cutting mat' }).click();
   await ana.page.getByRole('button', { name: 'Sketch' }).click();
   await ana.page.keyboard.press('Escape');
-  await expect.poll(() => background(bruno)).toBe('rgb(29, 78, 216)');
+  await expect.poll(() => background(bruno)).toBe('rgb(15, 102, 89)');
   await expect(bruno.page.getByRole('button', { name: 'Grid' })).toHaveAttribute(
     'aria-pressed',
     'true',

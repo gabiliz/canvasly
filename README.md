@@ -7,7 +7,7 @@ A real-time collaborative whiteboard: an infinite canvas with live cursors, offl
 ## What works now
 
 - **Drawing:** shapes, arrows that curve and stay attached, a pen and a highlighter, text, notes and code blocks with syntax colors, with snapping, undo and a command palette. A worker draws the board at 120 FPS with 5,000 elements in view, on a 120 Hz screen, and leaves the main thread almost free ([benchmarks](docs/benchmarks.md)).
-- **A look for each board:** clean or hand-drawn lines, square or round corners, three fonts, and any color for the background and the grid, such as a blue cutting mat with white lines. Everyone on the board sees it ([how it works](docs/adr/0011-board-look.md)).
+- **A look for each board:** clean or hand-drawn lines, square or round corners, three fonts, and any color for the background and the grid, such as a green cutting mat with white lines. Everyone on the board sees it ([how it works](docs/adr/0011-board-look.md)).
 - **Together:** accounts, boards shared by email with an editor or viewer role, live cursors, a list of who is here, and following someone.
 - **Bad connections:** you can keep drawing while disconnected, and the changes merge when you are back. They are saved on your device, so you can also close the tab and open the board again later. Opening the app itself still needs a connection.
 - **Without a mouse or a screen:** a list that screen readers can read has every element, and the keyboard is enough to add, select, move, edit and delete. Only freehand drawing needs a pointer. It is tested with axe and real key presses, but not yet with a real screen reader.

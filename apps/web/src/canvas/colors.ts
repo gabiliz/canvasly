@@ -16,7 +16,7 @@ export interface BoardColors {
 
 /**
  * The colors of the theme, or others when the board has its own background: the theme's were chosen
- * for its own, and a blue selection cannot be seen on a blue board.
+ * for its own, and a green selection cannot be seen on a green board.
  */
 export function boardColors(
   theme: BoardColors,
