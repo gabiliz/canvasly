@@ -15,6 +15,7 @@ People want to move several elements as one, and to keep a background or a title
 - **When someone locks an element that another person is changing, the lock wins** and the gesture ends, as with a deletion. Text is the exception: what was typed before the lock arrived is saved, on top of the newest version, and then the editor closes. The lock stays.
 - **Aligning and spacing move a group as one.** One locked member holds all of it, because moving only the others would break it up.
 - **Attached arrows do not count for alignment**, because their ends follow what they are attached to. One with a loose end moves with its group.
+- **An arrow that comes along with its group stays attached**, also to a locked member and to something outside of the group. An arrow that someone moves without another element of its group lets go of what does not move with it, as before.
 
 ## Consequences
 
@@ -22,4 +23,4 @@ People want to move several elements as one, and to keep a background or a title
 - A drag of a mixed selection moves only what is not locked.
 - Someone with a modified client can still change a locked element. Only the viewer role prevents changes.
 - A text or code block that someone emptied keeps its old text when it gets locked, because saving it empty would delete it.
-- A tab that was open since before this version ignores groups and locks until it is loaded again.
+- A tab that was open since before this version ignores groups and locks until it is loaded again. An element that it changes and then duplicates gives a copy in the same group, and locked if the original is.

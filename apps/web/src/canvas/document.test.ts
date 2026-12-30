@@ -85,6 +85,29 @@ describe('with other people', () => {
     expect(canUndo.at(-1)).toBe(false);
   });
 
+  test('a value that only another version knows stays unknown after I change the element', () => {
+    const { doc, mine, theirs } = pair();
+    mine.change([sticky]);
+    const map = doc.getMap<Y.Map<unknown>>('elements').get('sticky');
+    map?.set('fontSize', 'big');
+    map?.set('opacity', 0);
+    expect(mine.elements.get('sticky')).toEqual(sticky);
+    mine.change([{ ...sticky, x: 10 }]);
+    expect(mine.elements.get('sticky')).toEqual({ ...sticky, x: 10 });
+    // It is only not used. The other version still has it.
+    expect(map?.toJSON()).toMatchObject({ x: 10, fontSize: 'big', opacity: 0 });
+    mine.undo();
+    mine.redo();
+    mine.change([{ ...sticky, x: 20 }]);
+    expect(mine.elements.get('sticky')).toEqual({ ...sticky, x: 20 });
+    expect(theirs.elements.get('sticky')).toEqual({ ...sticky, x: 20 });
+
+    map?.set('fontSize', 36);
+    map?.set('opacity', 0.5);
+    mine.change([{ ...sticky, x: 30, fontSize: 36, opacity: 0.5 }]);
+    expect(mine.elements.get('sticky')).toEqual({ ...sticky, x: 30, fontSize: 36, opacity: 0.5 });
+  });
+
   test('ignores invalid elements, and removes one that becomes invalid', () => {
     const { doc, mine } = pair();
     const map = doc.getMap<unknown>('elements');
@@ -101,6 +124,38 @@ describe('with other people', () => {
     (map.get('rectangle') as Y.Map<unknown>).set('width', 80);
     expect(mine.elements.get('rectangle')).toEqual({ ...rectangle, width: 80 });
   });
+});
+
+test.each([
+  [10, 20],
+  [20, 10],
+])('the sizes of a note and of its text come from the same person: %i and %i', (...ids) => {
+  const start = new Y.Doc();
+  new BoardDocument([sticky], start);
+  const docs = ids.map((clientId) => {
+    const doc = new Y.Doc();
+    doc.clientID = clientId;
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(start));
+    return doc;
+  }) as [Y.Doc, Y.Doc];
+  const [ana, bruno] = docs.map((doc) => new BoardDocument([], doc)) as [
+    BoardDocument,
+    BoardDocument,
+  ];
+  // At the same time, Ana makes the text larger and Bruno makes the note smaller.
+  const large = { ...sticky, fontSize: 36, height: 437 };
+  const small = { ...sticky, width: 90 };
+  ana.change([large]);
+  bruno.change([small]);
+  Y.applyUpdate(docs[1], Y.encodeStateAsUpdate(docs[0]));
+  Y.applyUpdate(docs[0], Y.encodeStateAsUpdate(docs[1]));
+
+  expect(ana.elements).toEqual(bruno.elements);
+  // A note from before there was a choice gets the size that its text has.
+  expect(ana.elements.get('sticky')).toEqual(ids[0] === 20 ? large : { ...small, fontSize: 20 });
+  // Moving it is something else.
+  bruno.change([{ ...(bruno.elements.get('sticky') as typeof sticky), x: 5 }]);
+  expect(docs[1].getMap<Y.Map<unknown>>('elements').get('sticky')?.get('x')).toBe(5);
 });
 
 test('settings are shared and can be undone, and values that make no sense do not count', () => {
