@@ -35,7 +35,7 @@
   display: grid;
   box-sizing: border-box;
   gap: var(--forge-space-4);
-  inline-size: 17.5rem;
+  inline-size: 20rem;
   max-inline-size: calc(100vw - 3rem);
 }
 
@@ -43,21 +43,6 @@
   margin: 0;
   color: var(--forge-color-fg-muted);
   font-size: var(--forge-font-size-sm);
-}
-
-.presets {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--forge-space-2);
-}
-
-.presets:has(> :nth-child(3):last-child) {
-  grid-template-columns: 1fr 1fr 1fr;
-}
-
-.presets [aria-pressed="true"] {
-  border-color: var(--forge-color-accent-fg);
-  color: var(--forge-color-accent-fg);
 }
 
 .field {
