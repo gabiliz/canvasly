@@ -7,6 +7,7 @@ import { Link, useNavigate } from 'react-router';
 import { createBoard, logout, renameBoard } from '../api/endpoints.ts';
 import { boardsQuery, changeUser } from '../api/queries.ts';
 import { deleteCopies, unsentBoards } from '../collab/copies.ts';
+import type { BoardPageState } from './board.tsx';
 import { DeleteBoardDialog, SignOutDialog, TitleDialog } from './board-dialogs.tsx';
 import { ErrorMessage } from './form.tsx';
 import { Loading, PageHeading, useFocusAfterRemoval } from './page.tsx';
@@ -73,7 +74,7 @@ export function BoardsPage({ user }: { user: User }) {
             action="Create"
             save={async (input) => {
               const { id } = await createBoard(input);
-              navigate(`/boards/${id}`);
+              navigate(`/boards/${id}`, { state: { created: true } satisfies BoardPageState });
             }}
           />
         </Stack>

@@ -33,9 +33,14 @@ export class BoardDocument {
 
   /**
    * `initial` is the starting point, so undo does not go past it. A given `doc` can already have
-   * elements, and can keep receiving changes from other people.
+   * elements, and can keep receiving changes from other people. `settings` is how the board looks at
+   * the start, and undo does not go past that either.
    */
-  constructor(initial: Iterable<CanvasElement> = [], doc = new Y.Doc()) {
+  constructor(
+    initial: Iterable<CanvasElement> = [],
+    doc = new Y.Doc(),
+    settings: Partial<BoardSettings> = {},
+  ) {
     this.#doc = doc;
     this.#map = doc.getMap(ELEMENTS_MAP);
     this.#settingsMap = doc.getMap(SETTINGS_MAP);
@@ -52,6 +57,7 @@ export class BoardDocument {
     });
     this.#doc.transact(() => {
       for (const element of initial) this.#write(element);
+      this.#writeSettings(settings);
     });
     // Yjs updates the undo steps after it reports the change, so report again.
     for (const event of ['stack-item-added', 'stack-item-popped'] as const)
@@ -83,11 +89,20 @@ export class BoardDocument {
     }, LOCAL);
   }
 
+  /**
+   * The settings of a board that was just created. It is not a step to undo. A board that already has
+   * something in it, also something that this version does not understand, stays as it is.
+   */
+  startWith(settings: Partial<BoardSettings>): void {
+    if (this.#map.size > 0 || this.#settingsMap.size > 0) return;
+    this.#doc.transact(() => this.#writeSettings(settings));
+  }
+
   /** Some settings change elements too, and that is the same step to undo. */
   changeSettings(settings: Partial<BoardSettings>, changed: Iterable<CanvasElement> = []): void {
     this.#doc.transact(() => {
       for (const element of changed) this.#write(element);
-      for (const [key, value] of Object.entries(settings)) this.#settingsMap.set(key, value);
+      this.#writeSettings(settings);
     }, LOCAL);
   }
 
@@ -105,6 +120,10 @@ export class BoardDocument {
   subscribe(listener: (change: DocumentChange) => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
+  }
+
+  #writeSettings(settings: Partial<BoardSettings>): void {
+    for (const [key, value] of Object.entries(settings)) this.#settingsMap.set(key, value);
   }
 
   #write(element: CanvasElement): void {

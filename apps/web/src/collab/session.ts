@@ -4,6 +4,7 @@ import * as Y from 'yjs';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { BoardDocument } from '../canvas/document.ts';
 import type { CanvasEngine } from '../canvas/engine.ts';
+import { LOOKS } from '../canvas/looks.ts';
 import { warnBeforeLeaving } from './leave-warning.ts';
 import { type CopyState, OfflineCopy } from './offline-copy.ts';
 import { Presence } from './presence.ts';
@@ -31,11 +32,13 @@ interface SessionOptions {
   readonly checkAccess: () => Promise<Access>;
   /** Why the edits on this device cannot be sent, when it is known before opening the board. */
   readonly refusal: Refusal | null;
+  /** This user has just created the board, and opens it for the first time. */
+  readonly isNew: boolean;
 }
 
 /** Everything that lives as long as one user has one board open. */
 export function openSession(options: SessionOptions): Session {
-  const { boardId, title, role, user, checkAccess, refusal } = options;
+  const { boardId, title, role, user, checkAccess, refusal, isNew } = options;
   const doc = new Y.Doc();
   const awareness = new Awareness(doc);
   const presence = new Presence(awareness, user);
@@ -64,9 +67,16 @@ export function openSession(options: SessionOptions): Session {
   };
   provider.store.subscribe(updateUnsent);
   copy.store.subscribe(updateUnsent);
+  let needsLook = isNew && canEdit(role);
   const stopStoring = provider.store.subscribe((state, before) => {
     if (state.status === 'connected' && before.status !== 'connected') copy.boardLoaded();
     if (before.unsaved && !state.unsaved) copy.confirmed();
+    // Only now does the document have what is on the server. The board can show before that, from the
+    // copy on this device. This is the last step, because it is an edit, and calls this again.
+    if (needsLook && state.status === 'connected') {
+      needsLook = false;
+      document.startWith(LOOKS.studio.settings);
+    }
   });
   const stopWarning = warnBeforeLeaving(atRisk);
   copy.load((stored) => provider.start({ ...stored, refusal }));

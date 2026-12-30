@@ -39,6 +39,7 @@ interface PageProps {
   roles: StoreApi<Role>;
   checkAccess: () => Promise<Access>;
   onUnsentChange: (unsent: boolean) => void;
+  isNew: boolean;
 }
 
 function Page({ roles, ...props }: PageProps) {
@@ -58,15 +59,15 @@ function Page({ roles, ...props }: PageProps) {
   );
 }
 
-async function setup(role: Role = 'editor') {
+async function setup(role: Role = 'editor', isNew = false) {
   stubCanvas({ width: 800, height: 600 });
   const server = stubServer();
-  server.doc.getMap('elements').set('rectangle', new Y.Map(Object.entries(rectangle)));
+  if (!isNew) server.doc.getMap('elements').set('rectangle', new Y.Map(Object.entries(rectangle)));
   const checkAccess = vi.fn(async (): Promise<Access> => 'granted');
   const onUnsentChange = vi.fn();
   const roles = createStore<Role>(() => role);
   const router = createMemoryRouter([
-    { path: '/', element: <Page {...{ roles, checkAccess, onUnsentChange }} /> },
+    { path: '/', element: <Page {...{ roles, checkAccess, onUnsentChange, isNew }} /> },
     { path: '/other', element: <p>Another page</p> },
   ]);
   const { container } = render(
@@ -434,4 +435,17 @@ test('a new role starts over without what the server refused', async () => {
   accept();
   expect(screen.getByText('1 element on the board')).toBeDefined();
   expect(screen.getByText('View only')).toBeDefined();
+});
+
+test('a new board opens in Studio, with nothing to undo and nothing to warn about', async () => {
+  const { accept, container, onUnsentChange, server } = await setup('owner', true);
+  accept();
+  expect(server.sockets).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Grid' }).ariaPressed).toBe('true');
+  expect(screen.getByRole('button', { name: 'Undo' }).ariaDisabled).toBe('true');
+  expect(screen.queryByRole('alert')).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  expect(server.doc.getMap('settings').get('look')).toBe('studio');
+  expect(onUnsentChange.mock.calls.at(-1)).toEqual([false]);
+  await expectNoViolations(container);
 });

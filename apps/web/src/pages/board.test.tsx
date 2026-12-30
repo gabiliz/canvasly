@@ -1,6 +1,8 @@
 import type { Member } from '@canvasly/shared';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter } from 'react-router';
+import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { App, routes } from '../app.tsx';
 import type { CollaborativeBoardProps } from '../collab/collaborative-board.tsx';
 import {
   ANA,
@@ -40,8 +42,8 @@ const LOAD = `GET /boards/${board.id}`;
 const MEMBERS = `GET /boards/${board.id}/members`;
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
-async function open(routes: Parameters<typeof stubApi>[0] = {}) {
-  const api = stubApi({ ...signedIn, [LOAD]: () => answer(200, board), ...routes });
+async function open(answers: Parameters<typeof stubApi>[0] = {}) {
+  const api = stubApi({ ...signedIn, [LOAD]: () => answer(200, board), ...answers });
   const page = renderApp(`/boards/${board.id}`);
   await screen.findByText('Connected as owner');
   return { ...page, api };
@@ -171,4 +173,41 @@ test('a new board opens right away', async () => {
   expect(address()).toBe(`/boards/${board.id}`);
   expect(sent).toHaveBeenCalledWith({ title: 'Roadmap' });
   expect(document.activeElement).toBe(heading);
+  await screen.findByText('Connected as owner');
+  expect(collab.props?.isNew).toBe(true);
+});
+
+/** Opens the board with something in the state of the page, which the browser keeps. */
+async function openWith(state: unknown) {
+  stubApi({ ...signedIn, [LOAD]: () => answer(200, board) });
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  const router = createMemoryRouter(routes, {
+    initialEntries: ['/nothing', { pathname: `/boards/${board.id}`, state }],
+  });
+  render(<App router={router} />);
+  onTestFinished(cleanup);
+  await screen.findByText('Connected as owner');
+  return router;
+}
+
+test('only the first visit after creating a board is to a new one', async () => {
+  const router = await openWith({ created: true });
+  expect(collab.props?.isNew).toBe(true);
+  // The browser would keep it for when the page loads again.
+  await waitFor(() => expect(router.state.location.state).toBeNull());
+  expect(collab.props?.isNew).toBe(true);
+  expect(collab.mounted).toHaveBeenCalledTimes(1);
+  await act(() => router.navigate(-1));
+  await screen.findByRole('heading', { name: 'Page not found' });
+  await act(() => router.navigate(1));
+  await waitFor(() => expect(collab.mounted).toHaveBeenCalledTimes(2));
+  expect(collab.props?.isNew).toBe(false);
+});
+
+test.each([
+  ['nothing', undefined],
+  ['something else', { created: 'yes' }],
+])('with %s in the state of the page, the board is not new', async (_, state) => {
+  await openWith(state);
+  expect(collab.props?.isNew).toBe(false);
 });

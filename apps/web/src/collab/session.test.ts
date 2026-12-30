@@ -1,5 +1,6 @@
 import type { Role } from '@canvasly/shared';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { LOOKS } from '../canvas/looks.ts';
 import { rectangle } from '../test-elements.ts';
 import type { Access } from './provider.ts';
 import { openSession, type Session } from './session.ts';
@@ -30,7 +31,12 @@ afterEach(() => {
 const wait = (duration = 0) => vi.advanceTimersByTimeAsync(duration);
 
 /** One tab with the board. It is still not connected. */
-async function open({ user = ANA, role = 'editor' as Role, access = 'granted' as Access } = {}) {
+async function open({
+  user = ANA,
+  role = 'editor' as Role,
+  access = 'granted' as Access,
+  isNew = false,
+} = {}) {
   const checkAccess = vi.fn(async () => access);
   const session = openSession({
     boardId: COPY.boardId,
@@ -39,6 +45,7 @@ async function open({ user = ANA, role = 'editor' as Role, access = 'granted' as
     user,
     checkAccess,
     refusal: null,
+    isNew,
   });
   let closed = false;
   const close = () => {
@@ -187,6 +194,7 @@ test('leaving while the disk is being read opens nothing', async () => {
     user: ANA,
     checkAccess: async () => 'granted',
     refusal: null,
+    isNew: false,
   });
   session.close();
   const before = server.sockets.length;
@@ -287,4 +295,100 @@ test('a viewer does not touch the unsent edits of a tab that was open before', a
   expect(drawn(viewer)).toEqual([]);
   expect(viewer.copy.getState().keeps).toBe(false);
   expect(disk.marks(COPY)).toHaveLength(1);
+});
+
+const settings = (server: FakeServer) => server.doc.getMap('settings').toJSON();
+
+test('a new board gets its look once it is loaded, and it reaches the server as any edit', async () => {
+  const disk = stubDisk();
+  const server = stubServer();
+  const tab = await open({ isNew: true });
+  expect(tab.document.settings).not.toHaveProperty('look');
+  server.accept();
+  expect(tab.document.settings).toEqual(LOOKS.studio.settings);
+  expect(tab.document.canUndo).toBe(false);
+  await wait();
+  // On disk already, so closing the tab would lose nothing.
+  expect(isWarned()).toBe(false);
+  expect(disk.marks(COPY)).toHaveLength(1);
+  await wait(400);
+  expect(settings(server)).toEqual(LOOKS.studio.settings);
+  expect(state(tab)).toMatchObject({ status: 'connected', unsaved: false });
+  expect(tab.unsent.getState()).toBe(false);
+  expect(disk.marks(COPY)).toEqual([]);
+});
+
+test('without a disk, the look of a new board is unsent for as long as any edit', async () => {
+  const server = stubServer();
+  const tab = await open({ isNew: true });
+  server.accept();
+  expect(isWarned()).toBe(true);
+  await wait(400);
+  expect(isWarned()).toBe(false);
+  expect(tab.unsent.getState()).toBe(false);
+});
+
+test('when the connection is lost right after, the look is sent with the next one', async () => {
+  const server = stubServer();
+  const tab = await open({ isNew: true });
+  server.accept();
+  server.close(1006);
+  await wait(1_000);
+  server.accept();
+  await wait(400);
+  expect(settings(server)).toEqual(LOOKS.studio.settings);
+  expect(state(tab).unsaved).toBe(false);
+});
+
+test('a board that someone already used stays as it is, also for who created it', async () => {
+  const server = stubServer();
+  server.doc.getMap('settings').set('grid', false);
+  await open({ isNew: true });
+  server.accept();
+  await wait(1_000);
+  expect(settings(server)).toEqual({ grid: false });
+});
+
+test('a board with only elements stays as it is', async () => {
+  stubDisk();
+  const server = stubServer();
+  // Made without a connection, after an earlier visit left the board on this device.
+  const before = await open();
+  server.accept();
+  before.close();
+  const tab = await open({ isNew: true });
+  expect(state(tab).loaded).toBe(true);
+  // The copy is not enough to know that the board is empty.
+  expect(tab.document.settings).not.toHaveProperty('look');
+  draw(tab, 'offline');
+  server.accept();
+  await wait(1_000);
+  expect(stored(server)).toEqual(['offline']);
+  expect(settings(server)).toEqual({});
+});
+
+test('opening any other board changes nothing', async () => {
+  const server = stubServer();
+  for (const options of [{}, { isNew: true, role: 'viewer' as const }]) {
+    const tab = await open(options);
+    server.accept();
+    await wait(1_000);
+    expect(tab.document.settings).not.toHaveProperty('look');
+    expect(settings(server)).toEqual({});
+    tab.close();
+  }
+});
+
+test('a new board gets its look only the first time that it connects', async () => {
+  const server = stubServer();
+  const tab = await open({ isNew: true });
+  server.accept();
+  await wait(1_000);
+  server.change((doc) => doc.getMap('settings').clear());
+  server.close(1006);
+  await wait(1_000);
+  server.accept();
+  await wait(1_000);
+  expect(state(tab).status).toBe('connected');
+  expect(settings(server)).toEqual({});
 });
