@@ -129,11 +129,17 @@ interface Side {
   readonly corner: Point;
 }
 
-/** Clockwise from the top. The corners of a box start as far from it as these, along the sides. */
+/** Of each side, that a round corner of a diamond can take. */
+const DIAMOND_CORNER = 0.12;
+
+/**
+ * Clockwise from the top. The corners take less than the ones of a box, or the straight sides would
+ * be too short to look like a diamond.
+ */
 function diamondSides(box: Box, radius: number): readonly [Side, Side, Side, Side] {
   const [top, right, bottom, left] = diamondCorners(box);
   const length = Math.hypot(box.width, box.height) / 2;
-  const share = length === 0 ? 0 : Math.min(radius / length, 0.5);
+  const share = length === 0 ? 0 : Math.min(radius / 2 / length, DIAMOND_CORNER);
   const side = (from: Point, corner: Point): Side => ({
     from: between(from, corner, share),
     to: between(corner, from, share),

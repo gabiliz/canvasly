@@ -120,16 +120,20 @@ test('a diamond touches the middle of each side of its box', () => {
   ]);
 });
 
-test('the corners of a diamond never go past the middle of a side', () => {
+test.each([
+  // Half of the radius, and never more than 12% of a side.
+  ['soft', 12, 300, 6],
+  ['round', 32, 300, 16],
+  ['soft', 12, 40, 0.12 * Math.hypot(20, 20)],
+  ['round', 32, 40, 0.12 * Math.hypot(20, 20)],
+])('%s corners (%d) of a diamond of %d take %d of each side', (_, radius, size, cut) => {
   const path = new Recorder();
-  // A side is 56 long, so half of it is less than this.
-  tracePath(path, diamond, { ...look, radius: 32 });
-  expect(path.points[0]).toEqual({ x: 75, y: 12.5 });
-  for (const { x } of path.points) expect([25, 75]).toContain(x);
-  const soft = new Recorder();
-  tracePath(soft, diamond, { ...look, radius: 12 });
-  const [first] = soft.points;
-  expect(Math.hypot((first?.x ?? 0) - 50, first?.y ?? 0)).toBeCloseTo(12);
+  tracePath(path, { ...diamond, width: size, height: size }, { ...look, radius });
+  const half = size / 2;
+  const along = cut / Math.SQRT2;
+  const [from, to] = path.points;
+  expect(from).toEqual({ x: expect.closeTo(half + along), y: expect.closeTo(along) });
+  expect(to).toEqual({ x: expect.closeTo(size - along), y: expect.closeTo(half - along) });
 });
 
 test.each([0, 12, 32])(
