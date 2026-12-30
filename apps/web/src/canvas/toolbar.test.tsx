@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import axe from 'axe-core';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { stubCanvas } from '../test-canvas.ts';
+import { rectangle } from '../test-elements.ts';
 import { CanvasView } from './canvas-view.tsx';
 import { BoardDocument } from './document.ts';
 import { TOOL_COMMANDS } from './tool-commands.ts';
@@ -50,6 +51,11 @@ const tools = () =>
     .map((button) => button.getAttribute('aria-label'));
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const queryButton = (name: string) => screen.queryByRole('button', { name });
+const announced = () =>
+  screen
+    .getAllByRole('status')
+    .map((status) => status.textContent)
+    .join();
 
 test.each([
   ['there is no layout', 0, 9],
@@ -164,4 +170,39 @@ test('a viewer keeps zoom, fit and grid, and cannot change the board', () => {
   expect(button('Zoom out')).toBeDefined();
   expect(button('Zoom to fit')).toBeDefined();
   expect(button('Grid')).toBeDefined();
+});
+
+test('the eraser comes after Code, has no style, and Enter adds nothing', () => {
+  const { board } = setup();
+  expect(tools().slice(-2)).toEqual(['Code', 'Eraser']);
+  fireEvent.keyDown(window, { key: 'e' });
+  expect(button('Eraser').getAttribute('aria-pressed')).toBe('true');
+  expect(screen.queryByRole('region', { name: 'Style' })).toBeNull();
+  expect(screen.queryByText('Click or drag on the board, or')).toBeNull();
+  fireEvent.keyDown(button('Eraser'), { key: 'Enter' });
+  fireEvent.keyDown(window, { key: 'Enter' });
+  expect(board.elements.size).toBe(0);
+  expect(announced()).toContain('Eraser: drag over what to erase, or press Delete');
+});
+
+test('a screen reader hears how many elements were erased', () => {
+  stubCanvas({ width: 800, height: 600 });
+  const board = new BoardDocument([rectangle, { ...rectangle, id: 'other', x: 200 }]);
+  const { container } = render(<CanvasView document={board} />);
+  fireEvent.keyDown(window, { key: 'e' });
+  const overlay = container.querySelectorAll('canvas')[1] as HTMLCanvasElement;
+  // The board is centered, so these cross both of them.
+  fireEvent.pointerDown(overlay, { clientX: 200, clientY: 300, pointerId: 1 });
+  act(() => {
+    fireEvent.pointerUp(overlay, { clientX: 600, clientY: 300, pointerId: 1 });
+  });
+  expect(board.elements.size).toBe(0);
+  expect(announced()).toContain('2 elements erased');
+});
+
+test('a viewer has no eraser', () => {
+  setup({ readOnly: true });
+  expect(queryButton('Eraser')).toBeNull();
+  fireEvent.keyDown(window, { key: 'e' });
+  expect(announced()).not.toContain('Eraser');
 });

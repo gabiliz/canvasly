@@ -27,7 +27,8 @@ import { cloneElements } from './clipboard.ts';
 import { needsCode, prepareCode } from './code.ts';
 import { type BoardColors, boardColors } from './colors.ts';
 import type { BoardDocument, DocumentChange } from './document.ts';
-import { boxCenter, STROKE_WIDTH, shapeBounds } from './elements.ts';
+import { boxCenter, opacityOf, STROKE_WIDTH, shapeBounds } from './elements.ts';
+import { ERASER_CURSOR, ERASER_RADIUS, touchedBy } from './eraser.ts';
 import { isLoaded, loadFont } from './fonts.ts';
 import {
   type Bounds,
@@ -88,6 +89,8 @@ const WHEEL_LINE_HEIGHT = 16;
 /** Mouse wheels send about 100 per notch and trackpad pinches less than 10. This evens them out. */
 const MAX_ZOOM_DELTA = 25;
 const DUPLICATE_OFFSET = { x: 20, y: 20 };
+/** How much of its opacity an element keeps while it waits for the eraser to be released. */
+const ERASED_OPACITY = 0.25;
 
 const NOTHING: ReadonlySet<string> = new Set();
 
@@ -116,7 +119,8 @@ export interface BoardState {
 }
 
 /** What a change to the document came from. `move` is the arrow keys. */
-export type ChangeCause = 'edit' | 'move' | 'undo' | 'redo' | 'someoneElse' | ArrangeAction;
+export type ChangeCause =
+  'edit' | 'move' | 'erase' | 'undo' | 'redo' | 'someoneElse' | ArrangeAction;
 
 export type ChangeListener = (change: DocumentChange, cause: ChangeCause) => void;
 
@@ -150,6 +154,10 @@ interface Session {
   /** Elements of the gesture that someone else changed since it started. */
   readonly theirs: Map<string, CanvasElement>;
   result: GestureResult | null;
+  /** What the eraser will take away when it is released. */
+  readonly erased: Set<string>;
+  /** How many points of the eraser's path have been looked at. */
+  swept: number;
 }
 
 /**
@@ -427,7 +435,8 @@ export class CanvasEngine {
    */
   addInMiddle(): void {
     const { tool } = this.store.getState();
-    if (tool === 'select' || isBrush(tool) || this.#activePointer !== null) return;
+    if (tool === 'select' || tool === 'eraser' || isBrush(tool)) return;
+    if (this.#activePointer !== null) return;
     this.#settle();
     if (isArrowTool(tool)) {
       this.#addArrow(tool);
@@ -469,6 +478,7 @@ export class CanvasEngine {
     this.#settle();
     const styleIn = (tool: ShapeTool) => asChosen(tool, styleFor(tool, change(tool)));
     const { selection, styles, tool } = this.store.getState();
+    if (tool === 'eraser') return;
     const elements = elementsOf(selection, this.#document.elements).filter(isUnlocked);
     const tools = tool === 'select' ? new Set(elements.map(toolOf)) : [tool];
     const next: Record<string, Partial<ElementStyle>> = { ...styles };
@@ -560,11 +570,15 @@ export class CanvasEngine {
     // Not from the scene, which no longer has a text that was left empty.
     const { elements } = this.#document;
     const removable = elementsOf(this.store.getState().selection, elements).filter(isUnlocked);
-    const removed = new Set(removable.map(({ id }) => id));
+    this.#remove(new Set(removable.map(({ id }) => id)), 'edit');
+  }
+
+  /** As one step to undo. */
+  #remove(removed: ReadonlySet<string>, cause: ChangeCause): void {
     if (removed.size === 0) return;
     // Arrows that lose their element stay where they are now, also when they are locked.
-    const released = releasedArrows(removed, elements, this.#onScreen);
-    this.#write((document) => document.change(released, removed));
+    const released = releasedArrows(removed, this.#document.elements, this.#onScreen);
+    this.#write((document) => document.change(released, removed), cause);
   }
 
   #selectPoint(point: number | null): void {
@@ -820,7 +834,8 @@ export class CanvasEngine {
     const selectionBefore = this.store.getState().selection;
     if (gesture.type === 'drawing') this.#select([]);
     this.#point = null;
-    const selected = this.#unlocked;
+    // The eraser has nothing to do with what is selected.
+    const selected = gesture.type === 'erasing' ? [] : this.#unlocked;
     const moving = new Set(selected.map(({ id }) => id));
     const { grid, styles } = this.store.getState();
     const carried = carriedArrows(moving, this.#document.elements, this.#onScreen);
@@ -829,6 +844,8 @@ export class CanvasEngine {
       selectionBefore,
       theirs: new Map(),
       result: null,
+      erased: new Set(),
+      swept: 0,
       context: {
         elements: [...selected, ...carried],
         carried: new Set(carried.map(({ id }) => id)),
@@ -864,6 +881,10 @@ export class CanvasEngine {
         this.#setSelection(next);
       return;
     }
+    if (gesture.type === 'erasing') {
+      this.#sweep(gesture, this.#session);
+      return;
+    }
     let result = runGesture(gesture, context);
     if (theirs.size > 0) {
       const elements = result.elements.map((element) => {
@@ -877,11 +898,46 @@ export class CanvasEngine {
     this.#preview(result.elements);
   }
 
+  /** Marks what the pointer touched since the last time, and fades it. */
+  #sweep({ path }: Extract<Gesture, { type: 'erasing' }>, session: Session): void {
+    const tolerance = ERASER_RADIUS / this.#camera.zoom;
+    const marked: string[] = [];
+    for (; session.swept < path.length; session.swept++) {
+      const to = path[session.swept] as Point;
+      const from = path[session.swept - 1] ?? to;
+      for (const touched of touchedBy(this.#scene, from, to, tolerance)) {
+        for (const id of this.#scene.groupOf(touched)) {
+          if (session.erased.has(id) || this.#document.elements.get(id)?.locked) continue;
+          session.erased.add(id);
+          marked.push(id);
+        }
+      }
+    }
+    if (marked.length > 0) this.#fade(marked);
+  }
+
+  /** Adds to the preview, so that a long path does not apply everything again for each element. */
+  #fade(ids: readonly string[]): void {
+    const faded = elementsOf(ids, this.#document.elements).map((element) => ({
+      ...element,
+      opacity: opacityOf(element) * ERASED_OPACITY,
+    }));
+    this.#applyToScene(faded, []);
+    this.#previewed = new Set([...this.#previewed, ...ids]);
+    this.#invalidateScene();
+  }
+
   #finishGesture(gesture: Gesture): void {
     this.#updateGesture(gesture);
     const session = this.#session;
     this.#session = null;
     if (!session || gesture.type === 'marquee') return;
+    if (gesture.type === 'erasing') {
+      // The document no longer has them, so there is nothing to put back.
+      this.#previewed = new Set();
+      this.#remove(session.erased, 'erase');
+      return;
+    }
     const drawn = gesture.type === 'drawing';
     // Drawing many strokes in a row is common. Many boxes are not.
     if (drawn && !isBrush(gesture.tool)) this.store.setState({ tool: 'select' });
@@ -1020,6 +1076,10 @@ export class CanvasEngine {
   #adaptGesture(changed: readonly CanvasElement[], removed: ReadonlySet<string>): void {
     const session = this.#session;
     if (!session) return;
+    if (this.#state.type === 'erasing') {
+      this.#adaptMarks(session.erased, changed, removed);
+      return;
+    }
     const { context, selectionBefore, theirs } = session;
     const ids = new Set(context.elements.map((element) => element.id));
     for (const element of changed) if (ids.has(element.id)) theirs.set(element.id, element);
@@ -1040,6 +1100,27 @@ export class CanvasEngine {
     );
     session.context = { ...context, elements };
     if (elements.length === 0 && this.#state.type !== 'marquee') this.#send({ type: 'cancel' });
+  }
+
+  /**
+   * A deletion or a lock takes the mark away. Any other change keeps it, and the element has to be
+   * faded again, because the scene now shows what the document has.
+   */
+  #adaptMarks(
+    erased: Set<string>,
+    changed: readonly CanvasElement[],
+    removed: ReadonlySet<string>,
+  ): void {
+    for (const id of removed) erased.delete(id);
+    const again: string[] = [];
+    for (const element of changed) {
+      if (!erased.has(element.id)) continue;
+      if (isUnlocked(element)) again.push(element.id);
+      // The scene already shows it as it is.
+      else erased.delete(element.id);
+    }
+    this.#previewed = new Set(erased);
+    if (again.length > 0) this.#fade(again);
   }
 
   /**
@@ -1216,6 +1297,7 @@ export class CanvasEngine {
       return this.#session?.context.elements.length === 0 ? '' : 'move';
     if (this.#state.type === 'resizing') return this.#layers.overlay.style.cursor;
     const { tool } = this.store.getState();
+    if (tool === 'eraser') return ERASER_CURSOR;
     if (tool !== 'select') return tool === 'text' ? 'text' : 'crosshair';
     return handle?.cursor ?? '';
   }

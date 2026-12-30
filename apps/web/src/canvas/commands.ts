@@ -37,7 +37,7 @@ const hasUnlocked = ({ arrangeable }: BoardState) => arrangeable.unlocked > 0;
 
 /** Whether the current tool can work without a pointer. A brush cannot. */
 export const canAddInMiddle = ({ tool }: BoardState): boolean =>
-  tool !== 'select' && !isBrush(tool);
+  tool !== 'select' && tool !== 'eraser' && !isBrush(tool);
 
 export const ADD_IN_MIDDLE: BoardCommand = {
   id: 'add-in-middle',

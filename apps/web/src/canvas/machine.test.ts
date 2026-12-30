@@ -149,3 +149,24 @@ describe('arrow keys', () => {
     expect(transition(state, { type: 'submit' }).state).toMatchObject({ type: 'moving' });
   });
 });
+
+describe('the eraser', () => {
+  const press = down(element(false), at(0), 'eraser');
+
+  test('starts at once, so a click erases, and selects nothing', () => {
+    expect(run(press).state).toMatchObject({ type: 'erasing', path: [{ x: 0, y: 0 }] });
+    expect(run(press, up(at(0))).commands).toMatchObject([
+      { type: 'finishGesture', gesture: { type: 'erasing' } },
+    ]);
+  });
+
+  test('keeps every point, also the one of the release', () => {
+    const { commands } = run(press, move(at(50)), up(at(90)));
+    expect(commands).toMatchObject([{ gesture: { path: [{ x: 0 }, { x: 50 }, { x: 90 }] } }]);
+  });
+
+  test('cancelling finishes nothing, and it does not win over panning', () => {
+    expect(run(press, move(at(50)), { type: 'cancel' }, up(at(50))).commands).toEqual([]);
+    expect(run(down(canvas, at(0), 'eraser', true)).state.type).toBe('panning');
+  });
+});

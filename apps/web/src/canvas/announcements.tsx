@@ -65,6 +65,9 @@ function announceChanges(engine: CanvasEngine, say: (text: string) => void): () 
       case 'move':
         say(describeMove(change));
         break;
+      case 'erase':
+        say(`${countElements(change.removed.length)} erased`);
+        break;
       case 'edit': {
         const [element, ...rest] = change.changed;
         if (change.removed.length > 0) say(`${countElements(change.removed.length)} deleted`);
@@ -173,6 +176,7 @@ function describeArrangement(action: ArrangeAction, count: number): string {
 
 function describeTool(state: BoardState): string {
   const label = TOOL_COMMANDS.find(({ tool }) => tool === state.tool)?.label ?? '';
+  if (state.tool === 'eraser') return `${label}: drag over what to erase, or press Delete`;
   return canAddInMiddle(state)
     ? `${label}: press Enter to ${ADD_IN_MIDDLE.label.toLowerCase()}`
     : `${label}: only works with a pointer`;
