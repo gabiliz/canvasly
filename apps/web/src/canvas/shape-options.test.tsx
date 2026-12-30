@@ -61,6 +61,7 @@ test('L draws a line, which connects two elements as an arrow does', async () =>
   press('a', { ctrlKey: true });
   press('l');
   expect(isTool('Line')).toBe(true);
+  expect(screen.getByRole('button', { name: 'connect the two selected (Enter)' })).toBeDefined();
   press('Enter');
   const line = last(board);
   expect(line).toMatchObject({ type: 'arrow', startHead: 'none', endHead: 'none' });

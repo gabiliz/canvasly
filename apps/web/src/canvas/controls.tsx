@@ -21,7 +21,7 @@ import {
 import { ControlIcon } from './control-icons.tsx';
 import type { CanvasEngine } from './engine.ts';
 import { ToolIcon } from './icons.tsx';
-import type { Tool } from './machine.ts';
+import { isArrowTool, type Tool } from './machine.ts';
 import { TOOL_COMMANDS } from './tool-commands.ts';
 import { useToolsThatFit } from './toolbar-fit.ts';
 
@@ -199,7 +199,7 @@ export function AddHint({ engine, onAdd }: ControlsProps & { onAdd: () => void }
   const visible = useStore(engine.store, canAddInMiddle);
   const connects = useStore(
     engine.store,
-    ({ tool, selection }) => tool === 'arrow' && selection.size === 2,
+    ({ tool, selection }) => isArrowTool(tool) && selection.size === 2,
   );
   if (!visible) return null;
   return (
