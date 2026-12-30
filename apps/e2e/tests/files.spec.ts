@@ -47,3 +47,58 @@ test('what a viewer saves, an editor opens on another board, and everyone sees i
   await openFile(ana, { name: 'no.canvasly', buffer: Buffer.from('not a board') });
   await expect(ana.page.getByRole('alert')).toContainText('It is not a Canvasly file.');
 });
+
+/** Notes with the most text. 300 of them are about 3 MB, and the server takes 5 MB in one message. */
+const largeFile = () => {
+  const elements = Array.from({ length: 300 }, (_, index) => ({
+    id: `${index}`,
+    type: 'sticky',
+    z: index,
+    x: (index % 20) * 220,
+    y: Math.floor(index / 20) * 220,
+    width: 200,
+    height: 200,
+    rotation: 0,
+    fill: '#ffee88',
+    text: 'abc '.repeat(2_500),
+  }));
+  const content = JSON.stringify({ type: 'canvasly/board', version: 1, elements });
+  return { name: 'large.canvasly', buffer: Buffer.from(content) };
+};
+
+test('two large files opened without a connection reach everyone, also after they were refused', async ({
+  arrive,
+}) => {
+  const ana = await (await arrive('Ana', 0)).register();
+  const bruno = await (await arrive('Bruno', 1)).register();
+  const boardId = await ana.createBoard([bruno, 'editor']);
+  await Promise.all([ana.open(boardId), bruno.open(boardId)]);
+  const openBoth = async () => {
+    await ana.context.setOffline(true);
+    await ana.expectStatus('Offline');
+    const before = (await ana.elements()).length;
+    await openFile(ana, largeFile());
+    await ana.expectElements(before + 300);
+    await openFile(ana, largeFile());
+    await ana.expectElements(before + 600);
+  };
+  await openBoth();
+  await ana.context.setOffline(false);
+  await expectSameBoard(ana, bruno, 600);
+  await ana.expectSent();
+
+  // What someone has who was refused by a version that sent it all in one message.
+  await openBoth();
+  await ana.page.routeWebSocket(/\/ws\/boards\//, (socket) => socket.close({ code: 1009 }));
+  await ana.context.setOffline(false);
+  await expect(ana.page.getByRole('alert')).toContainText('too big to send');
+  const next = await ana.context.newPage();
+  await ana.page.close();
+  await next.goto(`/boards/${boardId}`);
+  await bruno.expectElements(1_200);
+  await expect(next.getByText('Connected', { exact: true }).first()).toBeVisible();
+  await next.keyboard.press('r');
+  await next.mouse.click(600, 400);
+  await bruno.expectElements(1_201);
+  await expect(next.getByRole('alert')).toHaveCount(0);
+});

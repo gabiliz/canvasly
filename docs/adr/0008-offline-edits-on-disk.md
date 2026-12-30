@@ -43,4 +43,4 @@ We did not write our own storage, because loading and compacting updates is what
 - The copy of a board that someone else deleted stays until its address is opened again or the user signs out.
 - The copies are not encrypted. Someone with access to the browser profile can read them, as with anything else that a site stores.
 - The browser can delete them when it runs out of space, and Safari does after a week without visiting the site. We do not ask for persistent storage, because some browsers show a question that is hard to understand.
-- Edits over the message limit stay on disk too, so the board would fail in the same way each time. That is why their message now has the button to discard them.
+- After a long time offline, the edits can be larger than the server takes in one message. They are sent in parts of 1 MB, about 20 per second at most, and after a lost connection only what is missing is sent again. Meanwhile, others can see a part of them. Only a single property over the limit of 5 MB cannot be sent. It stays on disk, so the board would fail in the same way each time, and the message about it has a button to discard the edits.
