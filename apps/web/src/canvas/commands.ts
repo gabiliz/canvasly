@@ -1,6 +1,6 @@
 import { type ArrangeAction, canArrange } from './arrange.ts';
 import type { BoardState, CanvasEngine } from './engine.ts';
-import { copyImage, exportBoard } from './export.ts';
+import { copyImage, exportBoard, requestFile, saveBoard } from './export.ts';
 import { requestSearch } from './find-text.ts';
 import type { Point } from './geometry.ts';
 import { isBrush } from './machine.ts';
@@ -220,6 +220,20 @@ export const COMMANDS: readonly BoardCommand[] = [
   ZOOM_RESET,
   ZOOM_FIT,
   TOGGLE_GRID,
+  {
+    id: 'save-file',
+    label: 'Save as a file',
+    shortcuts: [],
+    run: saveBoard,
+    isEnabled: hasElements,
+  },
+  {
+    id: 'open-file',
+    label: 'Open a file',
+    shortcuts: [],
+    run: requestFile,
+    edits: true,
+  },
   {
     id: 'export-png',
     label: 'Export as PNG',
