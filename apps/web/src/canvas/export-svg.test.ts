@@ -25,7 +25,7 @@ function renderWith(more: Partial<SvgStyle>, ...elements: CanvasElement[]) {
       fontFamily: 'Inter, "Segoe UI"',
       textColor: '#181b21',
       background: '#ffffff',
-      look: { sketch: false, radius: 0 },
+      look: { sketch: false, radius: 0, codeRadius: 0 },
       fontCss: '',
       // Every character is 10 wide.
       measure: (value) => value.length * 10,
@@ -135,7 +135,10 @@ test('text without a color can be read on the board, or on its note', () => {
 
 test('draws by hand, with the fill apart from its lines, and brings the font', () => {
   const { root, paths } = renderWith(
-    { look: { sketch: true, radius: 12 }, fontCss: '@font-face{font-family:"Patrick Hand"}' },
+    {
+      look: { sketch: true, radius: 12, codeRadius: 12 },
+      fontCss: '@font-face{font-family:"Patrick Hand"}',
+    },
     rectangle,
     { ...ellipse, fill: 'none' },
     { ...arrow, bend: 0.25 },

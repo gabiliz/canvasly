@@ -24,7 +24,7 @@ body[data-board-corners="square"] {
   --forge-radius-lg: 0rem;
 }
 
-/* Soft corners are the ones of the theme. */
+/* Soft corners are the ones of the theme, and so are the ones that nobody chose. */
 body[data-board-corners="round"] {
   --forge-radius-sm: calc(1.75 * var(--interface-radius-sm));
   --forge-radius-md: calc(1.75 * var(--interface-radius-md));

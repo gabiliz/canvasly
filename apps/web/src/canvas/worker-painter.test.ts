@@ -8,7 +8,7 @@ const style = {
   textColor: '#000',
   gridColor: '#000',
   gridMajor: false,
-  look: { sketch: false, radius: 0 },
+  look: { sketch: false, radius: 0, codeRadius: 0 },
 };
 const frame = (x: number, overrides: Partial<Frame> = {}): Frame => ({
   size: { width: 800, height: 600 },
@@ -23,7 +23,12 @@ const frame = (x: number, overrides: Partial<Frame> = {}): Frame => ({
     point: null,
     marquee: null,
     guides: [],
-    style: { accent: '', guide: '', handleFill: '', look: { sketch: false, radius: 0 } },
+    style: {
+      accent: '',
+      guide: '',
+      handleFill: '',
+      look: { sketch: false, radius: 0, codeRadius: 0 },
+    },
   },
   ...overrides,
 });

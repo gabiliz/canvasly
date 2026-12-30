@@ -65,6 +65,10 @@ test('each choice of corners changes the interface', async ({ arrive }) => {
   await look(ana).click();
   const menu = ana.page.getByRole('dialog', { name: 'Board look' });
   const corners = menu.getByRole('group', { name: 'Corners' });
+  const pressed = corners.getByRole('button', { pressed: true });
+  // Nobody chose, so the interface has the corners of the theme and no choice is marked.
+  await expect(menu).toHaveCSS('border-radius', '12px');
+  await expect(pressed).toHaveCount(0);
   for (const [name, radius] of [
     ['Round', '21px'],
     ['Soft', '12px'],
@@ -72,7 +76,19 @@ test('each choice of corners changes the interface', async ({ arrive }) => {
   ] as const) {
     await corners.getByRole('button', { name }).click();
     await expect(menu).toHaveCSS('border-radius', radius);
+    await expect(pressed).toHaveText(name);
   }
+  await ana.page.keyboard.press('Escape');
+  const toolbar = ana.page.getByRole('group', { name: 'Tools' }).locator('..');
+  await expect(toolbar).toHaveCSS('border-radius', '0px');
+  const undo = ana.page.getByRole('button', { name: 'Undo' });
+  for (const radius of ['12px', '21px', '12px']) {
+    await undo.click();
+    await expect(toolbar).toHaveCSS('border-radius', radius);
+  }
+  await look(ana).click();
+  await expect(menu).toBeVisible();
+  await expect(pressed).toHaveCount(0);
 });
 
 test('an arrow follows the pointer, and someone else sees the same curve', async ({ arrive }) => {

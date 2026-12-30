@@ -25,7 +25,7 @@ class Recorder implements PathSink {
   closePath() {}
 }
 
-const look = { sketch: true, radius: 0 };
+const look = { sketch: true, radius: 0, codeRadius: 0 };
 const sketch = (element: Parameters<typeof traceSketch>[1], radius = 0) => {
   const path = new Recorder();
   traceSketch(path, element, { ...look, radius });
@@ -33,7 +33,11 @@ const sketch = (element: Parameters<typeof traceSketch>[1], radius = 0) => {
 };
 
 test('boards from before there was a choice look as they did', () => {
-  expect(lookOf(boardSettingsSchema.parse({}))).toEqual({ sketch: false, radius: 0 });
+  expect(lookOf(boardSettingsSchema.parse({}))).toEqual({
+    sketch: false,
+    radius: 0,
+    codeRadius: 6,
+  });
 });
 
 test('a sketch is the same every time, and another one for another element', () => {
@@ -73,11 +77,19 @@ test('dashes are drawn once, because a second line would fill the gaps', () => {
 
 test('corners are never rounder than half of the shape', () => {
   const path = new Recorder();
-  tracePath(path, { ...rectangle, height: 20 }, { sketch: false, radius: 32 });
+  tracePath(path, { ...rectangle, height: 20 }, { ...look, radius: 32 });
   expect(path.points[0]).toEqual({ x: 10, y: 0 });
 });
 
-test('a block of code is square on a square board, and never very round', () => {
+test.each([
+  // Boards from before there was a choice.
+  [undefined, 0, 6],
+  ['square', 0, 0],
+  ['soft', 12, 12],
+  ['round', 32, 16],
+] as const)('with %s corners, shapes get %d and code gets %d', (corners, radius, codeRadius) => {
+  const chosen = lookOf(boardSettingsSchema.parse({ corners }));
+  expect(chosen).toMatchObject({ radius, codeRadius });
   const code = {
     ...rectangle,
     type: 'code',
@@ -86,13 +98,8 @@ test('a block of code is square on a square board, and never very round', () => 
     language: 'json',
     theme: 'dark',
   } as const;
-  const startOf = (radius: number) => {
-    const path = new Recorder();
-    tracePath(path, code, { sketch: false, radius });
-    return path.points[0];
-  };
-  // A plain rectangle, which has no curves.
-  expect(startOf(0)).toBeUndefined();
-  expect(startOf(12)).toEqual({ x: 12, y: 0 });
-  expect(startOf(32)).toEqual({ x: 16, y: 0 });
+  const path = new Recorder();
+  tracePath(path, code, chosen);
+  // Square corners are a plain rectangle, which has no curves.
+  expect(path.points[0]).toEqual(codeRadius === 0 ? undefined : { x: codeRadius, y: 0 });
 });

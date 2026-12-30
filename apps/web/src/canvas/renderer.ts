@@ -243,7 +243,7 @@ function cachedPath<T extends CanvasElement>(
   };
 }
 
-const NO_LOOK: Look = { sketch: false, radius: 0 };
+const NO_LOOK: Look = { sketch: false, radius: 0, codeRadius: 0 };
 const freehandPath = cachedPath(traceFreehand);
 const sketchPath = cachedPath<SketchedElement>(traceSketch);
 const sketchedHead = cachedPath(traceSketchedHead);

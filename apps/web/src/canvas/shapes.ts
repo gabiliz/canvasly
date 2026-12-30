@@ -26,17 +26,25 @@ export interface Look {
   readonly sketch: boolean;
   /** Of the corners, in world units. */
   readonly radius: number;
+  /** Code starts close to the corners, so they cannot be very round. */
+  readonly codeRadius: number;
 }
 
 const RADII = { square: 0, soft: 12, round: 32 } as const;
 
 export const lookOf = ({ lines, corners }: BoardSettings): Look => ({
   sketch: lines === 'sketch',
-  radius: RADII[corners],
+  radius: corners ? RADII[corners] : 0,
+  // Boards had this one before there was a choice.
+  codeRadius: corners ? Math.min(RADII[corners], 16) : 6,
 });
 
 /** The outline of a shape or a note, or the line and the head of an arrow, before rotating. */
-export function tracePath(path: PathSink, element: CanvasElement, { radius }: Look): void {
+export function tracePath(
+  path: PathSink,
+  element: CanvasElement,
+  { radius, codeRadius }: Look,
+): void {
   switch (element.type) {
     case 'ellipse': {
       const radiusX = element.width / 2;
@@ -53,8 +61,7 @@ export function tracePath(path: PathSink, element: CanvasElement, { radius }: Lo
       traceBox(path, element, radius);
       break;
     case 'code':
-      // Code starts close to the corners, so they cannot be very round.
-      traceBox(path, element, Math.min(radius, 16));
+      traceBox(path, element, codeRadius);
       break;
     default:
       traceBox(path, element, 0);

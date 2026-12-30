@@ -16,7 +16,7 @@ People want to choose how a board looks: colors, hand-drawn or clean lines, roun
 - **An arrow stores how much it bends as a share of its length.** The curve keeps its shape when a connected element moves.
 - **Fonts come with the app**, so no other server learns who opens a board. Each thread loads the ones that it uses, and a font is only named after it has loaded. Chrome remembers what a name meant on a canvas, so naming it earlier would keep the fallback.
 - **Syntax colors are computed in each browser** by `highlight.js`, through `lowlight`. Only the text, the language and the name of the theme are shared. The code for it loads the first time a board has a code block.
-- **The interface follows the font and the corners of the board** by setting CSS variables of Forge UI. Its components did not change.
+- **The interface follows the font and the corners of the board** by setting CSS variables of Forge UI. Its components did not change. Until someone chooses corners, the interface keeps the ones of the theme, and the menu marks none of the choices.
 
 ## Consequences
 
