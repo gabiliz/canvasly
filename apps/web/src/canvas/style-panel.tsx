@@ -1,10 +1,11 @@
 import { Button } from '@gabiliz/forge-react/button';
-import { useEffect, useId, useReducer, useState } from 'react';
+import { type ReactNode, useEffect, useId, useReducer, useState } from 'react';
 import { useStore } from 'zustand';
 import { CODE_THEMES, LANGUAGES } from './code-themes.ts';
 import { ColorPicker, keepFocus } from './color-picker.tsx';
+import type { ArrowEnd, Head } from './elements.ts';
 import type { CanvasEngine } from './engine.ts';
-import type { ShapeTool } from './machine.ts';
+import { isArrowTool, type ShapeTool } from './machine.ts';
 import { AUTO, FILL_COLORS, HIGHLIGHTER_COLORS, LINE_COLORS, NO_FILL } from './palette.ts';
 import styles from './style-panel.module.css';
 import {
@@ -15,6 +16,7 @@ import {
   styleKeys,
   styleOf,
   toolOf,
+  toolStyle,
   WIDTHS,
 } from './styles.ts';
 
@@ -32,6 +34,29 @@ const CURVES = [
   { value: 0.25, label: 'Curved to the right', path: 'M5 4Q16 16 27 4' },
 ];
 
+/** Drawn at the end of a line. */
+const HEADS: readonly { value: Head; label: string; path: string; filled?: string }[] = [
+  { value: 'none', label: 'No head', path: 'M5 8h22' },
+  { value: 'arrow', label: 'Arrow', path: 'M5 8h22M21 3l6 5-6 5' },
+  { value: 'triangle', label: 'Triangle', path: 'M5 8h13', filled: 'M17 2.5L28 8l-11 5.5z' },
+  {
+    value: 'dot',
+    label: 'Dot',
+    path: 'M5 8h13',
+    filled: 'M28 8a4.5 4.5 0 1 1-9 0a4.5 4.5 0 1 1 9 0',
+  },
+  { value: 'bar', label: 'Bar', path: 'M5 8h22M27 2.5v11' },
+];
+
+/** Medium is what text and notes always had, and small what code had. */
+const TEXT_SIZES = [
+  { value: 16, short: 'S', label: 'Small' },
+  { value: 20, short: 'M', label: 'Medium' },
+  { value: 28, short: 'L', label: 'Large' },
+  { value: 36, short: 'XL', label: 'Extra large' },
+];
+const OPACITIES = [0.25, 0.5, 0.75, 1];
+
 /** The same breakpoint as in the CSS of the canvas, where the panel would hide much of the board. */
 const HAS_ROOM = '(min-width: 70rem)';
 
@@ -46,6 +71,17 @@ export function StylePanel({ engine }: { engine: CanvasEngine }) {
   const isOnly = (tool: ShapeTool) => tools.every((each) => each === tool);
   const isMixed = (key: StyleKey) => style[key] === undefined;
   const set = (change: Partial<ElementStyle>) => engine.setStyle(change);
+  const setHead = (head: Partial<Record<'startHead' | 'endHead', Head>>) => {
+    const [tool] = tools;
+    if (engine.store.getState().tool === 'select' || !tool || !isArrowTool(tool)) {
+      set(head);
+      return;
+    }
+    // Nothing is drawn yet, so it is the tool that turns from a line into an arrow, or back.
+    const next = { ...style, ...head };
+    engine.setTool(next.startHead === 'none' && next.endHead === 'none' ? 'line' : 'arrow');
+    set(next);
+  };
   const color = (key: 'fill' | 'stroke' | 'color') => style[key] ?? null;
 
   return (
@@ -134,6 +170,20 @@ export function StylePanel({ engine }: { engine: CanvasEngine }) {
               </div>
             </fieldset>
           )}
+          {has('startHead') && (
+            <HeadChoice
+              at="start"
+              value={style.startHead}
+              onChange={(startHead) => setHead({ startHead })}
+            />
+          )}
+          {has('endHead') && (
+            <HeadChoice
+              at="end"
+              value={style.endHead}
+              onChange={(endHead) => setHead({ endHead })}
+            />
+          )}
           {has('language') && (
             <Choice
               label="Language"
@@ -158,6 +208,38 @@ export function StylePanel({ engine }: { engine: CanvasEngine }) {
               onChange={(value) => set({ color: value })}
             />
           )}
+          {has('fontSize') && (
+            <fieldset className={styles.field}>
+              <legend>Text size</legend>
+              <div className={styles.options}>
+                {TEXT_SIZES.map(({ value, short, label }) => (
+                  <Option
+                    key={label}
+                    label={label}
+                    pressed={style.fontSize === value}
+                    onClick={() => set({ fontSize: value })}
+                  >
+                    {short}
+                  </Option>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          <fieldset className={styles.field}>
+            <legend>Opacity</legend>
+            <div className={styles.options}>
+              {OPACITIES.map((value) => (
+                <Option
+                  key={value}
+                  label={`${value * 100}%`}
+                  pressed={style.opacity === value}
+                  onClick={() => set({ opacity: value })}
+                >
+                  {value * 100}%
+                </Option>
+              ))}
+            </div>
+          </fieldset>
         </div>
       )}
     </section>
@@ -197,11 +279,43 @@ function Choice({
 
 const widthOf = (tool: ShapeTool, index: number) => WIDTHS[tool][index];
 
+function HeadChoice({
+  at,
+  value,
+  onChange,
+}: {
+  at: ArrowEnd;
+  value: Head | undefined;
+  onChange: (head: Head) => void;
+}) {
+  return (
+    <fieldset className={styles.field}>
+      <legend>{at === 'start' ? 'Start of the line' : 'End of the line'}</legend>
+      <div className={styles.options}>
+        {HEADS.map(({ value: head, label, path, filled }) => (
+          <LineOption
+            key={head}
+            label={label}
+            width={2}
+            path={path}
+            filled={filled}
+            mirrored={at === 'start'}
+            pressed={value === head}
+            onClick={() => onChange(head)}
+          />
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 function LineOption({
   label,
   width,
   dash = 'solid',
   path = 'M5 8h22',
+  filled,
+  mirrored = false,
   pressed,
   onClick,
 }: {
@@ -209,8 +323,42 @@ function LineOption({
   width: number;
   dash?: Dash;
   path?: string;
+  /** The part that is not a line. */
+  filled?: string | undefined;
+  mirrored?: boolean;
   pressed: boolean;
   onClick: () => void;
+}) {
+  return (
+    <Option label={label} pressed={pressed} onClick={onClick}>
+      <svg aria-hidden="true" viewBox="0 0 32 16">
+        <g transform={mirrored ? 'matrix(-1 0 0 1 32 0)' : undefined}>
+          <path
+            d={path}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={width}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray={dashPattern(dash, width).join(' ')}
+          />
+          {filled && <path d={filled} fill="currentColor" />}
+        </g>
+      </svg>
+    </Option>
+  );
+}
+
+function Option({
+  label,
+  pressed,
+  onClick,
+  children,
+}: {
+  label: string;
+  pressed: boolean;
+  onClick: () => void;
+  children: ReactNode;
 }) {
   return (
     <button
@@ -222,16 +370,7 @@ function LineOption({
       onMouseDown={keepFocus}
       onClick={onClick}
     >
-      <svg aria-hidden="true" viewBox="0 0 32 16">
-        <path
-          d={path}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={width}
-          strokeLinecap="round"
-          strokeDasharray={dashPattern(dash, width).join(' ')}
-        />
-      </svg>
+      {children}
     </button>
   );
 }
@@ -255,7 +394,7 @@ function useCurrentStyle(engine: CanvasEngine): CurrentStyle | null {
     [engine],
   );
   if (readOnly) return null;
-  if (tool !== 'select') return { tools: [tool], style: styles[tool] };
+  if (tool !== 'select') return { tools: [tool], style: toolStyle(tool, styles) };
   const tools = new Set<ShapeTool>();
   const values = new Map<StyleKey, unknown>();
   for (const id of selection) {
