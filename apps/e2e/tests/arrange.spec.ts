@@ -93,11 +93,10 @@ test('a lock reaches the other person, and the keyboard alone takes it off', asy
   // A viewer has none of the commands, and the keys do nothing.
   await eva.page.mouse.click(400, 300);
   await eva.page.keyboard.press('Control+Shift+l');
+  expect(await selected(eva)).toEqual([locked]);
   await eva.page.keyboard.press('Control+k');
   await eva.page.getByRole('combobox').fill('lock');
   await expect(eva.page.getByText('No commands found')).toBeVisible();
-  await eva.page.keyboard.press('Escape');
-  expect(await selected(eva)).toEqual([locked]);
 
   await list.focus();
   await bruno.page.keyboard.press('Home');
