@@ -1,5 +1,13 @@
 import { Button } from '@gabiliz/forge-react/button';
-import { type ReactNode, useEffect, useId, useReducer, useState } from 'react';
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { useStore } from 'zustand';
 import { CODE_THEMES, LANGUAGES } from './code-themes.ts';
 import { ColorPicker, keepFocus } from './color-picker.tsx';
@@ -60,8 +68,14 @@ const OPACITIES = [0.25, 0.5, 0.75, 1];
 /** The same breakpoint as in the CSS of the canvas, where the panel would hide much of the board. */
 const HAS_ROOM = '(min-width: 70rem)';
 
+interface StylePanelProps {
+  engine: CanvasEngine;
+  /** The panel went away with the focus in it. This function has to stay the same. */
+  onFocusLost: () => void;
+}
+
 /** The look of what is selected, or of what the current tool is about to draw. */
-export function StylePanel({ engine }: { engine: CanvasEngine }) {
+export function StylePanel({ engine, onFocusLost }: StylePanelProps) {
   const [open, setOpen] = useState(() => window.matchMedia(HAS_ROOM).matches);
   const contentId = useId();
   const current = useCurrentStyle(engine);
@@ -85,7 +99,7 @@ export function StylePanel({ engine }: { engine: CanvasEngine }) {
   const color = (key: 'fill' | 'stroke' | 'color') => style[key] ?? null;
 
   return (
-    <section className={styles.panel} aria-label="Style">
+    <Panel onFocusLost={onFocusLost}>
       <Button
         variant="ghost"
         size="sm"
@@ -242,7 +256,7 @@ export function StylePanel({ engine }: { engine: CanvasEngine }) {
           </fieldset>
         </div>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -375,6 +389,25 @@ function Option({
   );
 }
 
+function Panel({
+  onFocusLost,
+  children,
+}: Pick<StylePanelProps, 'onFocusLost'> & { children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  // This runs before the browser removes it, while the focus is still there.
+  useLayoutEffect(() => {
+    const panel = ref.current;
+    return () => {
+      if (panel?.contains(document.activeElement)) onFocusLost();
+    };
+  }, [onFocusLost]);
+  return (
+    <section ref={ref} className={styles.panel} aria-label="Style">
+      {children}
+    </section>
+  );
+}
+
 interface CurrentStyle {
   readonly tools: readonly ShapeTool[];
   /** Without what is not the same in all of the selection. */
@@ -401,7 +434,7 @@ function useCurrentStyle(engine: CanvasEngine): CurrentStyle | null {
   const values = new Map<StyleKey, unknown>();
   for (const id of selection) {
     const element = engine.savedElements.get(id);
-    if (!element) continue;
+    if (!element || element.locked) continue;
     tools.add(toolOf(element));
     for (const [key, value] of Object.entries(styleOf(element)) as [StyleKey, unknown][])
       values.set(key, values.has(key) && values.get(key) !== value ? undefined : value);
