@@ -133,6 +133,72 @@ test('a new board starts in Studio for everyone, and stays as people leave it', 
   await expect(option(ana, 'Look', 'Blueprint')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('a look changes the default colors for both people, and never a chosen one', async ({
+  arrive,
+}) => {
+  const ana = await (await arrive('Ana', 0)).register();
+  const bruno = await (await arrive('Bruno', 1)).register();
+  const boardId = await ana.createBoard([bruno, 'editor']);
+  await Promise.all([ana.open(boardId), bruno.open(boardId)]);
+  type Box = { x: number; fill: string; stroke: string };
+  /** From left to right: the one that Ana left alone, and the one that she colored. */
+  const boxes = async (person: Person) =>
+    ((await person.elements()) as Box[])
+      .sort((a, b) => a.x - b.x)
+      .map(({ fill, stroke }) => ({ fill, stroke }));
+  const expectBoxes = (left: Omit<Box, 'x'>, right: Omit<Box, 'x'>) =>
+    expect(async () => {
+      for (const person of [ana, bruno]) expect(await boxes(person)).toEqual([left, right]);
+    }).toPass({ timeout: 20_000 });
+  const old = { fill: '#bfdbfe', stroke: '#2563eb' };
+  const inMat = { fill: '#1c7a6b', stroke: '#f4fbf8' };
+  const inStudio = { fill: '#d5efe6', stroke: '#14231f' };
+
+  await ana.draw({ x: 300, y: 300 });
+  await ana.draw({ x: 700, y: 300 });
+  const style = ana.page.getByRole('region', { name: 'Style' });
+  await style.getByRole('group', { name: 'Fill' }).getByRole('button', { name: 'Red' }).click();
+  const fill = '#fecaca';
+  await expectBoxes(old, { ...old, fill });
+
+  await look(bruno).click();
+  await option(bruno, 'Look', 'Cutting mat').click();
+  await bruno.page.keyboard.press('Escape');
+  await expectBoxes(inMat, { ...inMat, fill });
+
+  // Two quick clicks. The first look has to load its font, and must not win by ending later.
+  let sendFont = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    sendFont = resolve;
+  });
+  await bruno.page.route(/patrick-hand/, async (route) => {
+    await waiting;
+    await route.continue();
+  });
+  await look(bruno).click();
+  const asked = bruno.page.waitForRequest(/patrick-hand/);
+  await option(bruno, 'Look', 'Notebook').click();
+  await asked;
+  await option(bruno, 'Look', 'Studio').click();
+  const arrived = bruno.page.waitForResponse(/patrick-hand/);
+  sendFont();
+  await arrived;
+  await bruno.page.evaluate(() => document.fonts.ready);
+  await bruno.page.keyboard.press('Escape');
+  await expectBoxes(inStudio, { ...inStudio, fill });
+  await expect.poll(() => background(ana)).toBe('rgb(251, 252, 251)');
+
+  // Each look was one step.
+  await bruno.page.keyboard.press('Control+z');
+  await expectBoxes(inMat, { ...inMat, fill });
+  await bruno.page.keyboard.press('Control+z');
+  await expectBoxes(old, { ...old, fill });
+  await expect(bruno.page.getByRole('button', { name: 'Undo' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+});
+
 test('a board from before the looks does not get one by being opened', async ({ arrive }) => {
   const ana = await (await arrive('Ana', 0)).register();
   await ana.open(await ana.createBoard());
