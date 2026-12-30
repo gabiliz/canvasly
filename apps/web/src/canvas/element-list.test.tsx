@@ -314,9 +314,18 @@ describe('groups and locks', () => {
     const { active, board, enter, press, selected } = setup([locked, note('b', 200)]);
     enter();
     expect(active()).toBe('Sticky note “a”, locked');
-    press('ArrowRight', { altKey: true });
-    press('Delete');
+    const told = () => screen.getByRole('status').textContent?.trim();
     press('Enter');
+    expect(told()).toBe('Locked. Ctrl+Shift+L unlocks it');
+    press(' ');
+    press(' ');
+    press('ArrowRight', { altKey: true });
+    const first = screen.getByRole('status').textContent;
+    expect(told()).toBe('Locked. Ctrl+Shift+L unlocks it');
+    press('Delete');
+    expect(told()).toBe('Locked. Ctrl+Shift+L unlocks it');
+    // A screen reader only reads what changed.
+    expect(screen.getByRole('status').textContent).not.toBe(first);
     expect(selected()).toEqual(['Sticky note “a”, locked']);
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(board.elements.get('a')).toEqual(locked);

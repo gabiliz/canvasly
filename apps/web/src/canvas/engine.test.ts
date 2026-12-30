@@ -905,6 +905,64 @@ const inView = (elements: CanvasElement[], readOnly = false) => {
   return { ...parts, get, selected };
 };
 
+describe('the arrows of a group', () => {
+  const one = { groupId: 'one' };
+  const box = near('a', 0, one);
+  const attached: ArrowElement = {
+    ...arrow,
+    ...one,
+    z: 1,
+    startBinding: 'a',
+    endBinding: 'b',
+  };
+  const ends = { startBinding: 'a', endBinding: 'b' };
+
+  test('stay attached to a locked one when the others move', () => {
+    const { board, drag, engine } = inView([
+      box,
+      near('b', 300, { ...one, locked: true }),
+      attached,
+    ]);
+    drag([250, 300], [250, 400], { ctrlKey: true });
+    expect(board.elements.get('a')).toMatchObject({ y: box.y + 100 });
+    expect(board.elements.get('b')).toMatchObject({ x: 300, y: box.y });
+    expect(board.elements.get('arrow')).toMatchObject(ends);
+    engine.nudge({ x: 0, y: 20 });
+    engine.finishNudge();
+    expect(board.elements.get('a')).toMatchObject({ y: box.y + 120 });
+    expect(board.elements.get('arrow')).toMatchObject(ends);
+  });
+
+  test('stay attached when someone locks one during the drag', () => {
+    const b = near('b', 300, one);
+    const { board, other, send } = inView([box, b, attached]);
+    send('pointerdown', 250, 300, { ctrlKey: true });
+    send('pointermove', 250, 350, { ctrlKey: true });
+    other((theirs) => theirs.change([{ ...b, locked: true }]));
+    send('pointermove', 250, 400, { ctrlKey: true });
+    send('pointerup', 250, 400, { ctrlKey: true });
+    expect(board.elements.get('a')).toMatchObject({ y: box.y + 100 });
+    expect(board.elements.get('b')).toMatchObject({ y: b.y, locked: true });
+    expect(board.elements.get('arrow')).toMatchObject(ends);
+  });
+
+  test('stay attached to what is outside of the group', () => {
+    const { board, drag } = inView([box, near('b', 300), attached]);
+    drag([250, 300], [250, 400], { ctrlKey: true });
+    expect(board.elements.get('a')).toMatchObject({ y: box.y + 100 });
+    expect(board.elements.get('arrow')).toMatchObject(ends);
+  });
+
+  test('let go when no element of the group moves with them, as without a group', () => {
+    const line = { ...attached, id: 'other', startBinding: null, endBinding: null };
+    const { board, engine } = inView([near('a', 0), near('b', 300), attached, line]);
+    engine.select(['arrow']);
+    engine.nudge({ x: 0, y: 20 });
+    engine.finishNudge();
+    expect(board.elements.get('arrow')).toMatchObject({ startBinding: null, endBinding: null });
+  });
+});
+
 describe('groups', () => {
   const one = { groupId: 'one' };
   const GROUPED = [near('a', 0, one), near('b', 150, one), near('c', 300)];

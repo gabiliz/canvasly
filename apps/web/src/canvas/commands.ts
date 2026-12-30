@@ -24,6 +24,8 @@ export interface BoardCommand {
   readonly isEnabled?: (state: BoardState) => boolean;
   /** Changes the board, so viewers do not see it. The engine is what stops them. */
   readonly edits?: boolean;
+  /** Works on the elements that are selected, and does nothing when all of them are locked. */
+  readonly needsUnlocked?: boolean;
 }
 
 export function isEnabled({ edits, isEnabled }: BoardCommand, state: BoardState): boolean {
@@ -117,6 +119,8 @@ const arranging = (
   isEnabled: ({ arrangeable }) => canArrange(action, arrangeable),
 });
 
+export const UNLOCK = arranging('unlock', 'Unlock', { key: 'l', mod: true, shift: true });
+
 /** In the sections of the menu. */
 export const ARRANGE_COMMANDS: readonly {
   readonly label: string;
@@ -141,7 +145,7 @@ export const ARRANGE_COMMANDS: readonly {
     commands: [
       // The same keys: they lock while something is not locked, and then unlock.
       arranging('lock', 'Lock', { key: 'l', mod: true, shift: true }),
-      arranging('unlock', 'Unlock', { key: 'l', mod: true, shift: true }),
+      UNLOCK,
     ],
   },
   {
@@ -189,6 +193,7 @@ export const COMMANDS: readonly BoardCommand[] = [
     shortcuts: [{ key: 'delete' }, { key: 'backspace' }],
     run: (engine) => engine.deleteSelection(),
     edits: true,
+    needsUnlocked: true,
     isEnabled: hasUnlocked,
   },
   {
@@ -197,6 +202,7 @@ export const COMMANDS: readonly BoardCommand[] = [
     shortcuts: [{ key: 'enter' }],
     run: (engine) => engine.editSelection(),
     edits: true,
+    needsUnlocked: true,
     // With another tool, Enter adds an element.
     isEnabled: (state) =>
       state.selection.size === 1 && hasUnlocked(state) && state.tool === 'select',
@@ -254,7 +260,9 @@ export function runShortcut(
   );
   // Holding Enter would add an element, and then open its text.
   if (event.key === 'Enter' && event.repeat) return commands.length > 0;
-  commands.find((command) => isEnabled(command, engine.store.getState()))?.run(engine);
+  const command = commands.find((each) => isEnabled(each, engine.store.getState()));
+  if (command) command.run(engine);
+  else if (commands.some(({ needsUnlocked }) => needsUnlocked)) engine.tellLocked();
   return commands.length > 0;
 }
 

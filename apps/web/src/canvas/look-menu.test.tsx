@@ -111,7 +111,7 @@ test('each kind of grid is shown, and None only hides it', () => {
     fireEvent.click(within(group('Grid')).getByRole('button', { name }));
   expect(pressed('Grid')).toEqual(['Ruled']);
   click('None');
-  expect(change).toHaveBeenLastCalledWith({ grid: false }, []);
+  expect(change).toHaveBeenLastCalledWith({ grid: false }, [], expect.any(Function));
   expect(pressed('Grid')).toEqual(['None']);
   expect(board.settings.gridStyle).toBe('ruled');
   for (const [name, gridStyle] of [
@@ -120,7 +120,7 @@ test('each kind of grid is shown, and None only hides it', () => {
     ['Ruled', 'ruled'],
   ] as const) {
     click(name);
-    expect(change).toHaveBeenLastCalledWith({ gridStyle, grid: true }, []);
+    expect(change).toHaveBeenLastCalledWith({ gridStyle, grid: true }, [], expect.any(Function));
     expect(pressed('Grid')).toEqual([name]);
   }
 });

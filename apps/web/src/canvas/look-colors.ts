@@ -74,6 +74,15 @@ function changesFor(tool: ShapeTool, own: MarkedColors, look: LookName): MarkedC
   return Object.keys(changes).length > 0 ? changes : null;
 }
 
+/** The properties of the colors that nobody chose. */
+export function defaultColorKeys(element: CanvasElement): readonly string[] {
+  const own = element as MarkedColors;
+  const old = colorsOf(toolOf(element), undefined);
+  return KEYS.flatMap(([key, markKey]) =>
+    isDefault(own[key], own[markKey], old[key] ?? '') ? [key, markKey] : [],
+  );
+}
+
 /** The element in the colors of the look, or the same object when there is nothing to change. */
 export function withLook(element: CanvasElement, look: LookName): CanvasElement {
   const changes = changesFor(toolOf(element), element as MarkedColors, look);

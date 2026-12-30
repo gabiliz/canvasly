@@ -7,11 +7,26 @@ import {
   SETTINGS_MAP,
 } from '@canvasly/shared';
 import * as Y from 'yjs';
+import { textSizeOf } from './text.ts';
 
 export interface DocumentChange {
   readonly changed: readonly CanvasElement[];
   readonly removed: readonly string[];
 }
+
+/** What one step of the history deleted and added. */
+type Step = NonNullable<ReturnType<Y.UndoManager['undo']>>;
+
+/**
+ * Properties that only mean something together. Whoever changes one writes the others too, also when
+ * they stay the same. Otherwise a part could come from someone else, or go away when they undo.
+ */
+const COLORS = [
+  ['fill', 'lookFill'],
+  ['stroke', 'lookStroke'],
+] as const;
+/** How much text fits in a note depends on all of these. */
+const NOTE_PARTS = [...COLORS, ['width', 'height', 'fontSize']] as const;
 
 /** Marks what this user did. Only these changes can be undone. */
 const LOCAL = Symbol('local');
@@ -27,6 +42,8 @@ export class BoardDocument {
   readonly #settingsMap: Y.Map<unknown>;
   #settings: BoardSettings;
   readonly #elements = new Map<string, CanvasElement>();
+  /** The elements with a value that this version does not know, and that it leaves out. */
+  readonly #incomplete = new Set<string>();
   readonly #listeners = new Set<(change: DocumentChange) => void>();
   // No merging by time: one transaction is one gesture, and one gesture is one step.
   readonly #history: Y.UndoManager;
@@ -98,23 +115,65 @@ export class BoardDocument {
     this.#doc.transact(() => this.#writeSettings(settings));
   }
 
-  /** Some settings change elements too, and that is the same step to undo. */
-  changeSettings(settings: Partial<BoardSettings>, changed: Iterable<CanvasElement> = []): void {
+  /**
+   * Some settings change elements too, and that is the same step to undo. `rewrite` gives the
+   * properties of an element that go with the settings, and are written also when they stay the same.
+   */
+  changeSettings(
+    settings: Partial<BoardSettings>,
+    changed: Iterable<CanvasElement> = [],
+    rewrite?: (element: CanvasElement) => readonly string[],
+  ): void {
     this.#doc.transact(() => {
-      for (const element of changed) this.#write(element);
+      for (const element of changed) this.#write(element, rewrite?.(element));
       this.#writeSettings(settings);
     }, LOCAL);
   }
 
   undo(): void {
-    this.#history.undo();
+    this.#step('undo');
     // Steps that others made impossible, such as moving what they deleted, go without an event.
     this.#notify({ changed: [], removed: [] });
   }
 
   redo(): void {
-    this.#history.redo();
+    this.#step('redo');
     this.#notify({ changed: [], removed: [] });
+  }
+
+  /**
+   * Yjs takes back a value of this user also when it cannot put the one from before in its place,
+   * because someone else wrote at the same time. The property would be gone, and the element with it.
+   * So what is missing gets its value from before, in the same step. See ADR 0016.
+   */
+  #step(action: 'undo' | 'redo'): void {
+    const history = this.#history;
+    const flag = action === 'undo' ? 'undoing' : 'redoing';
+    try {
+      this.#doc.transact((transaction) => {
+        const step = history[action]();
+        if (step) this.#fillIn(step, transaction);
+        // Yjs reads it when the transaction ends, to know which list the opposite step goes to.
+        history[flag] = true;
+      }, history);
+    } finally {
+      history[flag] = false;
+    }
+  }
+
+  /** What someone else wrote later is there, so it is not missing and stays. */
+  #fillIn({ deletions, insertions }: Step, transaction: Y.Transaction): void {
+    Y.iterateDeletedStructs(transaction, deletions, (item) => {
+      if (!(item instanceof Y.Item) || item.parentSub === null) return;
+      // Elements are maps, and Yjs can bring those back. A value that came and went does not count.
+      if (item.content instanceof Y.ContentType || Y.isDeleted(insertions, item.id)) return;
+      const parent = item.parent as Y.Map<unknown>;
+      // An element that was deleted comes back as another map with the same id.
+      const map =
+        parent === this.#settingsMap ? parent : this.#map.get(parent._item?.parentSub ?? '');
+      if (map instanceof Y.Map && !map.has(item.parentSub))
+        map.set(item.parentSub, item.content.getContent().at(-1));
+    });
   }
 
   subscribe(listener: (change: DocumentChange) => void): () => void {
@@ -126,16 +185,21 @@ export class BoardDocument {
     for (const [key, value] of Object.entries(settings)) this.#settingsMap.set(key, value);
   }
 
-  #write(element: CanvasElement): void {
+  #write(element: CanvasElement, rewrite: readonly string[] = []): void {
     const existing = this.#map.get(element.id);
     if (!(existing instanceof Y.Map)) {
       this.#map.set(element.id, new Y.Map(Object.entries(element)));
       return;
     }
     const before = this.#elements.get(element.id);
-    for (const [key, value] of Object.entries(element)) {
-      if (!isSame(before?.[key as keyof CanvasElement], value)) existing.set(key, value);
-    }
+    const values: Record<string, unknown> =
+      element.type === 'sticky' ? { ...element, fontSize: textSizeOf(element) } : { ...element };
+    const keys = new Set(rewrite);
+    for (const [key, value] of Object.entries(element))
+      if (!isSame(before?.[key as keyof CanvasElement], value)) keys.add(key);
+    for (const parts of element.type === 'sticky' ? NOTE_PARTS : COLORS)
+      if (parts.some((key) => keys.has(key))) for (const key of parts) keys.add(key);
+    for (const key of keys) if (values[key] !== undefined) existing.set(key, values[key]);
   }
 
   // biome-ignore lint/suspicious/noExplicitAny: Yjs types its deep events this way.
@@ -155,7 +219,7 @@ export class BoardDocument {
     const removed: string[] = [];
     for (const id of ids) {
       const value = this.#map.get(id);
-      const element = value instanceof Y.Map ? toElement(id, value, trusted) : null;
+      const element = value instanceof Y.Map ? this.#toElement(id, value, trusted) : null;
       if (element) {
         this.#elements.set(id, element);
         changed.push(element);
@@ -166,17 +230,25 @@ export class BoardDocument {
     return { changed, removed };
   }
 
+  /**
+   * What this user just did is typed and does not need the schema, which is slow for big gestures. But
+   * the rest of the element comes from the document, and can have what the schema had left out.
+   */
+  #toElement(id: string, map: Y.Map<unknown>, trusted: boolean): CanvasElement | null {
+    const value = map.toJSON();
+    if (trusted && !this.#incomplete.has(id)) return value as CanvasElement;
+    const { success, data } = elementSchema.safeParse(value);
+    if (!success || data.id !== id) return null;
+    const isLeftOut = (key: string) =>
+      value[key] !== undefined && data[key as keyof CanvasElement] === undefined;
+    if (Object.keys(value).some(isLeftOut)) this.#incomplete.add(id);
+    else this.#incomplete.delete(id);
+    return data;
+  }
+
   #notify(change: DocumentChange): void {
     for (const listener of this.#listeners) listener(change);
   }
-}
-
-/** What this user just did is typed and does not need the schema, which is slow for big gestures. */
-function toElement(id: string, map: Y.Map<unknown>, trusted: boolean): CanvasElement | null {
-  const value: unknown = map.toJSON();
-  if (trusted) return value as CanvasElement;
-  const { success, data } = elementSchema.safeParse(value);
-  return success && data.id === id ? data : null;
 }
 
 /** Properties are plain JSON: numbers, strings, points and lists of points. */

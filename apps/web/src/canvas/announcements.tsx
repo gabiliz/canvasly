@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ArrangeAction } from './arrange.ts';
-import { ADD_IN_MIDDLE, canAddInMiddle } from './commands.ts';
+import { ADD_IN_MIDDLE, canAddInMiddle, shortcutLabel, UNLOCK } from './commands.ts';
 import type { DocumentChange } from './document.ts';
 import { countElements, describeElement } from './element-labels.ts';
 import { shapeBounds } from './elements.ts';
@@ -88,6 +88,8 @@ function announceChanges(engine: CanvasEngine, say: (text: string) => void): () 
     engine.onElementsChange(onChange),
     engine.store.subscribe((state, before) => {
       if (state.tool !== before.tool && state.tool !== 'select') say(describeTool(state));
+      if (state.lockedTries !== before.lockedTries)
+        say(`Locked. ${shortcutLabel(UNLOCK)} unlocks it`);
     }),
   ];
   return () => {

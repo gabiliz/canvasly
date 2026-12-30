@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { Announcements } from './announcements.tsx';
 import styles from './canvas-view.module.css';
@@ -137,10 +137,12 @@ function Interface({ engine, notices, share, cornerRef }: InterfaceProps) {
     return () => controller.abort();
   }, [engine, paletteOpen]);
 
+  const focusList = useCallback(() => list.current?.focus({ preventScroll: true }), []);
+
   /** The button that was pressed can go away, and the next step is to move or name the element. */
   const add = () => {
     engine.addInMiddle();
-    list.current?.focus({ preventScroll: true });
+    focusList();
   };
 
   return (
@@ -159,13 +161,13 @@ function Interface({ engine, notices, share, cornerRef }: InterfaceProps) {
       </div>
       <AddHint engine={engine} onAdd={add} />
       <div className={styles.styleArea}>
-        <StylePanel engine={engine} />
+        <StylePanel engine={engine} onFocusLost={focusList} />
       </div>
       <ViewControls engine={engine} />
       <div className={styles.notices}>
         {notices}
         {/* The button goes away with the focus. */}
-        <ImageNotice onDismiss={() => list.current?.focus({ preventScroll: true })} />
+        <ImageNotice onDismiss={focusList} />
       </div>
       <p className="visually-hidden">{`${countElements(count)} on the board`}</p>
       <Announcements engine={engine} />
