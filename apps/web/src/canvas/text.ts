@@ -17,6 +17,11 @@ export function textColorOf(element: TextElement | StickyElement, boardText: str
   return element.type === 'sticky' ? readableOn(element.fill) : boardText;
 }
 
+/** A note from before there was a choice has none. */
+export function textSizeOf({ fontSize = TEXT_SIZE }: TextElement | StickyElement | CodeElement) {
+  return fontSize;
+}
+
 /** Width of one line of text, in world units. */
 export type MeasureText = (text: string, fontSize: number) => number;
 
@@ -89,8 +94,9 @@ export function linesOfSticky(element: StickyElement, measure: MeasureText): str
   const cached = stickyLines.get(element);
   // Another font breaks the lines in other places.
   if (cached?.measure === measure) return cached.lines;
+  const fontSize = textSizeOf(element);
   const lines = wrapText(element.text, element.width - 2 * STICKY_PADDING, (text) =>
-    measure(text, TEXT_SIZE),
+    measure(text, fontSize),
   );
   stickyLines.set(element, { lines, measure });
   return lines;
@@ -112,7 +118,8 @@ export function withText<T extends TextElement | StickyElement | CodeElement>(
     const width = Math.max(1, ...lines.map((line) => measure(line, next.fontSize)));
     return growFromTopLeft(next, width, lines.length * next.fontSize * LINE_HEIGHT) as T;
   }
-  const needed = linesOfSticky(next, measure).length * TEXT_SIZE * LINE_HEIGHT + 2 * STICKY_PADDING;
+  const lines = linesOfSticky(next, measure).length;
+  const needed = lines * textSizeOf(next) * LINE_HEIGHT + 2 * STICKY_PADDING;
   return growFromTopLeft(next, next.width, Math.max(next.height, needed)) as T;
 }
 
