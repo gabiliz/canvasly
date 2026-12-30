@@ -330,6 +330,23 @@ describe('two people at once', () => {
     expect(ana.box()).toMatchObject({ fill: CHOSEN, lookFill: null, stroke: studio.ink });
   });
 
+  test.each([[[2, 1]], [[1, 2]]] as [[number, number]][])(
+    'undoing the first look of a board and another look: %o',
+    (ids) => {
+      const { ana, bruno, sync } = twoPeople(ids, oldBox);
+      bruno.engine.changeSettings(toMat);
+      sync();
+      bruno.engine.undo();
+      ana.engine.changeSettings(toStudio);
+      sync();
+      // The old color can win over the one of the look, but nobody chose it.
+      expect([OLD.fill, studio.fills.rectangle]).toContain(ana.box().fill);
+      ana.engine.changeSettings(toMat);
+      sync();
+      expect(ana.box()).toMatchObject(given(mat.fills.rectangle, mat.ink));
+    },
+  );
+
   test('receiving a look and opening a board write nothing', () => {
     const { ana, bruno, sync } = twoPeople([1, 2], box);
     bruno.engine.changeSettings(toMat);

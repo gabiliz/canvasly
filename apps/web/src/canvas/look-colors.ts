@@ -46,14 +46,18 @@ function colorsOf(tool: ShapeTool, look: LookName | undefined): Colors {
   }
 }
 
-/** Whether nobody chose this color. Without a mark, it has to be the one from before the looks. */
+/**
+ * Whether nobody chose this color. Without a mark, it has to be the one from before the looks. With a
+ * mark it can be that one too: undoing the first look of a board brings back the color and takes the
+ * mark away, and the look that someone else chose at the same time can leave its mark there.
+ */
 function isDefault(
   color: string | undefined,
   mark: string | null | undefined,
   old: string,
 ): boolean {
   if (color === undefined || mark === null) return false;
-  return isSameColor(color, mark ?? old);
+  return isSameColor(color, old) || (mark !== undefined && isSameColor(color, mark));
 }
 
 /** Only what another look changes, or `null` when that is nothing. */
