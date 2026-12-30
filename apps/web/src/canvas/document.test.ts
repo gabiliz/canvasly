@@ -1,7 +1,11 @@
-import { describe, expect, test, vi } from 'vitest';
+import type { ArrowElement } from '@canvasly/shared';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
-import { arrow, rectangle, sticky } from '../test-elements.ts';
+import { z } from 'zod';
+import { arrow, elbow, rectangle, sticky } from '../test-elements.ts';
+import { resolveArrow } from './bindings.ts';
 import { BoardDocument } from './document.ts';
+import { shapeBounds } from './elements.ts';
 
 test('each change is one undo step, however many elements it has', () => {
   const document = new BoardDocument([rectangle]);
@@ -208,5 +212,45 @@ describe('the first settings', () => {
       new BoardDocument([], doc).startWith(look);
       expect(doc.getMap('settings').toJSON()).toEqual(before);
     }
+  });
+});
+
+test('a tab from before right angles shows the arrow in its place, and does not take them away', async () => {
+  vi.resetModules();
+  vi.doMock('@canvasly/shared', async (original) => {
+    const shared = await original<typeof import('@canvasly/shared')>();
+    const schemas = shared.elementSchema.options.map((schema) => {
+      const { route, ...older } = schema.unwrap().shape as z.ZodRawShape;
+      return route ? z.object(older) : schema;
+    });
+    return { ...shared, elementSchema: z.union(schemas) };
+  });
+  onTestFinished(() => {
+    vi.doUnmock('@canvasly/shared');
+    vi.resetModules();
+  });
+  const { BoardDocument: OldDocument } = await import('./document.ts');
+  const from = { ...rectangle, id: 'from' };
+  const to = { ...rectangle, id: 'to', x: 300, y: 200 };
+  const doc = new Y.Doc();
+  const board = new BoardDocument([from, to, { ...elbow, bend: 0.25 }], doc);
+  const old = new OldDocument([], doc);
+  const shown = () => old.elements.get('elbow') as ArrowElement;
+  const { route: _route, ...before } = elbow;
+  expect(shown()).toEqual({ ...before, bend: 0.25 });
+  // A curve between the same two shapes.
+  const drawn = resolveArrow(shown(), (id) => old.elements.get(id));
+  expect(shapeBounds(drawn).minX).toBeGreaterThan(0);
+  expect(shapeBounds(drawn).maxX).toBeLessThan(400);
+
+  old.change([{ ...shown(), stroke: '#ff0000' }]);
+  old.change([{ ...from, x: -50 }]);
+  old.change([{ ...shown(), endBinding: null, end: { x: 9, y: 9 } }]);
+  expect(board.elements.get('elbow')).toEqual({
+    ...elbow,
+    bend: 0.25,
+    stroke: '#ff0000',
+    endBinding: null,
+    end: { x: 9, y: 9 },
   });
 });

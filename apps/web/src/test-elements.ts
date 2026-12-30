@@ -34,3 +34,11 @@ export const arrow: ArrowElement = {
   endBinding: null,
   stroke: '#000000',
 };
+/** With right angles, between two elements that a test puts on the board. */
+export const elbow: ArrowElement = {
+  ...arrow,
+  id: 'elbow',
+  route: 'elbow',
+  startBinding: 'from',
+  endBinding: 'to',
+};

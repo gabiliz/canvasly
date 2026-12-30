@@ -1,6 +1,6 @@
 import { type CanvasElement, MAX_MESSAGE_BYTES } from '@canvasly/shared';
 import { expect, test, vi } from 'vitest';
-import { arrow, ellipse, rectangle, sticky, text } from '../test-elements.ts';
+import { arrow, elbow, ellipse, rectangle, sticky, text } from '../test-elements.ts';
 import {
   BoardFileError,
   MAX_FILE_BYTES,
@@ -108,4 +108,15 @@ test('refuses what would not fit in one message', async () => {
   const fits = await readBoardFile(boardFile(notes(400)));
   expect(updateSize(fits)).toBeLessThanOrEqual(MAX_UPDATE_BYTES);
   await expect(readBoardFile(boardFile(notes(430)))).rejects.toThrow('too large');
+});
+
+test('right angles are in the file, and one that only a newer version knows is not used', async () => {
+  const bent = { ...elbow, bend: 0.5, points: [{ x: 1, y: 2 }] };
+  const again = { ...bent, id: 'again', z: 1, route: null };
+  const board = await readBoardFile(new Blob([serializeBoard([bent, again], settings)]));
+  expect(board.elements).toEqual([bent, again]);
+  const newer = await readBoardFile(boardFile([{ ...bent, route: 'metro' }]));
+  expect(newer.leftOut).toBe(0);
+  const { route: _route, ...rest } = bent;
+  expect(newer.elements).toEqual([rest]);
 });

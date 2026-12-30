@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
-import { arrow, rectangle, sticky } from '../test-elements.ts';
+import { arrow, elbow, rectangle, sticky } from '../test-elements.ts';
+import { resolveArrow } from './bindings.ts';
 import { cloneElements, parseElements, serializeElements } from './clipboard.ts';
+import { arrowPoints } from './elements.ts';
 
 const attached = { ...arrow, startBinding: 'rectangle', endBinding: 'sticky' };
 
@@ -73,3 +75,16 @@ test.each([rectangle, arrow])(
     expect(copy).toEqual({ ...box, id: copy?.id, z: 1 });
   },
 );
+
+test('an arrow with right angles is copied without its path, and works it out again', () => {
+  const boxes = [
+    { ...rectangle, id: 'from' },
+    { ...rectangle, id: 'to', x: 300, y: 200 },
+  ];
+  const resolved = resolveArrow(elbow, (id) => boxes.find((each) => each.id === id));
+  const copied = parseElements(serializeElements([...boxes, resolved])) ?? [];
+  // The ends are where they are on the screen, as for other arrows.
+  expect(copied[2]).toEqual({ ...elbow, start: resolved.start, end: resolved.end });
+  const pasted = resolveArrow(copied[2] as typeof elbow, (id) => copied.find((e) => e.id === id));
+  expect(arrowPoints(pasted)).toEqual(arrowPoints(resolved));
+});

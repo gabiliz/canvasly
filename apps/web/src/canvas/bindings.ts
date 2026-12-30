@@ -1,9 +1,23 @@
 import type { ArrowElement, BoxElement, CanvasElement } from '@canvasly/shared';
-import { arrowNeighbors, boxCenter, isBox, isDiamond } from './elements.ts';
+import { elbowPath, freeEnd, type RouteEnd } from './elbow.ts';
+import {
+  ARROW_GAP,
+  arrowNeighbors,
+  boxCenter,
+  elbowSizes,
+  isBox,
+  isDiamond,
+  isElbow,
+  keepElbow,
+  shapeBounds,
+} from './elements.ts';
 import { type Point, rotatePoint } from './geometry.ts';
 
-/** Space between the arrow and the outline of the element it points at. */
-const GAP = 4;
+/**
+ * Too small to see. Without a width, an ellipse has no outline to find, and the smallest rounding
+ * decides where the outline of something flat and turned is.
+ */
+const LEAST_SIZE = 1e-6;
 
 /** Arrows attach to shapes and notes. A freehand stroke has no outline to stop at. */
 export function canBind(element: CanvasElement): element is BoxElement {
@@ -18,8 +32,8 @@ export function outlinePoint(element: BoxElement, target: Point): Point {
   const dy = local.y - center.y;
   const length = Math.hypot(dx, dy);
   if (length === 0) return center;
-  const halfWidth = element.width / 2;
-  const halfHeight = element.height / 2;
+  const halfWidth = Math.max(element.width, LEAST_SIZE) / 2;
+  const halfHeight = Math.max(element.height, LEAST_SIZE) / 2;
   let edge: number;
   if (element.type === 'ellipse') edge = 1 / Math.hypot(dx / halfWidth, dy / halfHeight);
   else {
@@ -29,7 +43,7 @@ export function outlinePoint(element: BoxElement, target: Point): Point {
     edge = isDiamond(element) ? 1 / (1 / alongX + 1 / alongY) : Math.min(alongX, alongY);
   }
   // When the target is inside the element, stop there instead of going past it.
-  const along = Math.min(edge + GAP / length, 1);
+  const along = Math.min(edge + ARROW_GAP / length, 1);
   return rotatePoint(
     { x: center.x + dx * along, y: center.y + dy * along },
     center,
@@ -51,6 +65,7 @@ export function resolveArrow(
   };
   const from = bound(arrow.startBinding);
   const to = bound(arrow.endBinding);
+  if (isElbow(arrow)) return resolveElbow(arrow, from, to);
   if (!from && !to) return arrow;
   const start = from ? boxCenter(from) : arrow.start;
   const end = to ? boxCenter(to) : arrow.end;
@@ -61,6 +76,49 @@ export function resolveArrow(
     start: from ? outlinePoint(from, afterStart) : start,
     end: to ? outlinePoint(to, beforeEnd) : end,
   };
+}
+
+/** Many arrows can be attached to the same element, which is another object once it changes. */
+const attachedEnds = new WeakMap<BoxElement, RouteEnd>();
+
+function attachedEnd(element: BoxElement): RouteEnd {
+  const known = attachedEnds.get(element);
+  if (known) return known;
+  const at = boxCenter(element);
+  // Outside of the element in every direction, also when it is turned.
+  const far = element.width + element.height + 2 * ARROW_GAP;
+  // Turning there and back leaves some rounding, and the pieces have to be straight.
+  const beside = (sign: number) => ({
+    x: outlinePoint(element, { x: at.x + sign * far, y: at.y }).x,
+    y: at.y,
+  });
+  const over = (sign: number) => ({
+    x: at.x,
+    y: outlinePoint(element, { x: at.x, y: at.y + sign * far }).y,
+  });
+  const end: RouteEnd = {
+    at,
+    bounds: shapeBounds(element),
+    ports: [beside(1), over(1), beside(-1), over(-1)],
+  };
+  attachedEnds.set(element, end);
+  return end;
+}
+
+/** Right angles go around both elements, so the path is worked out here and kept with the arrow. */
+function resolveElbow(
+  arrow: ArrowElement,
+  from: BoxElement | null,
+  to: BoxElement | null,
+): ArrowElement {
+  const path = elbowPath(
+    from ? attachedEnd(from) : freeEnd(arrow.start),
+    to ? attachedEnd(to) : freeEnd(arrow.end),
+    elbowSizes(arrow),
+  );
+  const resolved = { ...arrow, start: path[0] ?? arrow.start, end: path.at(-1) ?? arrow.end };
+  keepElbow(resolved, path);
+  return resolved;
 }
 
 /** Detaches the ends whose element is not in `kept`. The arrow must have its ends resolved. */
