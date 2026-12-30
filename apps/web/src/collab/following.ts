@@ -10,7 +10,7 @@ const CLOSE_ENOUGH = 0.25;
 const ZOOM_CLOSE_ENOUGH = 0.001;
 
 /**
- * Shows what someone else is looking at, and tells the others where this user is.
+ * Shows what someone else is looking at, and tells the others where this user is and points.
  *
  * When two people follow each other, answering every view with a slightly different one would never
  * end. So while following, the view sent to the others is exactly the one received, and a view that
@@ -38,6 +38,7 @@ export class Following {
     this.#unsubscribe = [
       presence.subscribe(() => this.#update()),
       engine.onPointerMove(() => this.#publish()),
+      engine.laser.subscribe(() => this.#publish()),
       engine.store.subscribe((state, before) => {
         if (state.camera === before.camera && state.size === before.size) return;
         if (state.camera !== before.camera && !this.#moving) this.stop();
@@ -89,7 +90,8 @@ export class Following {
   }
 
   #publish(): void {
-    this.#presence.publish({ cursor: this.#engine.pointer, view: this.#published });
+    const { laser, pointer } = this.#engine;
+    this.#presence.publish({ cursor: pointer, view: this.#published, laser: laser.points });
   }
 
   #requestFrame(): void {

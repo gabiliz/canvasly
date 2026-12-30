@@ -5,6 +5,7 @@ import { useStore } from 'zustand';
 import { CanvasView } from '../canvas/canvas-view.tsx';
 import type { CanvasEngine } from '../canvas/engine.ts';
 import styles from './collaboration.module.css';
+import { personColor } from './colors.ts';
 import { ConnectionStatus, STATUS_LABELS } from './connection-status.tsx';
 import { showCursors } from './cursors.ts';
 import { Following } from './following.ts';
@@ -84,6 +85,7 @@ export function CollaborativeBoard({
     session && (
       <Board
         session={session}
+        laserColor={personColor(id)}
         readOnly={!canEdit(role)}
         email={email}
         onDiscard={onDiscard}
@@ -95,13 +97,15 @@ export function CollaborativeBoard({
 
 interface BoardProps {
   readonly session: Session;
+  /** The one that the others see. */
+  readonly laserColor: string;
   readonly readOnly: boolean;
   readonly email: string;
   readonly onDiscard: () => void;
   readonly share: ReactNode;
 }
 
-function Board({ session, readOnly, email, onDiscard, share }: BoardProps) {
+function Board({ session, laserColor, readOnly, email, onDiscard, share }: BoardProps) {
   const loaded = useStore(session.connection, (state) => state.loaded);
   const status = useStore(session.connection, (state) => state.status);
   const refused = useStore(session.connection, (state) => state.refusal !== null);
@@ -119,6 +123,7 @@ function Board({ session, readOnly, email, onDiscard, share }: BoardProps) {
   return (
     <CanvasView
       document={session.document}
+      laserColor={laserColor}
       readOnly={readOnly}
       share={share}
       notices={<UnsentNotice session={session} email={email} onDiscard={onDiscard} />}

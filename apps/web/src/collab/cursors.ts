@@ -1,10 +1,12 @@
 import { worldToScreen } from '../canvas/camera.ts';
 import type { CanvasEngine } from '../canvas/engine.ts';
 import type { Point } from '../canvas/geometry.ts';
+import { LASER_DURATION } from '../canvas/laser.ts';
+import { LaserTrail } from '../canvas/laser-trail.ts';
 import styles from './collaboration.module.css';
 import { personColor } from './colors.ts';
 import { ease } from './easing.ts';
-import type { Presence } from './presence.ts';
+import type { Peer, Presence } from './presence.ts';
 
 /** In screen pixels. Closer than this, the cursor is where it should be. */
 const CLOSE_ENOUGH = 0.25;
@@ -17,8 +19,22 @@ interface Cursor {
 }
 
 /**
- * Draws the cursors of the others as elements that only ever move with `transform`. They change many
- * times per second, so React does not know about them and no canvas is redrawn for them.
+ * In milliseconds. A trail changes all the time while someone points, and then goes away. One that
+ * does not change is from someone whose connection was lost, which the server can take long to notice.
+ */
+const TRAIL_LIMIT = 2 * LASER_DURATION;
+
+interface Trail {
+  readonly drawn: LaserTrail;
+  /** The last thing that this person sent. */
+  readonly peer: Peer;
+  readonly timer: ReturnType<typeof setTimeout>;
+}
+
+/**
+ * Draws the cursors of the others, and the trails of their lasers. The cursors only ever move with
+ * `transform`. They change many times per second, so React does not know about them and no canvas is
+ * redrawn for them.
  */
 export function showCursors(
   container: HTMLElement,
@@ -26,6 +42,7 @@ export function showCursors(
   presence: Presence,
 ): () => void {
   const cursors = new Map<number, Cursor>();
+  const trails = new Map<number, Trail>();
   let frame = 0;
   let lastFrame: number | null = null;
 
@@ -47,9 +64,21 @@ export function showCursors(
       const { x, y } = worldToScreen(camera, cursor.shown);
       node.style.transform = `translate(${x}px, ${y}px)`;
     }
+    for (const { drawn, peer } of trails.values()) drawn.draw(peer.laser ?? [], camera);
     // Starts the clock again after a pause, so the first step is not a jump.
     lastFrame = moving ? now : null;
     if (moving) requestFrame();
+  };
+
+  const showTrail = (id: number, peer: Peer) => {
+    const before = trails.get(id);
+    // Someone else moved.
+    if (before?.peer === peer) return;
+    clearTimeout(before?.timer);
+    const drawn = before?.drawn ?? new LaserTrail(personColor(peer.user.id));
+    // Under all of the cursors.
+    if (!drawn.node.parentNode) container.prepend(drawn.node);
+    trails.set(id, { drawn, peer, timer: setTimeout(() => drawn.node.remove(), TRAIL_LIMIT) });
   };
 
   const update = () => {
@@ -58,11 +87,23 @@ export function showCursors(
       node.remove();
       cursors.delete(id);
     }
-    for (const [id, { cursor: target, user }] of presence.peers) {
+    for (const [id, { drawn, timer }] of trails) {
+      if (presence.peers.get(id)?.laser?.length) continue;
+      clearTimeout(timer);
+      drawn.node.remove();
+      trails.delete(id);
+    }
+    for (const [id, peer] of presence.peers) {
+      const { cursor: target, laser, user } = peer;
+      const isPointing = laser !== undefined && laser.length > 0;
+      // Apart from the cursor, because a finger that was lifted has none and its trail is still there.
+      if (isPointing) showTrail(id, peer);
       if (!target) continue;
       const cursor = cursors.get(id);
       if (cursor) {
         cursor.target = target;
+        // The trail arrives in steps, and a cursor that glides would be behind the end of it.
+        if (isPointing) cursor.shown = target;
         continue;
       }
       const node = createCursor(user.name, personColor(user.id));
@@ -75,12 +116,13 @@ export function showCursors(
   const unsubscribe = [
     presence.subscribe(update),
     engine.store.subscribe((state, before) => {
-      if (state.camera !== before.camera && cursors.size > 0) requestFrame();
+      if (state.camera !== before.camera && cursors.size + trails.size > 0) requestFrame();
     }),
   ];
   update();
   return () => {
     for (const stop of unsubscribe) stop();
+    for (const { timer } of trails.values()) clearTimeout(timer);
     cancelAnimationFrame(frame);
     container.replaceChildren();
   };

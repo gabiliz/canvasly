@@ -1,4 +1,6 @@
 /** Awareness: who is on the board, and that nobody can pretend to be someone else. */
+
+import { MAX_LASER_POINTS } from '@canvasly/shared';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { encodeAwareness } from '../../src/realtime/messages.ts';
 import { type Stack, startStack } from '../stack.ts';
@@ -64,6 +66,31 @@ test('a viewer has a cursor too', async () => {
   const [a, v] = await Promise.all([open(one, boardId, owner), open(one, boardId, viewer)]);
   v.awareness.setLocalState(stateOf(viewer));
   await eventually(() => expect(a.others).toEqual([stateOf(viewer)]));
+});
+
+test('the trail of the laser reaches every instance, and a bad one is dropped', async () => {
+  const boardId = await board();
+  const [a, near, far] = await Promise.all([
+    open(one, boardId, owner),
+    open(one, boardId, guest),
+    open(two, boardId, guest),
+  ]);
+  const trail = (length: number) => Array.from({ length }, (_, x) => ({ x, y: 0.5 }));
+  const everyoneSees = (state: unknown) =>
+    eventually(() => {
+      for (const client of [near, far]) expect(client.others).toEqual([state]);
+    });
+  a.awareness.setLocalState({ ...stateOf(owner), laser: trail(MAX_LASER_POINTS) });
+  await everyoneSees({ ...stateOf(owner), laser: trail(MAX_LASER_POINTS) });
+
+  const seen: unknown[] = [];
+  far.awareness.on('change', () => seen.push(...far.others));
+  for (const laser of [trail(MAX_LASER_POINTS + 1), [{ x: 1 }], 'a line', null])
+    a.awareness.setLocalState({ ...stateOf(owner), laser });
+  // Messages keep their order, so when this one arrives the others were handled.
+  a.awareness.setLocalState(stateOf(owner, 1));
+  await everyoneSees(stateOf(owner, 1));
+  expect(seen).toEqual([stateOf(owner, 1)]);
 });
 
 test('spoofed awareness is dropped', async () => {

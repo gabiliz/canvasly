@@ -75,7 +75,7 @@ test('the gap between tools counts', () => {
 /** The toolbar has to work with whatever is in the list. */
 describe.each([
   ['the tools there are', []],
-  ['two more tools', ['frame', 'laser']],
+  ['two more tools', ['frame', 'comment']],
 ])('with %s', (_, extra) => {
   const added = extra.map((name) => ({
     ...(TOOL_COMMANDS[1] as (typeof TOOL_COMMANDS)[number]),
@@ -174,7 +174,7 @@ test('a viewer keeps zoom, fit and grid, and cannot change the board', () => {
 
 test('the eraser comes after Code, has no style, and Enter adds nothing', () => {
   const { board } = setup();
-  expect(tools().slice(-2)).toEqual(['Code', 'Eraser']);
+  expect(tools().slice(-3, -1)).toEqual(['Code', 'Eraser']);
   fireEvent.keyDown(window, { key: 'e' });
   expect(button('Eraser').getAttribute('aria-pressed')).toBe('true');
   expect(screen.queryByRole('region', { name: 'Style' })).toBeNull();
@@ -205,4 +205,27 @@ test('a viewer has no eraser', () => {
   expect(queryButton('Eraser')).toBeNull();
   fireEvent.keyDown(window, { key: 'e' });
   expect(announced()).not.toContain('Eraser');
+});
+
+test('the laser pointer comes after the eraser, has no style, and Enter adds nothing', () => {
+  const { board } = setup();
+  expect(tools().slice(-2)).toEqual(['Eraser', 'Laser pointer']);
+  fireEvent.keyDown(window, { key: 'k' });
+  expect(button('Laser pointer').getAttribute('aria-pressed')).toBe('true');
+  expect(screen.queryByRole('region', { name: 'Style' })).toBeNull();
+  // Neither the hint nor its button.
+  expect(screen.queryByText('Click or drag on the board, or')).toBeNull();
+  expect(screen.queryByRole('button', { name: /\(Enter\)/ })).toBeNull();
+  fireEvent.keyDown(button('Laser pointer'), { key: 'Enter' });
+  fireEvent.keyDown(window, { key: 'Enter' });
+  expect(board.elements.size).toBe(0);
+  expect(button('Laser pointer').getAttribute('aria-pressed')).toBe('true');
+  expect(announced()).toContain('Laser pointer: only works with a pointer');
+});
+
+test('a viewer has no laser pointer', () => {
+  setup({ readOnly: true });
+  expect(queryButton('Laser pointer')).toBeNull();
+  fireEvent.keyDown(window, { key: 'k' });
+  expect(announced()).not.toContain('Laser pointer');
 });

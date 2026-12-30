@@ -14,8 +14,8 @@ export type Brush = 'freehand' | 'highlighter';
 export type ArrowTool = 'arrow' | 'line';
 export type ShapeTool =
   'rectangle' | 'diamond' | 'ellipse' | 'sticky' | 'text' | 'code' | ArrowTool | Brush;
-/** The eraser makes nothing, so it has no style and no element of its own. */
-export type Tool = 'select' | 'eraser' | ShapeTool;
+/** The eraser and the laser make nothing, so they have no style and no element of their own. */
+export type Tool = 'select' | 'eraser' | 'laser' | ShapeTool;
 export type EditableElement = TextElement | StickyElement | CodeElement;
 
 /** One of the points that an arrow passes through, or the place for a new one before that index. */
@@ -75,6 +75,8 @@ export type State =
   /** The button is down, but it is not yet clear if this is a click or a drag. */
   | { readonly type: 'pressing'; readonly start: Pointer; readonly target: Target }
   | { readonly type: 'editing'; readonly element: EditableElement; readonly isNew: boolean }
+  /** With the laser. Not a gesture, because it has nothing to do with the elements. */
+  | { readonly type: 'pointing' }
   | Gesture;
 
 export type Event =
@@ -88,7 +90,7 @@ export type Event =
   | {
       readonly type: 'move';
       readonly pointer: Pointer;
-      /** World points since the last event, for brushes and the eraser. Browsers send one per frame. */
+      /** World points since the last event, for the tools that follow it. Browsers send one per frame. */
       readonly path: readonly Point[];
     }
   | { readonly type: 'up'; readonly pointer: Pointer }
@@ -109,6 +111,9 @@ export type Command =
   /** Of the selected arrow. */
   | { readonly type: 'selectPoint'; readonly point: number }
   | { readonly type: 'pan'; readonly delta: Point }
+  /** The first ones of a press start a new trail. */
+  | { readonly type: 'point'; readonly path: readonly Point[]; readonly isNew: boolean }
+  | { readonly type: 'dropTrail' }
   | { readonly type: 'finishGesture'; readonly gesture: Gesture }
   | {
       readonly type: 'finishEditing';
@@ -136,12 +141,17 @@ export function isBrush(tool: Tool): tool is Brush {
   return tool === 'freehand' || tool === 'highlighter';
 }
 
+/** Whether the tool makes elements, and so has a style. */
+export function isShapeTool(tool: Tool): tool is ShapeTool {
+  return tool !== 'select' && tool !== 'eraser' && tool !== 'laser';
+}
+
 export function isArrowTool(tool: Tool): tool is ArrowTool {
   return tool === 'arrow' || tool === 'line';
 }
 
 export function isGesture(state: State): state is Gesture {
-  return !['idle', 'panning', 'pinching', 'pressing', 'editing'].includes(state.type);
+  return !['idle', 'panning', 'pinching', 'pressing', 'editing', 'pointing'].includes(state.type);
 }
 
 /** Whether the state is on its way to change an element. A marquee only selects. */
@@ -154,7 +164,8 @@ export function isMovingByKeys(state: State): boolean {
 }
 
 export function transition(state: State, event: Event): Transition {
-  if (event.type === 'cancel') return to(IDLE);
+  if (event.type === 'cancel')
+    return state.type === 'pointing' ? to(IDLE, { type: 'dropTrail' }) : to(IDLE);
   switch (state.type) {
     case 'idle':
       if (event.type === 'down') return press(event);
@@ -183,6 +194,14 @@ export function transition(state: State, event: Event): Transition {
       if (event.type === 'input') return to({ ...state, element: event.element });
       if (event.type === 'submit')
         return to(IDLE, { type: 'finishEditing', element: state.element, isNew: state.isNew });
+      return to(state);
+
+    case 'pointing':
+      if (event.type === 'move')
+        return to(state, { type: 'point', path: event.path, isNew: false });
+      // It can be away from the last move.
+      if (event.type === 'up')
+        return to(IDLE, { type: 'point', path: [event.pointer.world], isNew: false });
       return to(state);
 
     case 'pressing':
@@ -219,6 +238,8 @@ function press({ pointer, tool, target, pan }: Extract<Event, { type: 'down' }>)
   // Also without a drag: a click erases what is under it.
   if (tool === 'eraser')
     return to({ type: 'erasing', start: pointer, current: pointer, path: [pointer.world] });
+  if (tool === 'laser')
+    return to({ type: 'pointing' }, { type: 'point', path: [pointer.world], isNew: true });
   if (tool !== 'select')
     return to({
       type: 'drawing',

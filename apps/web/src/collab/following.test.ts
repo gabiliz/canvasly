@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { BoardDocument } from '../canvas/document.ts';
@@ -7,7 +7,7 @@ import { stubCanvas } from '../test-canvas.ts';
 import { rectangle } from '../test-elements.ts';
 import { showCursors } from './cursors.ts';
 import { Following } from './following.ts';
-import { type Person, Presence } from './presence.ts';
+import { type Peer, type Person, Presence } from './presence.ts';
 
 const ANA = { id: '5b1f8a52-6c1e-4b8e-9d4c-2f1f3f0e7a11', name: 'Ana' };
 const BRUNO = { id: 'c0a1b2c3-1111-4222-8333-444455556666', name: 'Bruno' };
@@ -213,4 +213,133 @@ test('a cursor glides to its last place, and never redraws the canvases', () => 
   bruno.awareness.setLocalState(null);
   vi.advanceTimersByTime(LATENCY);
   expect(container.children).toHaveLength(0);
+});
+
+describe('the laser', () => {
+  function pointing() {
+    const { countMessages, people } = connect([ANA, BRUNO]);
+    const [ana, bruno] = pair(people);
+    const container = document.createElement('div');
+    const stop = showCursors(container, ana.engine, ana.presence);
+    onTestFinished(stop);
+    const send = (type: string, x: number, y: number) =>
+      bruno.overlay.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y }));
+    const seen = () => [...ana.presence.peers.values()][0];
+    const trail = () => container.querySelector(':scope > svg');
+    const ends = () =>
+      trail()
+        ?.lastElementChild?.getAttribute('d')
+        ?.match(/-?[\d.]+ -?[\d.]+$/)?.[0];
+    bruno.engine.setTool('laser');
+    return { ana, bruno, container, countMessages, ends, seen, send, trail };
+  }
+
+  test('the others see the trail in the color of the person, and then it goes away', () => {
+    const { ana, container, ends, seen, send, trail } = pointing();
+    send('pointerdown', 100, 100);
+    send('pointermove', 200, 100);
+    vi.advanceTimersByTime(LATENCY + 20);
+    expect(seen()?.laser).toHaveLength(2);
+    // The same place of the board, whatever the zoom of each one is. And the cursor is at its end.
+    expect(ends()).toBe('200.0 100.0');
+    const cursor = () => container.querySelector('div')?.style.transform;
+    expect(cursor()).toBe('translate(200px, 100px)');
+    expect((trail() as SVGElement).style.color).toBe(container.querySelector('div')?.style.color);
+    ana.engine.showView({ ...ana.engine.view, zoom: 2 });
+    vi.advanceTimersByTime(20);
+    expect(ends()).toBe('0.0 -100.0');
+    settle();
+    expect(seen()).not.toHaveProperty('laser');
+    expect(trail()).toBeNull();
+    expect(vi.getTimerCount()).toBe(2);
+  });
+
+  test('the cursor, the view and the trail do not erase each other', () => {
+    const { bruno, seen, send } = pointing();
+    send('pointerdown', 100, 100);
+    vi.advanceTimersByTime(LATENCY);
+    const start = seen();
+    expect(start).toMatchObject({ cursor: bruno.engine.pointer, laser: [bruno.engine.pointer] });
+    // Only the view changes.
+    bruno.engine.zoomBy(2);
+    vi.advanceTimersByTime(LATENCY);
+    expect(seen()).toMatchObject({ view: { zoom: 2 }, laser: start?.laser });
+    // Only the trail does.
+    vi.advanceTimersByTime(1_100);
+    expect(seen()?.laser).toBeUndefined();
+    expect(seen()).toMatchObject({ cursor: bruno.engine.pointer, view: { zoom: 2 } });
+  });
+
+  test('one that stops changing goes away, also when someone else moves', () => {
+    const { ana, container } = pointing();
+    // They only send what is written here, as when the connection is lost after it.
+    const connection = () => {
+      const awareness = new Awareness(new Y.Doc());
+      onTestFinished(() => awareness.destroy());
+      return (x: number, laser?: Peer['laser']) => {
+        awareness.setLocalState({
+          user: BRUNO,
+          cursor: { x, y: 0 },
+          view: { x: 0, y: 0, zoom: 1 },
+          ...(laser && { laser }),
+        });
+        const update = encodeAwarenessUpdate(awareness, [awareness.clientID]);
+        applyAwarenessUpdate(ana.awareness, update, 'server');
+      };
+    };
+    const [lost, other] = [connection(), connection()];
+    const trails = () => container.querySelectorAll(':scope > svg').length;
+    const moveOther = (steps: number, laser?: Peer['laser']) => {
+      for (let step = 0; step < steps; step++) {
+        other(step, laser);
+        vi.advanceTimersByTime(100);
+      }
+    };
+    lost(0, [{ x: 0, y: 0 }]);
+    moveOther(19);
+    expect(trails()).toBe(1);
+    moveOther(2);
+    expect(trails()).toBe(0);
+    // Each one has a trail of their own, and it comes back with the connection.
+    moveOther(1, [{ x: 5, y: 5 }]);
+    expect(trails()).toBe(1);
+    lost(1, [{ x: 1, y: 0 }]);
+    expect(trails()).toBe(2);
+    moveOther(21, [{ x: 5, y: 5 }]);
+    expect(trails()).toBe(1);
+  });
+
+  test('ends with one message, and then nothing is sent', () => {
+    const { countMessages, seen, send } = pointing();
+    send('pointerdown', 100, 100);
+    send('pointerup', 100, 100);
+    expect(countMessages(1_100)).toBe(1);
+    expect(seen()?.laser).toBeUndefined();
+    expect(countMessages(5_000)).toBe(0);
+  });
+
+  test('stays when the pointer is gone, as with a finger, and goes with the person', () => {
+    const { bruno, container, send, trail } = pointing();
+    send('pointerdown', 100, 100);
+    send('pointerup', 200, 100);
+    send('pointerleave', 200, 100);
+    vi.advanceTimersByTime(LATENCY);
+    expect(container.textContent).toBe('');
+    expect(trail()).not.toBeNull();
+    bruno.awareness.setLocalState(null);
+    vi.advanceTimersByTime(LATENCY);
+    expect(container.children).toHaveLength(0);
+  });
+
+  test('works while following someone, and does not stop it', () => {
+    const { ana, bruno, seen, send } = pointing();
+    ana.engine.showView({ x: 1_000, y: 0, zoom: 1 });
+    vi.advanceTimersByTime(LATENCY);
+    bruno.follow(ANA);
+    settle();
+    send('pointerdown', 100, 100);
+    vi.advanceTimersByTime(LATENCY);
+    expect(seen()).toMatchObject({ view: { x: 1_000 }, laser: [{ x: 700, y: -200 }] });
+    expect(bruno.following.person.getState()?.name).toBe('Ana');
+  });
 });

@@ -24,6 +24,9 @@ export const CLOSE_CODES = {
 
 const coordinate = z.number().finite();
 
+/** Every message has all of them, so this also limits how much someone sends while they point. */
+export const MAX_LASER_POINTS = 32;
+
 /** What each client tells the others about itself, through Yjs awareness. */
 export const awarenessStateSchema = z.object({
   user: z.object({ id: z.uuid(), name: z.string().max(60) }),
@@ -31,6 +34,14 @@ export const awarenessStateSchema = z.object({
   cursor: z.object({ x: coordinate, y: coordinate }).nullable(),
   /** The world point in the middle of the screen, so that following works on any screen size. */
   view: z.object({ x: coordinate, y: coordinate, zoom: z.number().positive().finite() }),
+  /**
+   * The trail of the laser pointer that is still there, in world coordinates and the oldest point
+   * first. Whoever draws it takes the old points out. Missing means none.
+   */
+  laser: z
+    .array(z.object({ x: coordinate, y: coordinate }))
+    .max(MAX_LASER_POINTS)
+    .optional(),
 });
 export type AwarenessState = z.infer<typeof awarenessStateSchema>;
 

@@ -28,6 +28,20 @@
   touch-action: none;
 }
 
+/* Its color is the one of the person, where there is one. */
+.laser {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: hidden;
+  color: var(--forge-color-danger-fg);
+  pointer-events: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+}
+
 .controls,
 .actions {
   display: flex;
@@ -84,7 +98,7 @@
  */
 @media (min-width: 70rem) {
   .rail {
-    inset-inline: max(14rem, 50% - 17.5rem);
+    inset-inline: max(14rem, 50% - 18.75rem);
   }
 }
 
