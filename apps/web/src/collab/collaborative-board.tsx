@@ -28,6 +28,8 @@ export interface CollaborativeBoardProps {
   readonly checkAccess: () => Promise<Access>;
   /** Why the edits on this device cannot be sent, when that is the reason to open the board. */
   readonly refusal: Refusal | null;
+  /** This person has just created it, so it gets the look that new boards have. */
+  readonly isNew: boolean;
   /**
    * While it is true, the person has to know why their edits are not sent before anything else
    * replaces this board.
@@ -47,6 +49,7 @@ export function CollaborativeBoard({
   user: { id, name, email },
   checkAccess,
   refusal,
+  isNew,
   onUnsentChange,
   onDiscard,
   share,
@@ -56,6 +59,7 @@ export function CollaborativeBoard({
   const unsentChange = useEffectEvent(onUnsentChange);
   const currentTitle = useEffectEvent(() => title);
   const firstRefusal = useEffectEvent(() => refusal);
+  const startsNew = useEffectEvent(() => isNew);
 
   // A new role starts over, because the server refused what a former editor did meanwhile.
   useEffect(() => {
@@ -66,6 +70,7 @@ export function CollaborativeBoard({
       title: () => currentTitle(),
       checkAccess: () => check(),
       refusal: firstRefusal(),
+      isNew: startsNew(),
     });
     opened.unsent.subscribe((unsent) => unsentChange(unsent));
     setSession(opened);

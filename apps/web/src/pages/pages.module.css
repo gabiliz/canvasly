@@ -192,12 +192,18 @@
   white-space: nowrap;
 }
 
+/* In two lines when there is no room for one, which is as high as the button beside it. */
 .barNote {
-  flex: none;
+  min-inline-size: 0;
   margin: 0;
   padding-inline-end: var(--forge-space-2);
   color: var(--forge-color-fg-muted);
   font-size: var(--forge-font-size-sm);
+  line-height: var(--forge-font-line-height-tight);
+}
+
+.barTitle:has(+ .barNote) {
+  flex: none;
 }
 
 /* Without a button after it, whose padding would keep the text away from the edge. */
@@ -205,10 +211,13 @@
   padding-inline-end: var(--forge-space-3);
 }
 
-/* The toolbar is at the bottom, so there is only the corner to leave free. */
+/*
+ * The toolbar is at the bottom, so there is only the corner to leave free. It is the widest when the
+ * font of the board is Mono.
+ */
 @media (max-width: 60rem) {
   .bar {
-    max-inline-size: calc(100vw - 16rem);
+    max-inline-size: calc(100vw - 17.5rem);
   }
 }
 

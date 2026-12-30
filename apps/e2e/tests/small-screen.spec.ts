@@ -3,41 +3,64 @@ import { expect, test } from '../people.ts';
 
 const LONG_TITLE = 'Everything we want to finish before the end of the quarter, and who does it';
 
-test('every control of a board can be reached, whatever the size of the screen', async ({
-  arrive,
-}) => {
-  const ana = await (await arrive('Ana', 0)).register();
-  const bruno = await (await arrive('Bruno', 1)).register();
-  const carla = await (await arrive('Carla', 0)).register();
-  const boardId = await ana.createBoard([bruno, 'editor'], [carla, 'viewer']);
-  await ana.request('PATCH', `/boards/${boardId}`, { title: LONG_TITLE });
-  await ana.page.setViewportSize({ width: 360, height: 640 });
-  await Promise.all([ana, bruno, carla].map((person) => person.open(boardId)));
-  await expect(ana.page.getByRole('button', { name: '3 people here' })).toBeVisible();
-  // With something selected, the bar at the bottom has one more button.
-  await ana.page.keyboard.press('r');
-  await ana.page.keyboard.press('Enter');
-  await expect(ana.page.getByRole('button', { name: 'Arrange' })).toBeVisible();
-  // And back to the phone, where the toolbar has to give up tools again.
-  for (const width of [360, 768, 1024, 1130, 1280, 360]) {
-    await resize(ana.page, width);
-    const buttons = await ana.page.getByRole('button').all();
-    expect(buttons.length).toBeGreaterThan(15);
-    for (const button of buttons) {
-      const name = `${await button.getAttribute('aria-label')} at ${width}`;
-      await expect.soft(button, name).toBeInViewport({ ratio: 1 });
-      const isOnTop = await button.evaluate((node) => {
-        const { x, y, width, height } = node.getBoundingClientRect();
-        return node.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-      });
-      expect.soft(isOnTop, `${name} is not covered`).toBe(true);
+for (const font of ['Simple', 'By hand', 'Rounded', 'Mono'])
+  test(`every control can be reached at any size of the screen, with the font ${font}`, async ({
+    arrive,
+  }) => {
+    const ana = await (await arrive('Ana', 0)).register();
+    const bruno = await (await arrive('Bruno', 1)).register();
+    const carla = await (await arrive('Carla', 0)).register();
+    const boardId = await ana.createBoard([bruno, 'editor'], [carla, 'viewer']);
+    await ana.request('PATCH', `/boards/${boardId}`, { title: LONG_TITLE });
+    await ana.page.setViewportSize({ width: 360, height: 640 });
+    await Promise.all([ana, bruno, carla].map((person) => person.open(boardId)));
+    await expect(ana.page.getByRole('button', { name: '3 people here' })).toBeVisible();
+    // The font of the board is also the one of the interface, and Mono is much wider.
+    await chooseFont(ana.page, font);
+    for (const { page } of [ana, carla])
+      await expect(page.locator('body')).toHaveAttribute('data-board-font', FONTS[font] ?? '');
+    // With something selected, the bar at the bottom has one more button.
+    await ana.page.keyboard.press('r');
+    await ana.page.keyboard.press('Enter');
+    await expect(ana.page.getByRole('button', { name: 'Arrange' })).toBeVisible();
+    // And back to the phone, where the toolbar has to give up tools again.
+    for (const width of [360, 768, 1024, 1130, 1280, 360]) {
+      await resize(ana.page, width);
+      const buttons = await ana.page.getByRole('button').all();
+      expect(buttons.length).toBeGreaterThan(15);
+      for (const button of buttons) {
+        const name = `${await button.getAttribute('aria-label')} at ${width}`;
+        await expect.soft(button, name).toBeInViewport({ ratio: 1 });
+        const isOnTop = await button.evaluate((node) => {
+          const { x, y, width, height } = node.getBoundingClientRect();
+          return node.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+        });
+        expect.soft(isOnTop, `${name} is not covered`).toBe(true);
+      }
+      expect.soft(await overlappingBars(ana.page), `bars at ${width}`).toEqual([]);
+      // A viewer has fewer buttons, so the others are in other places.
+      await resize(carla.page, width);
+      expect.soft(await overlappingBars(carla.page), `bars of a viewer at ${width}`).toEqual([]);
     }
-    expect.soft(await overlappingBars(ana.page), `bars at ${width}`).toEqual([]);
-    // A viewer has fewer buttons, so the others are in other places.
-    await resize(carla.page, width);
-    expect.soft(await overlappingBars(carla.page), `bars of a viewer at ${width}`).toEqual([]);
-  }
-});
+  });
+
+const FONTS: Record<string, string> = {
+  Simple: 'sans',
+  'By hand': 'hand',
+  Rounded: 'rounded',
+  Mono: 'mono',
+};
+
+async function chooseFont(page: Page, font: string): Promise<void> {
+  await page.getByRole('button', { name: 'Board style' }).click();
+  const choices = page.getByRole('group', { name: 'Font' });
+  await choices.getByRole('button', { name: font }).click();
+  await expect(choices.getByRole('button', { name: font })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // It gave the focus back to its button, where Enter would open it again.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+}
 
 /** The toolbar measures itself again after the size changes, which takes a frame or two. */
 async function resize(page: Page, width: number): Promise<void> {

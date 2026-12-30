@@ -170,3 +170,43 @@ test('settings are shared and can be undone, and values that make no sense do no
   document.undo();
   expect(document.canUndo).toBe(false);
 });
+
+describe('the first settings', () => {
+  const look = { look: 'studio', background: '#fbfcfb', grid: true } as const;
+
+  test('are not a step to undo, and undo goes back to them', () => {
+    for (const start of [
+      () => new BoardDocument([rectangle], undefined, look),
+      () => {
+        const document = new BoardDocument();
+        document.startWith(look);
+        return document;
+      },
+    ]) {
+      const document = start();
+      expect(document.settings).toMatchObject(look);
+      expect(document.canUndo).toBe(false);
+      document.changeSettings({ background: '#000000' });
+      document.undo();
+      document.undo();
+      expect(document.settings).toMatchObject(look);
+      expect(document.canUndo).toBe(false);
+    }
+  });
+
+  test('are only for a board with nothing in it', () => {
+    const fill: ((doc: Y.Doc) => void)[] = [
+      (doc) => doc.getMap('settings').set('grid', false),
+      (doc) => doc.getMap('settings').set('from a newer version', 1),
+      (doc) => doc.getMap('elements').set('from a newer version', 'anything'),
+      (doc) => new BoardDocument([rectangle], doc),
+    ];
+    for (const change of fill) {
+      const doc = new Y.Doc();
+      change(doc);
+      const before = doc.getMap('settings').toJSON();
+      new BoardDocument([], doc).startWith(look);
+      expect(doc.getMap('settings').toJSON()).toEqual(before);
+    }
+  });
+});

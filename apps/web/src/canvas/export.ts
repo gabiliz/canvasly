@@ -3,7 +3,7 @@ import { createStore } from 'zustand/vanilla';
 import { releaseBindings } from './bindings.ts';
 import { MIN_ZOOM } from './camera.ts';
 import { CODE_LINE_HEIGHT, codeFont, prepareCode } from './code.ts';
-import { readableOn } from './colors.ts';
+import { boardText } from './colors.ts';
 import { elementBounds } from './elements.ts';
 import type { CanvasEngine } from './engine.ts';
 import { toSvg } from './export-svg.ts';
@@ -55,11 +55,13 @@ export async function exportBoard(engine: CanvasEngine, format: ExportFormat): P
     const name = fileName(document.title, format);
     const { settings } = engine.store.getState();
     const { background, font } = settings;
+    const text = boardText(settings);
     const hasCode = elements.some(({ type }) => type === 'code');
     await Promise.all([loadFont(font), hasCode && prepareCode()]);
-    const fonts = [font, ...(hasCode ? (['mono'] as const) : [])];
+    // Code has the same font as a board in Mono.
+    const fonts = [...new Set([font, ...(hasCode ? (['mono'] as const) : [])])];
     const style = {
-      ...(background === 'auto' ? lightTheme() : { background, text: readableOn(background) }),
+      ...(text === null ? lightTheme() : { background, text }),
       fontFamily: engine.fontFamily,
       look: lookOf(settings),
       // Without the font, the text is only less pretty.

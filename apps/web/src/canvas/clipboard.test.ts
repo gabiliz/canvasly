@@ -51,3 +51,14 @@ test('clones are not locked, and each group of them is a new one', () => {
   expect(new Set([a?.groupId, c?.groupId, 'one', 'two']).size).toBe(4);
   expect(d?.groupId).toBeNull();
 });
+
+test('copies keep the colors that a look gave, and which ones someone chose', () => {
+  const box = { ...rectangle, lookFill: rectangle.fill, lookStroke: null };
+  const line = { ...arrow, z: 1, lookStroke: arrow.stroke };
+  const copied = parseElements(serializeElements([box, line])) ?? [];
+  expect(copied).toEqual([box, line]);
+  expect(cloneElements(copied, { x: 0, y: 0 }, 0)).toMatchObject([
+    { fill: rectangle.fill, lookFill: rectangle.fill, lookStroke: null },
+    { stroke: arrow.stroke, lookStroke: arrow.stroke },
+  ]);
+});

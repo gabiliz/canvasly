@@ -60,6 +60,8 @@ test('where the parts of a see-through shape overlap, it is not darker', async (
   await page.goto('/demo');
   // Before this, a shortcut would do nothing.
   await expect(page.getByText('0 elements on the board')).toBeAttached();
+  // The demo has a grid, and one of its dots is where this reads the color of the board.
+  await page.keyboard.press('g');
   /** The color in the middle of a thick line, over the edge of the fill. */
   const colorAt = async (x: number, y: number) => {
     const shot = await page.screenshot({ clip: { x, y, width: 1, height: 1 } });

@@ -1,22 +1,27 @@
 import { type CanvasElement, elementSchema } from '@canvasly/shared';
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test } from 'vitest';
 import * as Y from 'yjs';
+import { stubCanvas } from '../test-canvas.ts';
 import { arrow, ellipse, rectangle, sticky, text } from '../test-elements.ts';
 import { BoardDocument } from './document.ts';
+import { CanvasEngine } from './engine.ts';
+import { DEFAULT_STYLES } from './styles.ts';
 
 /** A board that someone else saved, with whatever their version writes. */
 function saved(...elements: Record<string, unknown>[]) {
   const doc = new Y.Doc();
   const map = doc.getMap('elements');
   for (const element of elements) map.set(String(element.id), new Y.Map(Object.entries(element)));
-  return { board: new BoardDocument([], doc), map };
+  return { board: new BoardDocument([], doc), doc, map };
 }
 
 const OPTIONS: [CanvasElement, Record<string, unknown>][] = [
   [rectangle, { shape: 'diamond', opacity: 0.5, groupId: 'a', locked: true }],
+  [rectangle, { lookFill: rectangle.fill, lookStroke: null }],
+  [sticky, { lookFill: 'none' }],
   [ellipse, { opacity: 0.1, groupId: null, locked: false }],
   [sticky, { fontSize: 32, opacity: 1 }],
-  [arrow, { startHead: 'dot', endHead: 'none', opacity: 0.5 }],
+  [arrow, { startHead: 'dot', endHead: 'none', opacity: 0.5, lookStroke: arrow.stroke }],
 ];
 
 test('elements from before the options are the same as they were', () => {
@@ -35,6 +40,7 @@ test.each([
   [rectangle, { opacity: 'half' }],
   [rectangle, { locked: 'yes' }],
   [rectangle, { groupId: 5 }],
+  [rectangle, { lookFill: 'red', lookStroke: 'none' }],
   [sticky, { fontSize: -1 }],
   [arrow, { startHead: 'heart', endHead: 'heart' }],
 ])('a value that this version does not know leaves the element: %o %o', (element, options) => {
@@ -49,4 +55,20 @@ test.each([
     ...options,
     z: 7,
   });
+});
+
+test('opening a board from before the looks changes nothing in it', () => {
+  stubCanvas({ width: 800, height: 600 });
+  const { fill, stroke } = DEFAULT_STYLES.rectangle;
+  const { board, doc } = saved({ ...rectangle, fill, stroke }, ellipse, sticky, text, arrow);
+  const before = Y.encodeStateAsUpdate(doc);
+  const layers = {
+    root: document.createElement('div'),
+    scene: document.createElement('canvas'),
+    overlay: document.createElement('canvas'),
+  };
+  const engine = new CanvasEngine(board, layers);
+  onTestFinished(() => engine.destroy());
+  expect(engine.store.getState().styles).toStrictEqual(DEFAULT_STYLES);
+  expect(Y.encodeStateAsUpdate(doc)).toEqual(before);
 });

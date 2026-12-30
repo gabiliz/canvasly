@@ -1,7 +1,5 @@
-import type { BoardSettings } from '@canvasly/shared';
-import { Button } from '@gabiliz/forge-react/button';
+import type { BoardSettings, LookName } from '@canvasly/shared';
 import { Popover, PopoverContent, PopoverTrigger } from '@gabiliz/forge-react/popover';
-import { Switch } from '@gabiliz/forge-react/switch';
 import { type CSSProperties, useEffect, useId } from 'react';
 import { useStore } from 'zustand';
 import { ColorPicker } from './color-picker.tsx';
@@ -9,16 +7,12 @@ import { ControlIcon } from './control-icons.tsx';
 import type { CanvasEngine } from './engine.ts';
 import { fontFamily } from './fonts.ts';
 import styles from './look-menu.module.css';
-import { BACKGROUND_COLORS, BACKGROUNDS, GRID_COLORS } from './palette.ts';
+import { LookPreview } from './look-preview.tsx';
+import { LOOKS } from './looks.ts';
+import { BACKGROUND_COLORS, GRID_COLORS, type Swatch } from './palette.ts';
 import panel from './style-panel.module.css';
 
-type Shapes = Pick<BoardSettings, 'lines' | 'corners' | 'font'>;
-
-const THEMES: readonly { label: string; settings: Shapes }[] = [
-  { label: 'Clean', settings: { lines: 'clean', corners: 'square', font: 'sans' } },
-  { label: 'Sketch', settings: { lines: 'sketch', corners: 'soft', font: 'hand' } },
-  { label: 'Playful', settings: { lines: 'clean', corners: 'round', font: 'rounded' } },
-];
+const LOOK_NAMES = Object.keys(LOOKS) as LookName[];
 
 const LINES = [
   { value: 'clean', label: 'Clean' },
@@ -33,6 +27,13 @@ const FONTS = [
   { value: 'sans', label: 'Simple' },
   { value: 'hand', label: 'By hand' },
   { value: 'rounded', label: 'Rounded' },
+  { value: 'mono', label: 'Mono' },
+] as const;
+const GRIDS = [
+  { value: 'none', label: 'None' },
+  { value: 'dots', label: 'Dots' },
+  { value: 'lines', label: 'Lines' },
+  { value: 'ruled', label: 'Ruled' },
 ] as const;
 
 /** The look of the board itself. Everyone on it sees the same. */
@@ -47,7 +48,7 @@ export function LookMenu({ engine }: { engine: CanvasEngine }) {
       </PopoverTrigger>
       <PopoverContent aria-label="Board style" className={panel.menu}>
         <p className={panel.note}>Everyone on the board sees it.</p>
-        <Presets label="Theme" presets={THEMES} settings={settings} onChange={change} />
+        <Looks settings={settings} onChange={change} />
         <Options
           label="Lines"
           options={LINES}
@@ -68,62 +69,78 @@ export function LookMenu({ engine }: { engine: CanvasEngine }) {
           onChange={(font) => change({ font })}
           styleOf={(font) => ({ fontFamily: fontFamily(font, 'inherit') })}
         />
-        <Presets label="Background" presets={BACKGROUNDS} settings={settings} onChange={change} />
-        <ColorPicker
-          label="Background color"
-          colors={BACKGROUND_COLORS}
-          value={settings.background}
-          onChange={(background) => change({ background })}
+        <Options
+          label="Grid"
+          options={GRIDS}
+          // Without a kind, it has the lines of before there were others.
+          value={settings.grid ? (settings.gridStyle ?? 'lines') : 'none'}
+          onChange={(gridStyle) =>
+            // The kind stays, for who shows the grid only for themselves.
+            change(gridStyle === 'none' ? { grid: false } : { gridStyle, grid: true })
+          }
         />
-        <Switch
-          label="Show the grid"
-          checked={settings.grid}
-          onChange={(event) => change({ grid: event.target.checked })}
-        />
-        <ColorPicker
-          label="Grid color"
-          colors={GRID_COLORS}
-          value={settings.gridColor}
-          onChange={(gridColor) => change({ gridColor, grid: true })}
-        />
+        <details className={styles.more}>
+          <summary>More colors</summary>
+          <ColorPicker
+            label="Background color"
+            colors={withLookColor(BACKGROUND_COLORS, settings.look, 'background')}
+            value={settings.background}
+            onChange={(background) => change({ background })}
+          />
+          <ColorPicker
+            label="Grid color"
+            colors={withLookColor(GRID_COLORS, settings.look, 'gridColor')}
+            value={settings.gridColor}
+            onChange={(gridColor) => change({ gridColor, grid: true })}
+          />
+        </details>
       </PopoverContent>
     </Popover>
   );
 }
 
-/** Several settings in one click. */
-function Presets({
-  label,
-  presets,
+/** Each writes all of the settings in one step. After changing one of them, none is chosen. */
+function Looks({
   settings,
   onChange,
 }: {
-  label: string;
-  presets: readonly { readonly label: string; readonly settings: Partial<BoardSettings> }[];
   settings: BoardSettings;
-  onChange: (settings: Partial<BoardSettings>) => void;
+  onChange: (settings: BoardSettings) => void;
 }) {
   return (
-    <fieldset className={panel.field}>
-      <legend>{label}</legend>
-      <div className={panel.presets}>
-        {presets.map((preset) => (
-          <Button
-            key={preset.label}
-            variant="outline"
-            size="sm"
-            aria-pressed={Object.entries(preset.settings).every(
-              ([key, value]) => settings[key as keyof BoardSettings] === value,
-            )}
-            onClick={() => onChange(preset.settings)}
-          >
-            {preset.label}
-          </Button>
-        ))}
-      </div>
+    <fieldset className={`${panel.field} ${styles.looks}`} aria-label="Look">
+      {LOOK_NAMES.map((name) => (
+        <button
+          key={name}
+          type="button"
+          className={styles.look}
+          aria-pressed={hasLook(settings, name)}
+          onClick={() => onChange(LOOKS[name].settings)}
+        >
+          <LookPreview look={name} />
+          {LOOKS[name].label}
+        </button>
+      ))}
     </fieldset>
   );
 }
+
+/** Also offers the color of the look, which would show as some other color. The rest are few. */
+function withLookColor(
+  colors: readonly Swatch[],
+  look: LookName | undefined,
+  key: 'background' | 'gridColor',
+): readonly Swatch[] {
+  if (!look) return colors;
+  const { label, settings } = LOOKS[look];
+  const value = settings[key];
+  return colors.some((color) => color.value === value) ? colors : [...colors, { value, label }];
+}
+
+const hasLook = (settings: BoardSettings, name: LookName): boolean =>
+  Object.entries(LOOKS[name].settings).every(
+    ([key, value]) => settings[key as keyof BoardSettings] === value,
+  );
 
 function Options<T extends string>({
   label,
@@ -144,7 +161,7 @@ function Options<T extends string>({
   const noteId = useId();
   const note = value === undefined ? unset : undefined;
   return (
-    <fieldset className={panel.field} aria-describedby={note && noteId}>
+    <fieldset className={`${panel.field} ${styles.row}`} aria-describedby={note && noteId}>
       <legend>{label}</legend>
       <div className={panel.options}>
         {options.map((option) => (

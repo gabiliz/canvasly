@@ -5,6 +5,7 @@ import { stubCanvas } from '../test-canvas.ts';
 import { ellipse, rectangle, sticky, text } from '../test-elements.ts';
 import { CanvasView } from './canvas-view.tsx';
 import { BoardDocument } from './document.ts';
+import { LOOKS } from './looks.ts';
 
 afterEach(cleanup);
 
@@ -84,7 +85,7 @@ test('the background is for everyone, and the grid can still be hidden for one',
   const grid = () => screen.getByRole('button', { name: 'Grid' }).getAttribute('aria-pressed');
   fireEvent.click(screen.getByRole('button', { name: 'Board style' }));
   fireEvent.click(screen.getByRole('button', { name: 'Cutting mat' }));
-  expect(board.settings).toMatchObject({ background: '#0f6659', gridColor: '#ffffff', grid: true });
+  expect(board.settings).toEqual(LOOKS.mat.settings);
   expect(grid()).toBe('true');
   fireEvent.click(screen.getByRole('button', { name: 'Grid' }));
   expect(grid()).toBe('false');
@@ -99,10 +100,12 @@ test('a board with the blue mat of before keeps it, and only a click makes it gr
   act(() => board.changeSettings(blueMat));
   fireEvent.click(screen.getByRole('button', { name: 'Board style' }));
   expect(board.settings).toMatchObject(blueMat);
-  expect(isPressed('Background', 'Cutting mat')).toBe(false);
+  // The colors are in a section that starts closed.
+  fireEvent.click(screen.getByText('More colors'));
+  expect(isPressed('Look', 'Cutting mat')).toBe(false);
   expect(isPressed('Background color', 'Blue')).toBe(true);
-  choose('Background', 'Cutting mat');
-  expect(isPressed('Background', 'Cutting mat')).toBe(true);
+  choose('Look', 'Cutting mat');
+  expect(isPressed('Look', 'Cutting mat')).toBe(true);
   expect(isPressed('Background color', 'Teal')).toBe(true);
 });
 

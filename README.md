@@ -7,7 +7,7 @@ A real-time collaborative whiteboard: an infinite canvas with live cursors, offl
 ## What works now
 
 - **Drawing:** shapes, lines and arrows that curve and stay attached, with a head of your choice at each end, a pen and a highlighter, text, notes and code blocks with syntax colors, with snapping, undo and a command palette. Anything can be see-through ([how it works](docs/adr/0013-see-through-elements.md)). A worker draws the board at 120 FPS with 5,000 elements in view, on a 120 Hz screen, and leaves the main thread almost free ([benchmarks](docs/benchmarks.md)).
-- **A look for each board:** clean or hand-drawn lines, square or round corners, three fonts, and any color for the background and the grid, such as a green cutting mat with white lines. Everyone on the board sees it ([how it works](docs/adr/0011-board-look.md)).
+- **Six looks for the board:** Studio, Notebook, Cutting mat, Blueprint, Chalkboard and Stickers. One click changes the lines, corners, font, paper, grid and colors for everyone, and undo takes it back in one step. Colors that someone chose stay ([how it works](docs/adr/0015-looks-and-default-colors.md)). Each part can also be changed on its own, with four fonts, a grid of dots, lines or ruled paper, and any color.
 - **Order on a busy board:** groups, layers, alignment, even spacing, and locks that prevent accidents ([how groups and locks work](docs/adr/0014-groups-and-locks.md)).
 - **Together:** accounts, boards shared by email with an editor or viewer role, live cursors, a list of who is here, and following someone.
 - **Bad connections:** you can keep drawing while disconnected, and the changes merge when you are back. They are saved on your device, so you can also close the tab and open the board again later. Opening the app itself still needs a connection.
@@ -125,6 +125,7 @@ pnpm e2e
 - [0012. An arrow passes through points](docs/adr/0012-arrow-points.md)
 - [0013. A see-through element blends as a whole](docs/adr/0013-see-through-elements.md)
 - [0014. Groups and locks are fields of each element](docs/adr/0014-groups-and-locks.md)
+- [0015. A look changes only the colors that nobody chose](docs/adr/0015-looks-and-default-colors.md)
 
 ## License
 

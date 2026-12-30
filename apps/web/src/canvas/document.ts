@@ -17,8 +17,16 @@ export interface DocumentChange {
 /** What one step of the history deleted and added. */
 type Step = NonNullable<ReturnType<Y.UndoManager['undo']>>;
 
+/**
+ * Properties that only mean something together. Whoever changes one writes the others too, also when
+ * they stay the same. Otherwise a part could come from someone else, or go away when they undo.
+ */
+const COLORS = [
+  ['fill', 'lookFill'],
+  ['stroke', 'lookStroke'],
+] as const;
 /** How much text fits in a note depends on all of these. */
-const NOTE_SIZE = ['width', 'height', 'fontSize'] as const;
+const NOTE_PARTS = [...COLORS, ['width', 'height', 'fontSize']] as const;
 
 /** Marks what this user did. Only these changes can be undone. */
 const LOCAL = Symbol('local');
@@ -42,9 +50,14 @@ export class BoardDocument {
 
   /**
    * `initial` is the starting point, so undo does not go past it. A given `doc` can already have
-   * elements, and can keep receiving changes from other people.
+   * elements, and can keep receiving changes from other people. `settings` is how the board looks at
+   * the start, and undo does not go past that either.
    */
-  constructor(initial: Iterable<CanvasElement> = [], doc = new Y.Doc()) {
+  constructor(
+    initial: Iterable<CanvasElement> = [],
+    doc = new Y.Doc(),
+    settings: Partial<BoardSettings> = {},
+  ) {
     this.#doc = doc;
     this.#map = doc.getMap(ELEMENTS_MAP);
     this.#settingsMap = doc.getMap(SETTINGS_MAP);
@@ -61,6 +74,7 @@ export class BoardDocument {
     });
     this.#doc.transact(() => {
       for (const element of initial) this.#write(element);
+      this.#writeSettings(settings);
     });
     // Yjs updates the undo steps after it reports the change, so report again.
     for (const event of ['stack-item-added', 'stack-item-popped'] as const)
@@ -92,11 +106,27 @@ export class BoardDocument {
     }, LOCAL);
   }
 
-  /** Some settings change elements too, and that is the same step to undo. */
-  changeSettings(settings: Partial<BoardSettings>, changed: Iterable<CanvasElement> = []): void {
+  /**
+   * The settings of a board that was just created. It is not a step to undo. A board that already has
+   * something in it, also something that this version does not understand, stays as it is.
+   */
+  startWith(settings: Partial<BoardSettings>): void {
+    if (this.#map.size > 0 || this.#settingsMap.size > 0) return;
+    this.#doc.transact(() => this.#writeSettings(settings));
+  }
+
+  /**
+   * Some settings change elements too, and that is the same step to undo. `rewrite` gives the
+   * properties of an element that go with the settings, and are written also when they stay the same.
+   */
+  changeSettings(
+    settings: Partial<BoardSettings>,
+    changed: Iterable<CanvasElement> = [],
+    rewrite?: (element: CanvasElement) => readonly string[],
+  ): void {
     this.#doc.transact(() => {
-      for (const element of changed) this.#write(element);
-      for (const [key, value] of Object.entries(settings)) this.#settingsMap.set(key, value);
+      for (const element of changed) this.#write(element, rewrite?.(element));
+      this.#writeSettings(settings);
     }, LOCAL);
   }
 
@@ -151,24 +181,25 @@ export class BoardDocument {
     return () => this.#listeners.delete(listener);
   }
 
-  #write(element: CanvasElement): void {
+  #writeSettings(settings: Partial<BoardSettings>): void {
+    for (const [key, value] of Object.entries(settings)) this.#settingsMap.set(key, value);
+  }
+
+  #write(element: CanvasElement, rewrite: readonly string[] = []): void {
     const existing = this.#map.get(element.id);
     if (!(existing instanceof Y.Map)) {
       this.#map.set(element.id, new Y.Map(Object.entries(element)));
       return;
     }
     const before = this.#elements.get(element.id);
-    const isNew = (key: string, value: unknown) =>
-      !isSame(before?.[key as keyof CanvasElement], value);
+    const values: Record<string, unknown> =
+      element.type === 'sticky' ? { ...element, fontSize: textSizeOf(element) } : { ...element };
+    const keys = new Set(rewrite);
     for (const [key, value] of Object.entries(element))
-      if (isNew(key, value)) existing.set(key, value);
-    // Also the ones that stay the same. Otherwise two people could each decide a part of the size,
-    // and the end of the text would not fit.
-    if (element.type === 'sticky' && NOTE_SIZE.some((key) => isNew(key, element[key]))) {
-      const { width, height } = element;
-      const size = { width, height, fontSize: textSizeOf(element) };
-      for (const key of NOTE_SIZE) if (!isNew(key, element[key])) existing.set(key, size[key]);
-    }
+      if (!isSame(before?.[key as keyof CanvasElement], value)) keys.add(key);
+    for (const parts of element.type === 'sticky' ? NOTE_PARTS : COLORS)
+      if (parts.some((key) => keys.has(key))) for (const key of parts) keys.add(key);
+    for (const key of keys) if (values[key] !== undefined) existing.set(key, values[key]);
   }
 
   // biome-ignore lint/suspicious/noExplicitAny: Yjs types its deep events this way.

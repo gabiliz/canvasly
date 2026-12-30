@@ -7,7 +7,7 @@ import handLatin from '@fontsource/patrick-hand/files/patrick-hand-latin-400-nor
 import handLatinExt from '@fontsource/patrick-hand/files/patrick-hand-latin-ext-400-normal.woff2?url';
 
 /** `sans` is the font of the interface, which each person already has. */
-export type FontName = BoardSettings['font'] | 'mono';
+export type FontName = BoardSettings['font'];
 
 interface WebFont {
   readonly family: string;

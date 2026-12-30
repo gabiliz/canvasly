@@ -8,6 +8,85 @@
   background: var(--forge-color-bg-subtle);
 }
 
+.looks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--forge-space-2);
+}
+
+.look {
+  min-inline-size: 0;
+  padding: 0 0 var(--forge-space-1);
+  overflow: hidden;
+  border: 1px solid var(--forge-color-border-default);
+  border-radius: var(--forge-radius-md);
+  background: transparent;
+  color: var(--forge-color-fg-default);
+  font: inherit;
+  font-size: var(--forge-font-size-sm);
+  cursor: pointer;
+}
+
+.look[aria-pressed="true"] {
+  border-color: var(--forge-color-accent-fg);
+  outline: 2px solid var(--forge-color-accent-fg);
+}
+
+/* The chosen one has an outline, so the focus is further out. */
+.look:focus-visible {
+  outline: 3px solid var(--forge-color-fg-default);
+  outline-offset: 2px;
+}
+
+.preview {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  margin-block-end: var(--forge-space-1);
+}
+
+/* The name beside the choices, so that the whole menu fits on a laptop. */
+.row {
+  display: grid;
+  grid-template-columns: 3.5rem 1fr;
+  align-items: center;
+}
+
+/* A legend is only an item of the grid when it floats. */
+.row legend {
+  float: inline-start;
+  margin: 0;
+}
+
+/* Four of them are in one row, also in the font that is the widest. */
+.row button {
+  flex: 1 1 auto;
+  padding-inline: 0.125rem;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.row p {
+  grid-column: 2;
+  margin-block-start: var(--forge-space-1);
+}
+
+.more summary {
+  inline-size: fit-content;
+  border-radius: var(--forge-radius-sm);
+  font-size: var(--forge-font-size-sm);
+  cursor: pointer;
+}
+
+.more summary:focus-visible {
+  outline: 3px solid var(--forge-color-fg-default);
+  outline-offset: 2px;
+}
+
+.more fieldset {
+  margin-block-start: var(--forge-space-3);
+}
+
 /* Only the icon on a narrow screen. A screen reader still says the name. */
 @media (max-width: 40rem) {
   .trigger span {

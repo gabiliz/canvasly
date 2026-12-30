@@ -7,6 +7,8 @@ import { screenToWorld } from './camera.ts';
 import { BoardDocument } from './document.ts';
 import { arrowPieces } from './elements.ts';
 import { CanvasEngine } from './engine.ts';
+import { LOOKS } from './looks.ts';
+import { DEFAULT_STYLES } from './styles.ts';
 
 const square = (id: string, x: number): RectangleElement => ({
   ...rectangle,
@@ -522,6 +524,236 @@ describe('looks', () => {
       engine.undo();
       expect(board.settings.font).toBe('sans');
       expect(board.elements.get('text')).toMatchObject({ width: 500 });
+    });
+  });
+
+  describe('of the board', () => {
+    const { studio, mat, chalk, notebook } = LOOKS;
+    const { fill, stroke } = DEFAULT_STYLES.rectangle;
+    const given = (colors: { fill: string; stroke: string }) => ({
+      ...colors,
+      lookFill: colors.fill,
+      lookStroke: colors.stroke,
+    });
+    const inMat = given({ fill: mat.fills.rectangle, stroke: mat.ink });
+    const inStudio = given({ fill: studio.fills.rectangle, stroke: studio.ink });
+    const old = SQUARES.map((each) => ({ ...each, fill, stroke }));
+    const styles = (engine: CanvasEngine) => engine.store.getState().styles;
+    /** The font of some looks cannot load here, but a promise is still in between. */
+    const fontLoaded = () => new Promise((resolve) => setTimeout(resolve));
+
+    test('a look, its colors and the size of the texts are one step', async () => {
+      const wide = { ...text, width: 500, height: 25 };
+      const { board, engine } = setup([...old, wide]);
+      const before = new Map(board.elements);
+      engine.changeSettings(chalk.settings);
+      await fontLoaded();
+      const colored = { fill: 'none', stroke: chalk.ink, lookFill: 'none', lookStroke: chalk.ink };
+      const check = () => {
+        expect(board.settings).toEqual(chalk.settings);
+        expect(board.elements.get('left')).toEqual({ ...old[0], ...colored });
+        expect(board.elements.get('text')).toEqual({ ...wide, width: 50 });
+        expect(styles(engine).rectangle).toMatchObject({ ...colored, strokeWidth: 2.6 });
+      };
+      check();
+      engine.undo();
+      expect(board.canUndo).toBe(false);
+      expect(board.elements).toEqual(before);
+      expect(board.settings).not.toHaveProperty('look');
+      expect(styles(engine)).toStrictEqual(DEFAULT_STYLES);
+      engine.redo();
+      expect(board.canRedo).toBe(false);
+      check();
+    });
+
+    test('while the font loads, new elements count and what is chosen again wins', async () => {
+      const { board, engine } = setup(old);
+      engine.changeSettings(notebook.settings);
+      board.change([{ ...square('new', 500), fill, stroke }], ['left']);
+      engine.changeSettings({ grid: false });
+      await fontLoaded();
+      expect(board.settings).toEqual({ ...notebook.settings, grid: false });
+      expect(board.elements.get('new')).toMatchObject({ stroke: notebook.ink });
+      expect(board.elements.has('left')).toBe(false);
+
+      engine.changeSettings(chalk.settings);
+      engine.changeSettings(LOOKS.blueprint.settings);
+      engine.changeSettings(mat.settings);
+      await fontLoaded();
+      expect(board.settings).toEqual(mat.settings);
+      expect(board.elements.get('new')).toMatchObject(inMat);
+    });
+
+    test('changing only the lines, the corners or the grid keeps the look and the colors', () => {
+      const { board, engine } = setup(old);
+      engine.changeSettings(mat.settings);
+      const { elements } = board;
+      const before = new Map(elements);
+      engine.changeSettings({ lines: 'sketch', corners: 'round', gridStyle: 'dots' });
+      expect(board.settings.look).toBe('mat');
+      expect(elements).toEqual(before);
+    });
+
+    test('changes locked elements, and no thickness', () => {
+      const { board, engine } = setup([{ ...square('box', 0), fill, stroke, locked: true }]);
+      engine.changeSettings(LOOKS.stickers.settings);
+      return fontLoaded().then(() => {
+        expect(board.elements.get('box')).toMatchObject({ stroke: LOOKS.stickers.ink });
+        expect(board.elements.get('box')).not.toHaveProperty('strokeWidth');
+      });
+    });
+
+    test('a viewer cannot', () => {
+      const { board, engine } = setup(old, true);
+      engine.changeSettings(mat.settings);
+      expect([...board.elements.values()]).toEqual(old);
+    });
+
+    test('new elements have the colors, the marks and the width of the look', () => {
+      const { drag, engine, last } = setup([]);
+      engine.changeSettings(mat.settings);
+      const draw = (tool: 'rectangle' | 'diamond' | 'arrow' | 'line' | 'freehand') => {
+        engine.setTool(tool);
+        drag([100, 100], [200, 200]);
+        return last();
+      };
+      expect(draw('rectangle')).toMatchObject({ ...inMat, strokeWidth: 2.2 });
+      expect(draw('diamond')).toMatchObject({ lookFill: mat.fills.diamond, strokeWidth: 2.2 });
+      const lined = { stroke: mat.ink, lookStroke: mat.ink };
+      expect(draw('arrow')).toMatchObject({ ...lined, strokeWidth: 2.2 });
+      expect(draw('line')).toMatchObject({ ...lined, strokeWidth: 2.2 });
+      expect(draw('freehand')).toMatchObject({ ...lined, strokeWidth: 5 });
+      engine.setTool('highlighter');
+      drag([100, 100], [200, 200]);
+      expect(last()).toMatchObject({ stroke: '#facc15', strokeWidth: 20 });
+      expect(last()).not.toHaveProperty('lookStroke');
+      engine.setTool('sticky');
+      drag([100, 100], [100, 100]);
+      engine.finishEditing();
+      expect(last()).toMatchObject({ fill: mat.fills.sticky, lookFill: mat.fills.sticky });
+      expect(last()).not.toHaveProperty('lookStroke');
+    });
+
+    test('without a look, new elements are as before, and a chosen color says so', () => {
+      const { drag, engine, last } = setup([]);
+      engine.setTool('rectangle');
+      drag([100, 100], [200, 200]);
+      const { id, z, x, y } = last() as RectangleElement;
+      expect(last()).toStrictEqual({
+        ...{ id, z, x, y, type: 'rectangle', width: 100, height: 100, rotation: 0 },
+        ...DEFAULT_STYLES.rectangle,
+      });
+      // The same color as the default.
+      engine.setStyle({ fill });
+      expect(last()).toMatchObject({ fill, lookFill: null });
+      expect(last()).not.toHaveProperty('lookStroke');
+      engine.setTool('rectangle');
+      drag([300, 300], [400, 400]);
+      expect(last()).toMatchObject({ fill, lookFill: null });
+      engine.changeSettings(mat.settings);
+      expect(last()).toMatchObject({ fill, lookFill: null, stroke: mat.ink, lookStroke: mat.ink });
+    });
+
+    test('the thickness is of the look, and a tool keeps its level', () => {
+      const { board, engine } = setup(old);
+      engine.setTool('arrow');
+      engine.setThickness(2);
+      expect(styles(engine).arrow.strokeWidth).toBe(8);
+      engine.changeSettings(mat.settings);
+      expect(styles(engine).arrow.strokeWidth).toBe(8.8);
+      engine.select(['left']);
+      engine.setTool('select');
+      engine.select(['left']);
+      engine.setThickness(1);
+      expect(board.elements.get('left')).toMatchObject({ strokeWidth: 4.4 });
+    });
+
+    test('tools follow the look of someone else and the one of a board that opens', () => {
+      const { board, engine, other } = setup(old);
+      engine.setTool('ellipse');
+      engine.setStyle({ stroke: '#ff0000' });
+      other((theirs) => theirs.changeSettings(mat.settings));
+      expect(styles(engine).rectangle).toMatchObject(inMat);
+      expect(styles(engine).ellipse).toMatchObject({
+        fill: mat.fills.ellipse,
+        stroke: '#ff0000',
+        lookStroke: null,
+      });
+      // Only the tools. The elements are for the one who chose the look.
+      expect([...board.elements.values()]).toEqual(old);
+      expect(board.canUndo).toBe(false);
+
+      const layers = {
+        root: document.createElement('div'),
+        scene: document.createElement('canvas'),
+        overlay: document.createElement('canvas'),
+      };
+      const opened = new CanvasEngine(board, layers);
+      onTestFinished(() => opened.destroy());
+      expect(styles(opened).rectangle).toMatchObject({ ...inMat, strokeWidth: 2.2 });
+    });
+
+    test('a look that arrives during a drag keeps its colors when the drag ends', async () => {
+      const { board, context, engine, other, send } = setup(old);
+      const look = (theirs: BoardDocument) =>
+        theirs.changeSettings(
+          mat.settings,
+          old.map((each) => ({ ...each, ...inMat })),
+        );
+      send('pointerdown', 400, 300);
+      send('pointermove', 460, 320, { ctrlKey: true });
+      await nextFrame();
+      other(look);
+      context.rect.mockClear();
+      await nextFrame();
+      expect(context.rect).toHaveBeenCalledWith(5_060, 20, 100, 100);
+      send('pointerup', 460, 320, { ctrlKey: true });
+      expect(board.elements.get('middle')).toEqual({ ...old[1], ...inMat, x: 5_060, y: 20 });
+      engine.undo();
+      expect(board.elements.get('middle')).toEqual({ ...old[1], ...inMat });
+    });
+
+    test('a look of my own that waited for its font does not end a drag either', async () => {
+      const { board, engine, send } = setup(old);
+      engine.changeSettings(chalk.settings);
+      send('pointerdown', 400, 300);
+      send('pointermove', 460, 320, { ctrlKey: true });
+      await fontLoaded();
+      expect(board.settings.look).toBe('chalk');
+      send('pointerup', 460, 320, { ctrlKey: true });
+      expect(board.elements.get('middle')).toMatchObject({ x: 5_060, y: 20, stroke: chalk.ink });
+    });
+
+    test('a look that arrives while I type in a note keeps its color and my text', () => {
+      const note = { ...sticky, fill: DEFAULT_STYLES.sticky.fill };
+      const { board, engine, other } = setup([note]);
+      const colors = { fill: mat.fills.sticky, lookFill: mat.fills.sticky };
+      engine.selectAll();
+      engine.editSelection();
+      engine.updateText('Mine');
+      other((theirs) => theirs.changeSettings(mat.settings, [{ ...note, ...colors }]));
+      expect(engine.store.getState().editing).toMatchObject(colors);
+      engine.finishEditing();
+      expect(board.elements.get('sticky')).toMatchObject({ ...colors, text: 'Mine' });
+    });
+
+    test('copies keep the colors and the marks, and the next look changes the defaults', () => {
+      const { board, engine } = setup([]);
+      engine.changeSettings(studio.settings);
+      const chosen = { ...square('b', 200), ...inMat, fill: '#ff0000', lookFill: null };
+      engine.paste([{ ...square('a', 0), ...inMat }, chosen]);
+      const [a, b] = board.elements.values();
+      expect(a).toMatchObject(inMat);
+      expect(b).toMatchObject({ fill: '#ff0000', lookFill: null, lookStroke: mat.ink });
+      engine.duplicateSelection();
+      expect([...board.elements.values()].slice(2)).toMatchObject([
+        { ...inMat },
+        { fill: '#ff0000', lookFill: null },
+      ]);
+      engine.changeSettings(studio.settings);
+      const [first, second] = board.elements.values();
+      expect(first).toMatchObject(inStudio);
+      expect(second).toMatchObject({ fill: '#ff0000', lookFill: null, stroke: studio.ink });
     });
   });
 

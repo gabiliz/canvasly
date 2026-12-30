@@ -3,7 +3,7 @@ import { Text } from '@gabiliz/forge-react';
 import { Button } from '@gabiliz/forge-react/button';
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Link, Navigate, useLocation, useParams } from 'react-router';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import { hasCode } from '../api/client.ts';
 import { boardQuery, meQuery, reloadUser } from '../api/queries.ts';
 import { CollaborativeBoard } from '../collab/collaborative-board.tsx';
@@ -14,6 +14,11 @@ import { BoardBar } from './board-bar.tsx';
 import { LoadFailedPage, Loading, MessagePage } from './page.tsx';
 import { loginPath } from './return-path.ts';
 import { ShareDialog } from './share-dialog.tsx';
+
+/** What the page that created a board says when it opens it. */
+export interface BoardPageState {
+  readonly created: true;
+}
 
 export function BoardPage() {
   const { id = '' } = useParams();
@@ -29,6 +34,7 @@ interface Opened {
 
 function BoardById({ id }: { id: string }) {
   const location = useLocation();
+  const isNew = useJustCreated();
   const { data: user, ...me } = useQuery(meQuery);
   const { data: board, ...loaded } = useQuery({ ...boardQuery(id), enabled: Boolean(user) });
   /**
@@ -53,6 +59,7 @@ function BoardById({ id }: { id: string }) {
       <OpenBoard
         key={discards}
         {...opened}
+        isNew={isNew}
         onUnsentChange={(unsent) => setKept(unsent ? opened : null)}
         onDiscard={async () => {
           await deleteCopy({ userId: opened.user.id, boardId: opened.board.id });
@@ -77,6 +84,21 @@ function BoardById({ id }: { id: string }) {
       />
     );
   return <Loading>Loading the board…</Loading>;
+}
+
+/**
+ * Whether this is the first time that the board opens, by who created it. The browser keeps the state
+ * of a page when it loads again or comes back, so it is taken away at once.
+ */
+function useJustCreated(): boolean {
+  const { state, pathname, search, hash } = useLocation();
+  const navigate = useNavigate();
+  const created = (state as Partial<BoardPageState> | null)?.created === true;
+  const [isNew] = useState(created);
+  useEffect(() => {
+    if (created) void navigate({ pathname, search, hash }, { replace: true, state: null });
+  }, [created, navigate, pathname, search, hash]);
+  return isNew;
 }
 
 /**
@@ -119,11 +141,12 @@ function BoardNotFound() {
 }
 
 interface OpenBoardProps extends Opened {
+  readonly isNew: boolean;
   readonly onUnsentChange: (unsent: boolean) => void;
   readonly onDiscard: () => void;
 }
 
-function OpenBoard({ user, board, refusal, onUnsentChange, onDiscard }: OpenBoardProps) {
+function OpenBoard({ user, board, refusal, isNew, onUnsentChange, onDiscard }: OpenBoardProps) {
   const client = useQueryClient();
   const { id, title, role } = board;
   return (
@@ -137,6 +160,7 @@ function OpenBoard({ user, board, refusal, onUnsentChange, onDiscard }: OpenBoar
           user={user}
           checkAccess={() => checkAccess(client, user, board)}
           refusal={refusal}
+          isNew={isNew}
           onUnsentChange={onUnsentChange}
           onDiscard={onDiscard}
           share={role === 'owner' && <ShareDialog boardId={id} />}

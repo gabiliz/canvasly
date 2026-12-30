@@ -19,13 +19,22 @@ const textColor = z.union([color, z.literal('auto')]).optional();
 
 export const pointSchema = z.object({ x: coordinate, y: coordinate }).readonly();
 
-const id = z.string().min(1).max(64);
-
 /**
  * An option that boards from before it do not have. One that only a newer version knows counts as
  * missing, because an element that is not valid would not show at all.
  */
 const option = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
+
+/**
+ * The color that the look of the board gave. While it is the same as the color of the element, nobody
+ * chose that color, and another look can change it. `null` is a color that someone chose.
+ */
+const fromLook = {
+  lookFill: option(fill.nullable()),
+  lookStroke: option(color.nullable()),
+};
+
+const id = z.string().min(1).max(64);
 
 const base = {
   id,
@@ -57,12 +66,13 @@ export const rectangleSchema = z
     shape: option(z.enum(['box', 'diamond'])),
     fill,
     stroke: color,
+    ...fromLook,
     ...line,
   })
   .readonly();
 
 export const ellipseSchema = z
-  .object({ ...box, type: z.literal('ellipse'), fill, stroke: color, ...line })
+  .object({ ...box, type: z.literal('ellipse'), fill, stroke: color, ...fromLook, ...line })
   .readonly();
 
 export const stickySchema = z
@@ -70,6 +80,7 @@ export const stickySchema = z
     ...box,
     type: z.literal('sticky'),
     fill: color,
+    lookFill: fromLook.lookFill,
     text,
     color: textColor,
     fontSize: option(z.number().positive().max(10_000)),
@@ -91,6 +102,7 @@ export const freehandSchema = z
     ...box,
     type: z.literal('freehand'),
     stroke: color,
+    lookStroke: fromLook.lookStroke,
     strokeWidth: line.strokeWidth,
     /** A highlighter has an even width and lets what is under it show. */
     brush: z.enum(['pen', 'highlighter']).optional(),
@@ -111,6 +123,7 @@ export const arrowSchema = z
     startBinding: z.string().nullable(),
     endBinding: z.string().nullable(),
     stroke: color,
+    lookStroke: fromLook.lookStroke,
     ...line,
     /** Missing is `none` at the start and `arrow` at the end. A line has `none` at both. */
     startHead: head,

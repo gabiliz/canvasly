@@ -68,11 +68,3 @@ export const GRID_COLORS = [
   swatch('#16a34a', 'Green'),
   swatch('#dc2626', 'Red'),
 ];
-
-/** Whole looks for the board, in one click. */
-export const BACKGROUNDS = [
-  { label: 'Plain', settings: { background: 'auto', gridColor: 'auto', grid: false } },
-  { label: 'Cutting mat', settings: { background: '#0f6659', gridColor: '#ffffff', grid: true } },
-  { label: 'Graph paper', settings: { background: '#ffffff', gridColor: '#2563eb', grid: true } },
-  { label: 'Chalkboard', settings: { background: '#14532d', gridColor: 'auto', grid: false } },
-] as const;
