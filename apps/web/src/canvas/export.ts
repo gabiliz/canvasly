@@ -1,9 +1,17 @@
 import type { CanvasElement } from '@canvasly/shared';
 import { createStore } from 'zustand/vanilla';
 import { releaseBindings } from './bindings.ts';
+import {
+  BOARD_FILE_EXTENSION,
+  BoardFileError,
+  opensAgain,
+  readBoardFile,
+  serializeBoard,
+} from './board-file.ts';
 import { MIN_ZOOM } from './camera.ts';
 import { CODE_LINE_HEIGHT, codeFont, prepareCode } from './code.ts';
 import { boardText } from './colors.ts';
+import { countElements } from './element-labels.ts';
 import { elementBounds } from './elements.ts';
 import type { CanvasEngine } from './engine.ts';
 import { toSvg } from './export-svg.ts';
@@ -38,13 +46,21 @@ const TOO_LARGE = {
   svg: 'This is too large to export. Select a smaller part and try again.',
 };
 
-/** Why the last export or copy gave no image, for `ImageNotice`. */
-export const imageFailure = createStore<string | null>(() => null);
+/** What went wrong with the last export, copy, save or opening of a file, for `BoardNotice`. */
+export const boardNotice = createStore<string | null>(() => null);
 /** Whether the last copy worked. */
 export const imageCopied = createStore<boolean>(() => false);
 
 export const COPIED_MESSAGE = 'Image copied';
+/** How many elements the last opened file added. */
+export const boardOpened = createStore<number | null>(() => null);
+/** How many times someone asked to open a file. The command only has the engine, so it says it here. */
+export const fileRequests = createStore<number>(() => 0);
 
+export const requestFile = (): void => fileRequests.setState((count) => count + 1, true);
+
+const TOO_LARGE_TO_OPEN =
+  'Saved the board, but the file is too large to open again. To copy the board, select and paste it in parts.';
 const UNSUPPORTED = 'This browser cannot copy images. Use Export as PNG instead.';
 const REFUSED = 'The browser did not allow it. Try again, or use Export as PNG.';
 const UNEXPECTED = 'Something went wrong in the browser. Try again, or select a smaller part.';
@@ -62,7 +78,51 @@ export async function exportBoard(engine: CanvasEngine, format: ExportFormat): P
     const name = fileName(document.title, format);
     download(await createImage(engine, elements, format), name);
   } catch (error) {
-    imageFailure.setState(`Could not export the board. ${reasonOf(error)}`, true);
+    boardNotice.setState(`Could not export the board. ${reasonOf(error)}`, true);
+  }
+}
+
+/** Downloads the whole board as it is saved, in a file that can be opened again. */
+export function saveBoard(engine: CanvasEngine): void {
+  forgetOutcome();
+  try {
+    const { settings } = engine.store.getState();
+    const elements = [...engine.savedElements.values()];
+    const file = new Blob([serializeBoard(elements, settings)], { type: 'application/json' });
+    download(file, fileName(document.title, BOARD_FILE_EXTENSION));
+    // Now, and not on the day that someone needs the file.
+    if (!opensAgain(file, { elements, settings })) boardNotice.setState(TOO_LARGE_TO_OPEN, true);
+  } catch {
+    boardNotice.setState('Could not save the board. Something went wrong in the browser.', true);
+  }
+}
+
+/**
+ * Adds what a saved file has to the board. `signal` is aborted when the board is gone, because
+ * reading takes a while.
+ */
+export async function openBoard(
+  engine: CanvasEngine,
+  file: Blob,
+  signal: AbortSignal,
+): Promise<void> {
+  forgetOutcome();
+  const fail = (reason: string) => boardNotice.setState(`Could not open the file. ${reason}`, true);
+  try {
+    const { elements, settings, leftOut } = await readBoardFile(file);
+    if (signal.aborted || engine.store.getState().readOnly) return;
+    engine.importBoard(elements, settings);
+    boardOpened.setState(elements.length, true);
+    if (leftOut > 0) {
+      const are = leftOut === 1 ? 'is' : 'are';
+      boardNotice.setState(
+        `Opened the file, but left out ${countElements(leftOut)} that ${are} not valid.`,
+        true,
+      );
+    }
+  } catch (error) {
+    if (signal.aborted) return;
+    fail(error instanceof BoardFileError ? error.message : 'Something went wrong in the browser.');
   }
 }
 
@@ -73,7 +133,7 @@ export async function exportBoard(engine: CanvasEngine, format: ExportFormat): P
 export async function copyImage(engine: CanvasEngine): Promise<void> {
   forgetOutcome();
   const fail = (reason: string) =>
-    imageFailure.setState(`Could not copy the image. ${reason}`, true);
+    boardNotice.setState(`Could not copy the image. ${reason}`, true);
   const elements = chosenElements(engine);
   if (elements.length === 0) return;
   // Pages without https have no clipboard.
@@ -103,7 +163,8 @@ export async function copyImage(engine: CanvasEngine): Promise<void> {
 }
 
 function forgetOutcome(): void {
-  imageFailure.setState(null, true);
+  boardNotice.setState(null, true);
+  boardOpened.setState(null, true);
   imageCopied.setState(false, true);
 }
 
@@ -265,14 +326,14 @@ function drawAt(
 const MAX_NAME_LENGTH = 60;
 
 /** Without what file systems forbid, or what could hide the real extension. */
-export function fileName(title: string, format: ExportFormat): string {
+export function fileName(title: string, extension: string): string {
   const safe = title
     .replace(/[\p{Cc}\p{Cs}\p{Bidi_Control}]/gu, '')
     .replace(/[\\/:*?"<>|]/g, '-')
     // Leading dots hide a file, and Windows drops the ones at the end.
     .replace(/^[\s.]+/, '');
   const short = [...safe].slice(0, MAX_NAME_LENGTH).join('');
-  return `${short.replace(/[\s.]+$/, '') || 'board'}.${format}`;
+  return `${short.replace(/[\s.]+$/, '') || 'board'}.${extension}`;
 }
 
 function download(file: Blob, name: string): void {

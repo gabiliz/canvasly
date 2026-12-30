@@ -5,7 +5,7 @@ import type { DocumentChange } from './document.ts';
 import { countElements, describeElement } from './element-labels.ts';
 import { shapeBounds } from './elements.ts';
 import type { BoardState, CanvasEngine, ChangeCause } from './engine.ts';
-import { COPIED_MESSAGE, imageCopied } from './export.ts';
+import { boardOpened, COPIED_MESSAGE, imageCopied } from './export.ts';
 import { unionBounds } from './geometry.ts';
 import { TOOL_COMMANDS } from './tool-commands.ts';
 
@@ -86,6 +86,8 @@ function announceChanges(engine: CanvasEngine, say: (text: string) => void): () 
     // A browser does not show that it copied something.
     imageCopied.subscribe((copied) => copied && say(COPIED_MESSAGE)),
     engine.onElementsChange(onChange),
+    // After the change that it made, which says less when it is only one element.
+    boardOpened.subscribe((added) => added !== null && say(`${countElements(added)} added`)),
     engine.store.subscribe((state, before) => {
       if (state.tool !== before.tool && state.tool !== 'select') say(describeTool(state));
       if (state.lockedTries !== before.lockedTries)

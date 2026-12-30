@@ -7,8 +7,8 @@ import { CanvasView } from './canvas-view.tsx';
 import { COMMANDS, isEnabled } from './commands.ts';
 import { BoardDocument } from './document.ts';
 import { CanvasEngine } from './engine.ts';
-import { copyImage, exportBoard, imageCopied, imageFailure } from './export.ts';
-import { COPIED_DURATION, ImageNotice } from './export-notice.tsx';
+import { boardNotice, copyImage, exportBoard, imageCopied } from './export.ts';
+import { BoardNotice, COPIED_DURATION } from './export-notice.tsx';
 
 /** What was put on the clipboard. */
 let copied: Promise<Blob>[];
@@ -43,7 +43,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  imageFailure.setState(null, true);
+  boardNotice.setState(null, true);
   imageCopied.setState(false, true);
   Reflect.deleteProperty(navigator, 'clipboard');
   vi.useRealTimers();
@@ -75,7 +75,7 @@ test('asks for the clipboard during the click, with a promise of the image', asy
   expect(copied[0]).toBeInstanceOf(Promise);
   await done;
   expect((await copied[0])?.type).toBe('image/png');
-  expect(imageFailure.getState()).toBeNull();
+  expect(boardNotice.getState()).toBeNull();
   expect(imageCopied.getState()).toBe(true);
 });
 
@@ -137,8 +137,8 @@ describe('says why there is no copy', () => {
   ])('%s', async (_, arrange, reason) => {
     arrange();
     await copyImage(open());
-    expect(imageFailure.getState()).toMatch(/^Could not copy the image\./);
-    expect(imageFailure.getState()).toMatch(reason);
+    expect(boardNotice.getState()).toMatch(/^Could not copy the image\./);
+    expect(boardNotice.getState()).toMatch(reason);
     expect(imageCopied.getState()).toBe(false);
   });
 
@@ -149,14 +149,14 @@ describe('says why there is no copy', () => {
       });
     });
     await copyImage(open([rectangle, { ...rectangle, id: 'far', x: 1e9 }]));
-    expect(imageFailure.getState()).toMatch(/too large for a PNG/);
+    expect(boardNotice.getState()).toMatch(/too large for a PNG/);
   });
 });
 
 test('the notice says that it was copied, for a while, and then why it was not', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const engine = open();
-  render(<ImageNotice onDismiss={() => {}} />);
+  render(<BoardNotice onDismiss={() => {}} />);
   await act(() => copyImage(engine));
   expect(screen.getByText('Image copied')).toBeDefined();
   act(() => {
