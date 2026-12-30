@@ -1356,7 +1356,7 @@ describe('erasing', () => {
 
   test('a locked element stays, also in a group that goes away', async () => {
     const one = { groupId: 'one' };
-    const { drag, ids, opacity, press, send } = erasing([
+    const { drag, engine, ids, opacity, press, send } = erasing([
       box('a', 100, one),
       box('b', 200, { ...one, locked: true }),
       box('c', 300, one),
@@ -1369,6 +1369,12 @@ describe('erasing', () => {
     expect(['a', 'b', 'c'].map(opacity)).toEqual([0.25, 1, 0.25]);
     send('pointerup', 125, 160);
     expect(ids()).toEqual(['b', 'd']);
+    engine.undo();
+    // Touching the locked one leaves its group alone too.
+    await press([225, 90], [225, 160]);
+    expect(['a', 'b', 'c'].map(opacity)).toEqual([1, 1, 1]);
+    send('pointerup', 225, 160);
+    expect(ids()).toEqual(['a', 'b', 'c', 'd']);
     drag([90, 125], [500, 125]);
     expect(ids()).toEqual(['b', 'd']);
   });

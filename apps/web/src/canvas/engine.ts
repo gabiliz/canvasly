@@ -906,6 +906,8 @@ export class CanvasEngine {
       const to = path[session.swept] as Point;
       const from = path[session.swept - 1] ?? to;
       for (const touched of touchedBy(this.#scene, from, to, tolerance)) {
+        // Taking only the rest of its group would look like a mistake: what was touched does not fade.
+        if (this.#document.elements.get(touched)?.locked) continue;
         for (const id of this.#scene.groupOf(touched)) {
           if (session.erased.has(id) || this.#document.elements.get(id)?.locked) continue;
           session.erased.add(id);
