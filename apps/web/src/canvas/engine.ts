@@ -1517,7 +1517,11 @@ export class CanvasEngine {
   #onPointerDown(event: PointerEvent): void {
     if (event.pointerType === 'touch') {
       if (this.#putFinger(event)) return;
-    } else if (this.#fingers.count > 0) return;
+    } else if (this.#fingers.count > 0) {
+      if (event.pointerType !== 'pen') return;
+      // The palm of the hand often rests on the screen before the pen does.
+      this.#forgetFingers();
+    }
     const pan = event.button === 1 || (event.button === 0 && this.#spaceHeld);
     if ((event.button !== 0 && !pan) || this.#activePointer !== null) return;
     // Stops the autoscroll of the middle button on Windows.

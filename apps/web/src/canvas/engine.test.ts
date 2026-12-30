@@ -1985,6 +1985,30 @@ describe('two fingers', () => {
     expect(stroke()).toBe(1);
   });
 
+  test.each([1, 2])('a pen draws when %d points of the palm were there before', async (count) => {
+    const { board, camera, engine, last, lift, put, send, slide, stroke } = touching();
+    const pen = { pointerId: 20, pointerType: 'pen' };
+    engine.setTool('freehand');
+    for (let id = 1; id <= count; id++) put(id, 400 + id * 60, 500, { isPrimary: id === 1 });
+    slide(1, 440, 510);
+    await nextFrame();
+    const before = camera();
+    send('pointerdown', 100, 100, pen);
+    send('pointermove', 150, 150, pen);
+    slide(count, 700, 550);
+    await nextFrame();
+    lift(count, 700, 550);
+    expect(engine.pointer).toEqual(screenToWorld(before, { x: 150, y: 150 }));
+    send('pointermove', 200, 100, pen);
+    send('pointerup', 200, 100, pen);
+    lift(1);
+    expect(camera()).toBe(before);
+    expect(board.elements.size).toBe(4);
+    const start = screenToWorld(before, { x: 100, y: 100 });
+    expect(last()).toMatchObject({ type: 'freehand', x: expect.closeTo(start.x) });
+    expect(stroke()).toBe(1);
+  });
+
   test('a mouse and a finger are not a pinch, in any order', async () => {
     const { board, camera, lift, put, send, slide } = touching();
     const mouse = { pointerId: 20, pointerType: 'mouse' };
@@ -2005,18 +2029,17 @@ describe('two fingers', () => {
     expect(board.elements.get('middle')).toMatchObject({ x: 5_060, y: 20 });
   });
 
-  test('a mouse or a pen does not draw during a pinch', async () => {
+  test('a mouse does not draw during a pinch', async () => {
     const { board, camera, engine, lift, put, send, slide } = touching();
     engine.setTool('freehand');
     put(1, 300, 300);
     put(2, 400, 300);
     const middle = engine.pointer;
-    for (const pointerType of ['mouse', 'pen']) {
-      send('pointerdown', 100, 100, { pointerId: 20, pointerType });
-      expect(engine.pointer).toBe(middle);
-      send('pointermove', 200, 200, { pointerId: 20, pointerType });
-      send('pointerup', 200, 200, { pointerId: 20, pointerType });
-    }
+    const mouse = { pointerId: 20, pointerType: 'mouse' };
+    send('pointerdown', 100, 100, mouse);
+    expect(engine.pointer).toBe(middle);
+    send('pointermove', 200, 200, mouse);
+    send('pointerup', 200, 200, mouse);
     slide(2, 500, 300);
     await nextFrame();
     expect(camera().zoom).toBeCloseTo(2);
