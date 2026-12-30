@@ -112,33 +112,40 @@ test('edits made while Postgres is stopped are stored when it is back', async ({
   await expectStored([ana, bruno], boardId, 3);
 });
 
-test('says that the edits are too big instead of trying forever', async ({ arrive }) => {
+test('says that an edit is too big instead of trying forever', async ({ arrive }) => {
   const ana = await (await arrive('Ana', 0)).register();
   await ana.open(await ana.createBoard());
   await ana.page.evaluate(() => {
-    const elements = Array.from({ length: 600 }, (_, index) => ({
-      id: `note-${index}`,
-      type: 'sticky',
-      x: index * 10,
-      y: 0,
-      width: 200,
-      height: 200,
-      rotation: 0,
-      z: index,
-      fill: '#ffee88',
-      text: 'x'.repeat(10_000),
+    // Many elements are sent in parts, but nothing divides the points of one stroke.
+    const points = Array.from({ length: 300_000 }, (_, index) => ({
+      x: (index % 1_000) / 999,
+      y: index / 300_001,
     }));
+    const elements = [
+      {
+        id: 'stroke',
+        type: 'freehand',
+        x: 0,
+        y: 0,
+        width: 400,
+        height: 300,
+        rotation: 0,
+        z: 1,
+        stroke: '#112233',
+        points,
+      },
+    ];
     const clipboardData = new DataTransfer();
     clipboardData.setData('text/plain', JSON.stringify({ type: 'canvasly/elements', elements }));
     document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
   });
   await expect(ana.page.getByText(/^Your last changes are too big to send/)).toBeVisible();
-  await ana.expectElements(600);
+  await ana.expectElements(1);
 
   // They are on disk, so without a way to give them up nobody could use this board here again.
   await ana.page.reload();
   await expect(ana.page.getByText(/^Your last changes are too big to send/)).toBeVisible();
-  await ana.expectElements(600);
+  await ana.expectElements(1);
   await ana.page.getByRole('button', { name: 'Discard my last changes' }).click();
   await ana.expectStatus('Connected');
   await ana.expectElements(0);
