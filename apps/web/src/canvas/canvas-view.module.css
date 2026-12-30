@@ -78,6 +78,16 @@
   pointer-events: none;
 }
 
+/*
+ * With more room, all of the tools fit. The title of the board, in `pages.module.css`, leaves this
+ * much free.
+ */
+@media (min-width: 70rem) {
+  .rail {
+    inset-inline: max(14rem, 50% - 17.5rem);
+  }
+}
+
 .toolbar {
   gap: var(--forge-space-1);
   pointer-events: auto;
