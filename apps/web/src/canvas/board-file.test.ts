@@ -1,6 +1,6 @@
 import { type CanvasElement, MAX_MESSAGE_BYTES } from '@canvasly/shared';
 import { expect, test, vi } from 'vitest';
-import { arrow, elbow, ellipse, rectangle, sticky, text } from '../test-elements.ts';
+import { arrow, elbow, ellipse, frame, rectangle, sticky, text } from '../test-elements.ts';
 import {
   BoardFileError,
   MAX_FILE_BYTES,
@@ -119,4 +119,26 @@ test('right angles are in the file, and one that only a newer version knows is n
   expect(newer.leftOut).toBe(0);
   const { route: _route, ...rest } = bent;
   expect(newer.elements).toEqual([rest]);
+});
+
+test('frames are in the file with their names, and so is who is in them', async () => {
+  const elements: CanvasElement[] = [
+    frame,
+    { ...frame, id: 'unnamed', name: undefined, z: 1 },
+    { ...rectangle, z: 2, frameId: 'frame' },
+    { ...text, z: 3, frameId: null },
+  ];
+  const { elements: read, leftOut } = await readBoardFile(
+    new Blob([serializeBoard(elements, settings)]),
+  );
+  expect(read).toEqual(JSON.parse(JSON.stringify(elements)));
+  expect(leftOut).toBe(0);
+});
+
+test('a frame in a frame or in a group is only a frame', async () => {
+  const { elements } = await readBoardFile(
+    boardFile([{ ...frame, frameId: 'other', groupId: 'g', name: 7 }]),
+  );
+  const { name: _, ...unnamed } = frame;
+  expect(elements).toEqual([unnamed]);
 });

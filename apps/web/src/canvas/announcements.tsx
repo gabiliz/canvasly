@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import type { ArrangeAction } from './arrange.ts';
 import { ADD_IN_MIDDLE, canAddInMiddle, shortcutLabel, UNLOCK } from './commands.ts';
 import type { DocumentChange } from './document.ts';
-import { countElements, describeElement } from './element-labels.ts';
-import { shapeBounds, textOf } from './elements.ts';
+import { countElements, describeElement, nameWithText } from './element-labels.ts';
+import { type FrameElement, isFrame, shapeBounds, textOf } from './elements.ts';
 import type { BoardState, CanvasEngine, ChangeCause } from './engine.ts';
 import { boardOpened, COPIED_MESSAGE, imageCopied } from './export.ts';
+import { frameOf } from './frames.ts';
 import { unionBounds } from './geometry.ts';
 import { TOOL_COMMANDS } from './tool-commands.ts';
 
@@ -30,7 +31,12 @@ export function Announcements({ engine }: { engine: CanvasEngine }) {
 function announceChanges(engine: CanvasEngine, say: (text: string) => void): () => void {
   /** To know what is new, and whose text changed. Moves by someone else are not told. */
   const texts = new Map<string, string>();
-  for (const [id, element] of engine.savedElements) texts.set(id, textOf(element));
+  /** To say the name of one that is gone. */
+  const frames = new Map<string, FrameElement>();
+  for (const [id, element] of engine.savedElements) {
+    texts.set(id, textOf(element));
+    if (isFrame(element)) frames.set(id, element);
+  }
   const others = new Tally();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -43,15 +49,27 @@ function announceChanges(engine: CanvasEngine, say: (text: string) => void): () 
 
   const onChange = (change: DocumentChange, cause: ChangeCause) => {
     const tally = cause === 'someoneElse' ? others : new Tally();
+    const [gone] = change.removed;
+    const removedFrame = gone && change.removed.length === 1 ? frames.get(gone) : undefined;
+    const removed = removedFrame
+      ? nameWithText(removedFrame)
+      : countElements(change.removed.length);
+    const added = change.changed.filter(({ id }) => !texts.has(id));
+    const renamed = change.changed.find(
+      (element) =>
+        isFrame(element) && texts.has(element.id) && texts.get(element.id) !== textOf(element),
+    );
     for (const id of change.removed) {
       tally.remove(id);
       texts.delete(id);
+      frames.delete(id);
     }
     for (const element of change.changed) {
       const [before, text] = [texts.get(element.id), textOf(element)];
       if (before === undefined) tally.add(element.id);
       else if (cause !== 'someoneElse' || before !== text) tally.change(element.id);
       texts.set(element.id, text);
+      if (isFrame(element)) frames.set(element.id, element);
     }
     switch (cause) {
       case 'someoneElse':
@@ -64,17 +82,20 @@ function announceChanges(engine: CanvasEngine, say: (text: string) => void): () 
         say(`Redone: ${tally}`);
         break;
       case 'move':
-        say(describeMove(change));
+        say(describeMove(change, engine));
         break;
       case 'erase':
-        say(`${countElements(change.removed.length)} erased`);
+        say(`${removed} erased`);
         break;
       case 'edit': {
-        const [element, ...rest] = change.changed;
-        if (change.removed.length > 0) say(`${countElements(change.removed.length)} deleted`);
-        else if (element && rest.length === 0 && tally.hasAdded)
-          say(`${describeElement(element, engine.savedElements)} added`);
+        const [element, ...rest] = added;
+        // A new frame also changes the elements that are in it now.
+        const isAlone =
+          rest.length === 0 && (change.changed.length === 1 || element?.type === 'frame');
+        if (change.removed.length > 0) say(`${removed} deleted`);
+        else if (element && isAlone) say(`${describeElement(element, engine.savedElements)} added`);
         else if (tally.hasAdded) say(tally.toString());
+        else if (renamed) say(`Frame renamed to “${textOf(renamed)}”`);
         break;
       }
       default:
@@ -145,7 +166,13 @@ class Tally {
   }
 }
 
-function describeMove({ changed }: DocumentChange): string {
+function describeMove({ changed: all }: DocumentChange, { savedElements }: CanvasEngine): string {
+  const frames = new Set(all.filter(isFrame).map(({ id }) => id));
+  // The content of a frame goes with it, and is not what the person moved.
+  const changed = all.filter((element) => {
+    const frame = frames.size > 0 ? frameOf(element, (id) => savedElements.get(id)) : null;
+    return !frame || !frames.has(frame.id);
+  });
   const bounds = unionBounds(changed.map(shapeBounds));
   if (!bounds) return '';
   const what = changed.length === 1 ? 'Moved' : `${countElements(changed.length)} moved`;

@@ -4,6 +4,7 @@
  * no, also works with a tab from before the looks: it changes the color and knows of nothing else.
  */
 import type { CanvasElement, LookName } from '@canvasly/shared';
+import { isFrame } from './elements.ts';
 import { LOOKS } from './looks.ts';
 import type { ShapeTool } from './machine.ts';
 import {
@@ -76,6 +77,7 @@ function changesFor(tool: ShapeTool, own: MarkedColors, look: LookName): MarkedC
 
 /** The properties of the colors that nobody chose. */
 export function defaultColorKeys(element: CanvasElement): readonly string[] {
+  if (isFrame(element)) return [];
   const own = element as MarkedColors;
   const old = colorsOf(toolOf(element), undefined);
   return KEYS.flatMap(([key, markKey]) =>
@@ -83,8 +85,12 @@ export function defaultColorKeys(element: CanvasElement): readonly string[] {
   );
 }
 
-/** The element in the colors of the look, or the same object when there is nothing to change. */
+/**
+ * The element in the colors of the look, or the same object when there is nothing to change. A frame
+ * has no colors of its own: it is drawn with the ink of the board.
+ */
 export function withLook(element: CanvasElement, look: LookName): CanvasElement {
+  if (isFrame(element)) return element;
   const changes = changesFor(toolOf(element), element as MarkedColors, look);
   return changes ? ({ ...element, ...changes } as CanvasElement) : element;
 }

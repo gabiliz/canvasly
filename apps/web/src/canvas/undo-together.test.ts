@@ -6,7 +6,7 @@ import {
 } from '@canvasly/shared';
 import { describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
-import { arrow, elbow, rectangle, sticky } from '../test-elements.ts';
+import { arrow, elbow, frame, rectangle, sticky } from '../test-elements.ts';
 import { BoardDocument } from './document.ts';
 import { textOf } from './elements.ts';
 import { seededRandom } from './shapes.ts';
@@ -17,6 +17,7 @@ import { isSizedByText, withText } from './text.ts';
 
 const PROPERTIES = Object.keys(rectangle);
 const ARROW_PROPERTIES = Object.keys(arrow);
+const FRAME_PROPERTIES = Object.keys(frame);
 
 interface Person {
   readonly doc: Y.Doc;
@@ -54,12 +55,15 @@ const move = ({ board }: Person, x: number) => {
   if (element?.type === 'rectangle') board.change([{ ...element, x }]);
 };
 
+const propertiesOf = (type: unknown) => {
+  if (type === 'frame') return FRAME_PROPERTIES;
+  return type === 'arrow' ? ARROW_PROPERTIES : PROPERTIES;
+};
+
 /** The properties that each element should have and does not. */
 function missing({ doc }: Person): string[] {
   return [...doc.getMap<Y.Map<unknown>>('elements').values()].flatMap((element) =>
-    (element.get('type') === 'arrow' ? ARROW_PROPERTIES : PROPERTIES).filter(
-      (key) => key !== 'stroke' && !element.has(key),
-    ),
+    propertiesOf(element.get('type')).filter((key) => key !== 'stroke' && !element.has(key)),
   );
 }
 
@@ -424,10 +428,12 @@ test.each([
   ['with shapes', [rectangle, { ...sticky, z: 1 }], 100],
   // With the shapes too, they would seldom do something to the same arrow.
   ['with an arrow', [elbow], 40],
+  ['with a frame', [frame, { ...rectangle, z: 1, frameId: 'frame' }], 40],
 ] as [string, CanvasElement[], number][])(
   'three people do things at random %s, and no element loses a property',
   (_, start, rounds) => {
     const hasArrow = start.includes(elbow);
+    const hasFrame = start.includes(frame);
     // The seeds are fixed, so a failure is always the same one. Without the fix, 7, 11, 34, 72 and 84
     // fail with shapes, and 4, 10, 15, 18, 30, 33 and 38 with an arrow.
     // There are few rounds because the machine that runs the tests on GitHub can be nine times slower.
@@ -483,7 +489,27 @@ test.each([
           () => board.redo(),
           () => send(person, everyone[(index + 1 + pick(2)) % 3] as Person),
         ];
-        const choices = hasArrow ? forArrows : actions;
+        const forFrames = [
+          // As the engine moves a frame: with everything that is in it.
+          () => {
+            const by = pick(50);
+            board.change(
+              elements
+                .filter(({ id, frameId }) => id === 'frame' || frameId === 'frame')
+                .map((each) => ({ ...each, x: (each as { x: number }).x + by }) as CanvasElement),
+            );
+          },
+          () => element?.id !== 'frame' && change({ x: pick(900), frameId: 'frame' }),
+          () => element?.id !== 'frame' && change({ x: pick(900), frameId: null }),
+          () => element?.id === 'frame' && change({ name: `${turn}`, width: 100 + pick(300) }),
+          () => board.change([], ['frame']),
+          () => element && board.change([], [element.id]),
+          () => board.change([{ ...rectangle, id: `${seed}-${turn}`, frameId: 'frame' }]),
+          () => board.undo(),
+          () => board.redo(),
+          () => send(person, everyone[(index + 1 + pick(2)) % 3] as Person),
+        ];
+        const choices = hasFrame ? forFrames : hasArrow ? forArrows : actions;
         choices[pick(choices.length)]?.();
         check();
       }

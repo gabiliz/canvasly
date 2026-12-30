@@ -8,6 +8,7 @@ import {
   isBox,
   isDiamond,
   isElbow,
+  isFrame,
   keepElbow,
   shapeBounds,
 } from './elements.ts';
@@ -19,9 +20,24 @@ import { type Point, rotatePoint } from './geometry.ts';
  */
 const LEAST_SIZE = 1e-6;
 
-/** Arrows attach to shapes and notes. A freehand stroke has no outline to stop at. */
+/**
+ * Arrows attach to shapes and notes. A freehand stroke has no outline to stop at, and a frame would
+ * catch every arrow that is drawn in it.
+ */
 export function canBind(element: CanvasElement): element is BoxElement {
-  return isBox(element) && element.type !== 'freehand';
+  return isBox(element) && element.type !== 'freehand' && !isFrame(element);
+}
+
+/** What the ends of an arrow are attached to, without what is gone. Nothing for other elements. */
+export function attachedTo(
+  element: CanvasElement,
+  get: (id: string) => CanvasElement | undefined,
+): BoxElement[] {
+  if (element.type !== 'arrow') return [];
+  return [element.startBinding, element.endBinding].flatMap((id) => {
+    const target = id === null ? undefined : get(id);
+    return target && canBind(target) ? [target] : [];
+  });
 }
 
 /** Where a line from the element's center towards `target` leaves the element. */

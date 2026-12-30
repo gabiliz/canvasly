@@ -2,7 +2,7 @@ import type { BoardSettings, CanvasElement } from '@canvasly/shared';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { stubCanvas } from '../test-canvas.ts';
-import { arrow, elbow, rectangle, sticky, text } from '../test-elements.ts';
+import { arrow, elbow, frame, rectangle, sticky, text } from '../test-elements.ts';
 import { CanvasView } from './canvas-view.tsx';
 import { COMMANDS, isEnabled } from './commands.ts';
 import { BoardDocument } from './document.ts';
@@ -118,6 +118,42 @@ test('exports only the selection, with its arrows where they are on the board', 
   expect(paths).toHaveLength(1);
   // It stops before the rectangle, and not at the `end` that is stored.
   expect(paths[0]?.getAttribute('d')).toMatch(/^M0 25L296 25M/);
+});
+
+test('a frame alone is exported with all of its content, and nothing else from there', async () => {
+  const engine = open([
+    { ...frame, z: 0 },
+    { ...note('in', 1, 350), frameId: 'frame' },
+    note('over', 2, 100),
+    { ...note('far', 3, 900), frameId: 'frame' },
+  ]);
+  engine.select(['frame']);
+  const svg = await exportedSvg(engine);
+  expect(texts(svg)).toEqual(['Login', 'in']);
+  // The name above, and the note that passes the border.
+  const [x, y, width, height] = (svg.getAttribute('viewBox') ?? '').split(' ').map(Number);
+  expect([x, y].every((edge) => (edge ?? 0) < 0)).toBe(true);
+  expect(y).toBeLessThanOrEqual(-44);
+  expect((x ?? 0) + (width ?? 0)).toBeGreaterThanOrEqual(470);
+  expect((y ?? 0) + (height ?? 0)).toBeGreaterThanOrEqual(320);
+  engine.select(['frame', 'over']);
+  expect(texts(await exportedSvg(engine))).toEqual(['Login', 'in', 'over']);
+});
+
+test('opening a file with frames on a board that has some keeps each content apart', async () => {
+  const elements: CanvasElement[] = [
+    { ...frame, z: 0 },
+    { ...rectangle, z: 1, frameId: 'frame' },
+  ];
+  const file = await savedFile(open(elements));
+  const target = open(elements);
+  await openBoard(target, file, signal);
+  const frames = target.elements.filter(({ type }) => type === 'frame');
+  const boxes = target.elements.filter(({ type }) => type === 'rectangle');
+  expect(frames).toHaveLength(2);
+  expect(boxes.map(({ frameId }) => frameId)).toEqual(frames.map(({ id }) => id));
+  target.undo();
+  expect(target.elements).toHaveLength(2);
 });
 
 test.each([
@@ -253,7 +289,7 @@ async function savedFile(engine: CanvasEngine): Promise<Blob> {
   return file;
 }
 
-/** Without what a copy is given anew: its ids, its place in the order and the id of its group. */
+/** Without what a copy is given anew: its ids, its place in the order and the ids of its group and its frame. */
 function withoutIds(elements: readonly CanvasElement[]) {
   const index = new Map(elements.map((element, position) => [element.id, position]));
   return elements.map((element) => ({
@@ -261,6 +297,7 @@ function withoutIds(elements: readonly CanvasElement[]) {
     id: index.get(element.id),
     z: 0,
     ...(element.groupId && { groupId: 'group' }),
+    ...(element.frameId && { frameId: index.get(element.frameId) }),
     ...(element.type === 'arrow' && {
       startBinding: index.get(element.startBinding ?? ''),
       endBinding: index.get(element.endBinding ?? ''),
@@ -269,10 +306,11 @@ function withoutIds(elements: readonly CanvasElement[]) {
 }
 
 const SAVED: CanvasElement[] = [
+  { ...frame, z: 0 },
   { ...rectangle, z: 1, groupId: 'g', locked: true },
   { ...rectangle, id: 'other', z: 2, x: 300, groupId: 'g' },
   { ...arrow, z: 3, startBinding: 'rectangle', endBinding: 'other' },
-  { ...sticky, z: 4, y: 200 },
+  { ...sticky, z: 4, y: 200, frameId: 'frame' },
   { ...text, z: 5, y: 400, opacity: 0.5 },
 ];
 

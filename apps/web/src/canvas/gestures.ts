@@ -1,8 +1,9 @@
 import type { ArrowElement, CanvasElement, FreehandElement } from '@canvasly/shared';
 import { canBind, releaseBindings } from './bindings.ts';
-import { type Box, boxCenter, isBox, shapeBounds } from './elements.ts';
-import { type Bounds, boundsOfPoints, type Point, unionBounds } from './geometry.ts';
-import type { Gesture, Pointer } from './machine.ts';
+import { type Box, boxCenter, isBox, isFrame, shapeBounds } from './elements.ts';
+import { frameUnder } from './frames.ts';
+import { type Bounds, boundsOfPoints, type Point, type Size, unionBounds } from './geometry.ts';
+import type { Gesture, Pointer, Tool } from './machine.ts';
 import { newArrow } from './new-elements.ts';
 import type { Scene } from './scene.ts';
 import {
@@ -28,6 +29,11 @@ const SNAP_DISTANCE = 6;
 const ROTATION_STEP = Math.PI / 12;
 const SHAPE_SIZE = { width: 140, height: 90 };
 const STICKY_SIZE = { width: 200, height: 200 };
+/** Room for a small flow chart. */
+const FRAME_SIZE = { width: 480, height: 320 };
+
+/** Of what a click makes. The other tools have the size of a shape. */
+const CLICK_SIZES: Partial<Record<Tool, Size>> = { sticky: STICKY_SIZE, frame: FRAME_SIZE };
 
 /** What was true when the gesture started. Every frame starts over from here. */
 export interface GestureContext {
@@ -38,6 +44,16 @@ export interface GestureContext {
    * ends are attached to what is.
    */
   readonly carried: ReadonlySet<string>;
+  /**
+   * The content of the frames that move. The engine moves it, by the distance of its frame. It can be
+   * selected too, and then it moves with the selection.
+   */
+  readonly along: ReadonlySet<string>;
+  /**
+   * Bounds of what can go into a frame while it moves: elements, and groups as one. The box of the
+   * selection is `frame`, which has nothing to do with these.
+   */
+  readonly placed: readonly Bounds[];
   readonly frame: Box | null;
   /** Bounds of the other elements in view, to align with. */
   readonly snapTargets: readonly Bounds[];
@@ -46,6 +62,7 @@ export interface GestureContext {
   readonly scene: Scene;
   /** Identity of the element being drawn. */
   readonly newElement: { readonly id: string; readonly z: number };
+  readonly newFrameName: string;
   readonly styles: ToolStyles;
 }
 
@@ -55,9 +72,11 @@ export interface GestureResult {
   readonly guides: readonly Guide[];
   /** Element that an arrow is about to attach to. */
   readonly bindTarget: string | null;
+  /** Frame that what is dragged would go into. */
+  readonly into: string | null;
 }
 
-const NOTHING: GestureResult = { elements: [], guides: [], bindTarget: null };
+const NOTHING: GestureResult = { elements: [], guides: [], bindTarget: null, into: null };
 
 /** What the elements look like at this point of the gesture. A marquee changes none. */
 export function runGesture(gesture: Gesture, context: GestureContext): GestureResult {
@@ -104,18 +123,22 @@ function snap(
 
 /**
  * An arrow stays attached only to elements that take part in the same change. But when it comes along
- * with others of its group, nobody chose the arrow, so it stays attached to everything.
+ * with others of its group, or with its frame, nobody chose the arrow, so it stays attached to
+ * everything.
  */
-function detached(context: GestureContext, changed: readonly CanvasElement[]): CanvasElement[] {
-  const ids = new Set<string>();
+export function detached(
+  context: Pick<GestureContext, 'elements' | 'along'>,
+  changed: readonly CanvasElement[],
+): CanvasElement[] {
+  const ids = new Set(context.along);
   const groups = new Set<string>();
   for (const element of context.elements) {
     ids.add(element.id);
     if (element.groupId && isBox(element)) groups.add(element.groupId);
   }
-  return changed.map((element) =>
-    element.groupId && groups.has(element.groupId) ? element : releaseBindings(element, ids),
-  );
+  const isKept = ({ id, groupId }: CanvasElement) =>
+    context.along.has(id) || (groupId && groups.has(groupId));
+  return changed.map((element) => (isKept(element) ? element : releaseBindings(element, ids)));
 }
 
 function move(pointer: Pointer, delta: Point, context: GestureContext): GestureResult {
@@ -133,10 +156,21 @@ function move(pointer: Pointer, delta: Point, context: GestureContext): GestureR
     y: [moved.minY, (moved.minY + moved.maxY) / 2, moved.maxY],
   };
   const { dx, dy, guides } = snap(edges, moved, pointer, context);
-  const elements = context.elements.map((element) =>
-    translate(element, delta.x + dx, delta.y + dy),
-  );
-  return { ...NOTHING, elements: detached(context, elements), guides };
+  const by = { x: delta.x + dx, y: delta.y + dy };
+  const elements = context.elements.map((element) => translate(element, by.x, by.y));
+  return { ...NOTHING, elements: detached(context, elements), guides, into: goesInto(by, context) };
+}
+
+/** The first one, because only one element can be outlined. */
+function goesInto(by: Point, { placed, scene }: GestureContext): string | null {
+  if (placed.length === 0) return null;
+  const { frames } = scene;
+  for (const { minX, minY, maxX, maxY } of placed) {
+    const bounds = { minX: minX + by.x, minY: minY + by.y, maxX: maxX + by.x, maxY: maxY + by.y };
+    const frame = frameUnder(bounds, frames);
+    if (frame) return frame.id;
+  }
+  return null;
 }
 
 function resizeSelection(
@@ -176,7 +210,10 @@ function rotate(start: Point, pointer: Pointer, context: GestureContext): Gestur
   let angle = angleTo(pointer.world) - angleTo(start);
   if (pointer.shift)
     angle = Math.round((frame.rotation + angle) / ROTATION_STEP) * ROTATION_STEP - frame.rotation;
-  const rotated = elements.map((element) => rotateAbout(element, pivot, angle));
+  // There is no handle to turn a frame, and nothing else may turn it either.
+  const rotated = elements.map((element) =>
+    isFrame(element) ? element : rotateAbout(element, pivot, angle),
+  );
   return { ...NOTHING, elements: detached(context, rotated) };
 }
 
@@ -266,7 +303,7 @@ function draw(
       const { box, guides } = drawBox(gesture, context);
       return {
         ...NOTHING,
-        elements: [boxElement(tool, { ...newElement, ...box }, styles)],
+        elements: [boxElement(tool, { ...newElement, ...box }, context)],
         guides,
       };
     }
@@ -274,11 +311,13 @@ function draw(
 }
 
 function boxElement(
-  tool: 'rectangle' | 'diamond' | 'ellipse' | 'sticky',
+  tool: 'rectangle' | 'diamond' | 'ellipse' | 'sticky' | 'frame',
   base: Box & GestureContext['newElement'],
-  styles: ToolStyles,
+  { newFrameName, styles }: GestureContext,
 ): CanvasElement {
   switch (tool) {
+    case 'frame':
+      return { ...base, type: 'frame', name: newFrameName };
     case 'sticky':
       return { ...base, type: 'sticky', ...styles.sticky, text: '' };
     case 'diamond':
@@ -294,7 +333,7 @@ function drawBox(
 ): { box: Box; guides: readonly Guide[] } {
   const useGrid = context.grid && !current.mod;
   if (!moved) {
-    const size = tool === 'sticky' ? STICKY_SIZE : SHAPE_SIZE;
+    const size = CLICK_SIZES[tool] ?? SHAPE_SIZE;
     const corner = {
       x: start.world.x - size.width / 2,
       y: start.world.y - size.height / 2,

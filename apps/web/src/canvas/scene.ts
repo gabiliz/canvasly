@@ -2,9 +2,18 @@ import type { CanvasElement } from '@canvasly/shared';
 import RBush from 'rbush';
 import { arrowLabel, boundsWithText } from './arrow-label.ts';
 import { resolveArrow } from './bindings.ts';
-import { boxCenter, hitsElement, isShape, textOf } from './elements.ts';
+import {
+  boxCenter,
+  FRAME_NAME_SIZE,
+  type FrameElement,
+  hitsElement,
+  isFrame,
+  isShape,
+  textOf,
+} from './elements.ts';
+import type { Places } from './frames.ts';
 import { type Bounds, expandBounds, type Point, rotatePoint, unionBounds } from './geometry.ts';
-import { type CenteredText, type MeasureText, shapeText } from './text.ts';
+import { type CenteredText, frameLabel, LINE_HEIGHT, type MeasureText, shapeText } from './text.ts';
 
 interface Entry extends Bounds {
   readonly element: CanvasElement;
@@ -17,7 +26,7 @@ const REBUILD_SHARE = 0.25;
  * What is on screen: the document's elements plus the preview of the current gesture. It keeps a
  * spatial index over their bounds, and the ends of attached arrows up to date.
  */
-export class Scene {
+export class Scene implements Places {
   /** Elements as they were given. */
   readonly #sources = new Map<string, CanvasElement>();
   /** The same elements with their arrows resolved, in the index. */
@@ -30,6 +39,9 @@ export class Scene {
   readonly #arrows = new Map<string, Set<string>>();
   /** Ids of the elements in each group. */
   readonly #groups = new Map<string, Set<string>>();
+  /** Ids of the elements that say each frame. `frames.ts` knows which of them count. */
+  readonly #inFrames = new Map<string, Set<string>>();
+  readonly #frames = new Set<string>();
 
   #measure: MeasureText;
   readonly #isResolved: boolean;
@@ -76,6 +88,19 @@ export class Scene {
     return (groupId && this.#groups.get(groupId)) || [id];
   }
 
+  get frames(): readonly FrameElement[] {
+    return Array.from(this.#frames, (id) => this.#sources.get(id) as FrameElement);
+  }
+
+  withFrameId(id: string): Iterable<string> {
+    return this.#inFrames.get(id) ?? [];
+  }
+
+  /** The arrows that are attached to this element. */
+  arrowsAt(id: string): Iterable<string> {
+    return this.#arrows.get(id) ?? [];
+  }
+
   get topZ(): number {
     let top = 0;
     for (const { element } of this.#entries.values()) top = Math.max(top, element.z);
@@ -86,9 +111,8 @@ export class Scene {
     return this.#entries.keys();
   }
 
-  get(id: string): CanvasElement | undefined {
-    return this.#entries.get(id)?.element;
-  }
+  /** Can be handed over on its own. */
+  readonly get = (id: string): CanvasElement | undefined => this.#entries.get(id)?.element;
 
   apply(changed: Iterable<CanvasElement>, removed: Iterable<string> = []): void {
     const touched = new Set<string>();
@@ -183,6 +207,11 @@ export class Scene {
       const members = this.#groups.get(element.groupId) ?? new Set();
       this.#groups.set(element.groupId, members.add(element.id));
     }
+    if (element.frameId) {
+      const content = this.#inFrames.get(element.frameId) ?? new Set();
+      this.#inFrames.set(element.frameId, content.add(element.id));
+    }
+    if (isFrame(element)) this.#frames.add(element.id);
     if (element.type !== 'arrow') return;
     for (const target of [element.startBinding, element.endBinding]) {
       if (target === null) continue;
@@ -198,6 +227,12 @@ export class Scene {
       members?.delete(id);
       if (members?.size === 0) this.#groups.delete(element.groupId);
     }
+    if (element?.frameId) {
+      const content = this.#inFrames.get(element.frameId);
+      content?.delete(id);
+      if (content?.size === 0) this.#inFrames.delete(element.frameId);
+    }
+    this.#frames.delete(id);
     if (element?.type !== 'arrow') return;
     for (const target of [element.startBinding, element.endBinding]) {
       if (target !== null) this.#arrows.get(target)?.delete(id);
@@ -205,13 +240,21 @@ export class Scene {
   }
 }
 
-/** Text counts as part of its shape or arrow, also without a fill and next to the line. */
+/**
+ * Text counts as part of its shape or arrow, also without a fill and next to the line, and the name
+ * as part of its frame.
+ */
 function hitsText(
   element: CanvasElement,
   point: Point,
   tolerance: number,
   measure: MeasureText,
 ): boolean {
+  if (isFrame(element)) {
+    const { line, x, y, width } = frameLabel(element, measure);
+    const label = { x: x + width / 2, y, width, height: FRAME_NAME_SIZE * LINE_HEIGHT };
+    return line !== '' && isInText(label, point, tolerance);
+  }
   if (textOf(element) === '') return false;
   if (element.type === 'arrow') return isInText(arrowLabel(element, measure), point, tolerance);
   if (!isShape(element) || element.fill !== 'none') return false;
@@ -223,7 +266,11 @@ function hitsText(
   );
 }
 
-function isInText({ x, y, width, height }: CenteredText, point: Point, reach: number): boolean {
+function isInText(
+  { x, y, width, height }: Pick<CenteredText, 'x' | 'y' | 'width' | 'height'>,
+  point: Point,
+  reach: number,
+): boolean {
   return (
     Math.abs(point.x - x) <= width / 2 + reach &&
     point.y >= y - reach &&
@@ -231,7 +278,7 @@ function isInText({ x, y, width, height }: CenteredText, point: Point, reach: nu
   );
 }
 
-function intersects(a: Bounds, b: Bounds): boolean {
+export function intersects(a: Bounds, b: Bounds): boolean {
   return a.minX <= b.maxX && a.minY <= b.maxY && a.maxX >= b.minX && a.maxY >= b.minY;
 }
 

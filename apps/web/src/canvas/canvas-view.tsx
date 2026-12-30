@@ -133,11 +133,11 @@ function Interface({ engine, notices, share, cornerRef }: InterfaceProps) {
     );
     // The browser's own events, which need no permission to read the clipboard.
     const copy = (event: ClipboardEvent) => {
-      const elements = engine.selectedElements;
+      const elements = engine.selectionWithContent;
       if (isElsewhere(event.target) || elements.length === 0) return;
       event.clipboardData?.setData('text/plain', serializeElements(elements));
       event.preventDefault();
-      if (event.type === 'cut') engine.deleteSelection();
+      if (event.type === 'cut') engine.cutSelection();
     };
     window.addEventListener('copy', copy, { signal });
     window.addEventListener('cut', copy, { signal });

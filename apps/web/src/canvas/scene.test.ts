@@ -1,6 +1,6 @@
 import type { ArrowElement, CanvasElement } from '@canvasly/shared';
 import { describe, expect, test } from 'vitest';
-import { arrow, elbow, ellipse, rectangle } from '../test-elements.ts';
+import { arrow, elbow, ellipse, frame, rectangle } from '../test-elements.ts';
 import { createDemoScene } from './demo-scene.ts';
 import { arrowPoints, elementBounds, hitsElement } from './elements.ts';
 import type { Bounds } from './geometry.ts';
@@ -184,4 +184,28 @@ describe('an arrow with right angles', () => {
     const shown = scene.get('elbow') as ArrowElement;
     expect(new Scene([shown], undefined, true).get('elbow')).toBe(shown);
   });
+});
+
+test('knows the frames and who says one, through every change', () => {
+  const inside = { ...rectangle, id: 'inside', frameId: 'frame' };
+  const scene = new Scene([frame, inside, rectangle]);
+  expect(scene.frames).toEqual([frame]);
+  expect([...scene.withFrameId('frame')]).toEqual(['inside']);
+  scene.apply([
+    { ...inside, frameId: null },
+    { ...rectangle, frameId: 'frame' },
+  ]);
+  expect([...scene.withFrameId('frame')]).toEqual(['rectangle']);
+  scene.apply([], ['frame', 'rectangle']);
+  expect(scene.frames).toEqual([]);
+  expect([...scene.withFrameId('frame')]).toEqual([]);
+});
+
+test('what a frame paints includes its name, which can be hit', () => {
+  const scene = new Scene([frame], (line) => line.length * 10);
+  expect(elementBounds(frame).minY).toBeLessThanOrEqual(-24);
+  expect(scene.query({ minX: 0, minY: -20, maxX: 10, maxY: -15 })).toEqual([frame]);
+  expect(scene.hitTest({ x: 20, y: -12 })).toBe(frame);
+  expect(scene.hitTest({ x: 100, y: -12 })).toBeNull();
+  expect(scene.hitTest({ x: 100, y: 100 }, 0, undefined, true)).toBeNull();
 });
