@@ -25,6 +25,8 @@ interface TimedPoint extends Point {
  */
 export class Laser {
   #kept: TimedPoint[] = [];
+  /** Where the pointer is, also when the trail is gone and the button is still down. */
+  #last: Point | null = null;
   #points: readonly Point[] = [];
   readonly #listeners = new Set<() => void>();
   #frame = 0;
@@ -43,13 +45,17 @@ export class Laser {
   /** Continues the trail. The zoom says how much of the coordinates can be seen. */
   add(path: readonly Point[], zoom: number): void {
     const at = performance.now();
+    let isLonger = false;
     for (const each of path) {
       const point = roundPoint(each, zoom);
-      const last = this.#kept.at(-1);
-      if (last?.x === point.x && last.y === point.y) continue;
+      // Releasing the button gives the same place again, which is not a movement.
+      if (this.#last?.x === point.x && this.#last.y === point.y) continue;
+      this.#last = point;
+      isLonger = true;
       this.#kept.push({ ...point, at });
       thin(this.#kept, KEPT_POINTS);
     }
+    if (!isLonger) return;
     this.#requestFrame();
     this.#changed();
   }
@@ -57,6 +63,7 @@ export class Laser {
   clear(): void {
     cancelAnimationFrame(this.#frame);
     this.#frame = 0;
+    this.#last = null;
     if (this.#kept.length === 0) return;
     this.#kept = [];
     this.#changed();

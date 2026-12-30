@@ -61,6 +61,22 @@ describe('the points', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  test('releasing the button after the trail is gone does not bring a dot', () => {
+    const laser = new Laser();
+    laser.add([pointAt(1), pointAt(2)], 1);
+    vi.advanceTimersByTime(2 * LASER_DURATION);
+    const listener = vi.fn();
+    laser.subscribe(listener);
+    laser.add([pointAt(2)], 1);
+    expect(laser.points).toEqual([]);
+    expect(listener).not.toHaveBeenCalled();
+    // But a new press there does, and so does moving on.
+    laser.clear();
+    laser.add([pointAt(2)], 1);
+    laser.add([pointAt(3)], 1);
+    expect(laser.points).toEqual([pointAt(2), pointAt(3)]);
+  });
+
   test('clearing stops the frames, and clearing nothing tells nobody', () => {
     const laser = new Laser();
     laser.add([pointAt(1)], 1);
