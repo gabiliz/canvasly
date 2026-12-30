@@ -105,3 +105,15 @@ test('a board with the blue mat of before keeps it, and only a click makes it gr
   expect(isPressed('Background', 'Cutting mat')).toBe(true);
   expect(isPressed('Background color', 'Teal')).toBe(true);
 });
+
+test('goes away while everything that is selected is locked', () => {
+  const board = setup([{ ...rectangle, locked: true }, ellipse]);
+  // This leaves the locked one out.
+  selectAll();
+  expect(panel()).not.toBeNull();
+  act(() => board.change([{ ...ellipse, locked: true }]));
+  expect(panel()).toBeNull();
+  // A tool still draws with a style of its own.
+  press('r');
+  expect(panel()).not.toBeNull();
+});

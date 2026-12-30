@@ -4,6 +4,7 @@ import { useStore } from 'zustand';
 import type { Arrangeable } from './arrange.ts';
 import styles from './arrange-menu.module.css';
 import { ARRANGE_COMMANDS, isEnabled, shortcutLabel } from './commands.ts';
+import { ControlIcon } from './control-icons.tsx';
 import type { CanvasEngine } from './engine.ts';
 
 /** Order, groups, locks and alignment, for what is selected. */
@@ -19,8 +20,9 @@ function Menu({ engine }: { engine: CanvasEngine }) {
   const arrangeable = useStore(engine.store, (state) => state.arrangeable);
   return (
     <Popover placement="top">
-      <PopoverTrigger variant="ghost" size="sm">
-        Arrange
+      <PopoverTrigger variant="ghost" size="sm" className={styles.trigger}>
+        <ControlIcon name="arrange" />
+        <span>Arrange</span>
       </PopoverTrigger>
       <PopoverContent aria-label="Arrange" className={styles.menu}>
         <p className={styles.state}>{describeLocks(arrangeable)}</p>

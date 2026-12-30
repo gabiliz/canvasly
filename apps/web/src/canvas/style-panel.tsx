@@ -382,7 +382,7 @@ interface CurrentStyle {
 }
 
 function useCurrentStyle(engine: CanvasEngine): CurrentStyle | null {
-  const { readOnly, selection, styles, tool } = useStore(engine.store);
+  const { arrangeable, readOnly, selection, styles, tool } = useStore(engine.store);
   const [, render] = useReducer((count: number) => count + 1, 0);
   // The store does not change when only the elements do.
   useEffect(
@@ -395,6 +395,8 @@ function useCurrentStyle(engine: CanvasEngine): CurrentStyle | null {
   );
   if (readOnly) return null;
   if (tool !== 'select') return { tools: [tool], style: toolStyle(tool, styles) };
+  // Nothing that is chosen here would change a locked element.
+  if (arrangeable.unlocked === 0) return null;
   const tools = new Set<ShapeTool>();
   const values = new Map<StyleKey, unknown>();
   for (const id of selection) {

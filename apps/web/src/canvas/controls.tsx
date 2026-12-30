@@ -3,6 +3,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@gabiliz/forge-react/po
 import { Tooltip } from '@gabiliz/forge-react/tooltip';
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
+import { ArrangeMenu } from './arrange-menu.tsx';
 import styles from './canvas-view.module.css';
 import {
   type BoardCommand,
@@ -190,6 +191,7 @@ export function ViewControls({ engine }: ControlsProps) {
           </CommandButton>
         </fieldset>
       )}
+      <ArrangeMenu engine={engine} />
     </div>
   );
 }

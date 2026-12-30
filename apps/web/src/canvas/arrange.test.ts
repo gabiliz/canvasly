@@ -7,7 +7,6 @@ import * as Y from 'yjs';
 import { stubCanvas } from '../test-canvas.ts';
 import { arrow, ellipse, rectangle, sticky } from '../test-elements.ts';
 import { type ArrangeAction, arrange, arrangeableOf, canArrange } from './arrange.ts';
-import { ArrangeMenu } from './arrange-menu.tsx';
 import { CanvasView } from './canvas-view.tsx';
 import { COMMANDS, isEnabled } from './commands.ts';
 import { BoardDocument } from './document.ts';
@@ -296,7 +295,7 @@ function setup(elements: CanvasElement[], readOnly = false) {
     readOnly,
     children: (created: CanvasEngine) => {
       engine = created;
-      return createElement(ArrangeMenu, { engine: created });
+      return null;
     },
   };
   const view = render(createElement(CanvasView, props));
