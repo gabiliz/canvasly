@@ -7,7 +7,7 @@ import { stubCanvas } from '../test-canvas.ts';
 import { rectangle } from '../test-elements.ts';
 import { showCursors } from './cursors.ts';
 import { Following } from './following.ts';
-import { type Person, Presence } from './presence.ts';
+import { type Peer, type Person, Presence } from './presence.ts';
 
 const ANA = { id: '5b1f8a52-6c1e-4b8e-9d4c-2f1f3f0e7a11', name: 'Ana' };
 const BRUNO = { id: 'c0a1b2c3-1111-4222-8333-444455556666', name: 'Bruno' };
@@ -268,6 +268,45 @@ describe('the laser', () => {
     vi.advanceTimersByTime(1_100);
     expect(seen()?.laser).toBeUndefined();
     expect(seen()).toMatchObject({ cursor: bruno.engine.pointer, view: { zoom: 2 } });
+  });
+
+  test('one that stops changing goes away, also when someone else moves', () => {
+    const { ana, container } = pointing();
+    // They only send what is written here, as when the connection is lost after it.
+    const connection = () => {
+      const awareness = new Awareness(new Y.Doc());
+      onTestFinished(() => awareness.destroy());
+      return (x: number, laser?: Peer['laser']) => {
+        awareness.setLocalState({
+          user: BRUNO,
+          cursor: { x, y: 0 },
+          view: { x: 0, y: 0, zoom: 1 },
+          ...(laser && { laser }),
+        });
+        const update = encodeAwarenessUpdate(awareness, [awareness.clientID]);
+        applyAwarenessUpdate(ana.awareness, update, 'server');
+      };
+    };
+    const [lost, other] = [connection(), connection()];
+    const trails = () => container.querySelectorAll(':scope > svg').length;
+    const moveOther = (steps: number, laser?: Peer['laser']) => {
+      for (let step = 0; step < steps; step++) {
+        other(step, laser);
+        vi.advanceTimersByTime(100);
+      }
+    };
+    lost(0, [{ x: 0, y: 0 }]);
+    moveOther(19);
+    expect(trails()).toBe(1);
+    moveOther(2);
+    expect(trails()).toBe(0);
+    // Each one has a trail of their own, and it comes back with the connection.
+    moveOther(1, [{ x: 5, y: 5 }]);
+    expect(trails()).toBe(1);
+    lost(1, [{ x: 1, y: 0 }]);
+    expect(trails()).toBe(2);
+    moveOther(21, [{ x: 5, y: 5 }]);
+    expect(trails()).toBe(1);
   });
 
   test('ends with one message, and then nothing is sent', () => {

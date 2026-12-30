@@ -10,8 +10,7 @@ const CLOSE_ENOUGH = 0.25;
 const ZOOM_CLOSE_ENOUGH = 0.001;
 
 /**
- * Shows what someone else is looking at, and tells the others where this user is and
- * points.
+ * Shows what someone else is looking at, and tells the others where this user is and points.
  *
  * When two people follow each other, answering every view with a slightly different one would never
  * end. So while following, the view sent to the others is exactly the one received, and a view that
