@@ -327,6 +327,59 @@ describe('moving a frame', () => {
     expect(get('stale').frameId).toBeNull();
   });
 
+  test('takes a group that was put in it whole, also the part that does not touch it', () => {
+    const one = { groupId: 'one', ...inFrame };
+    const far = [box('near', 340, 200, one), box('far', 420, 200, one)];
+    const elements = [...CONTENT, ...far, link('group', 'near', 'far')];
+    const board = new Scene(elements);
+    const all = new Map(elements.map((element) => [element.id, element]));
+    expect(idsOf(contentOf(FRAME, board))).toEqual(
+      ['a', 'b', 'between', 'loose', 'near', 'far', 'group'].sort((a, b) => a.localeCompare(b)),
+    );
+    expect(countContent(FRAME, all)).toBe(7);
+
+    for (const run of [
+      ({ drag }: ReturnType<typeof setup>) => drag(GRIP, by(GRIP, 30, 0)),
+      ({ engine }: ReturnType<typeof setup>) => {
+        engine.select(['frame', 'near', 'out']);
+        engine.arrange('right');
+      },
+    ]) {
+      const one = setup(elements);
+      const before = ['frame', 'near', 'far'].map((id) => one.at(id)[0] as number);
+      expect(one.steps(() => run(one))).toBe(1);
+      const after = ['frame', 'near', 'far'].map((id) => one.at(id)[0] as number);
+      const moved = after.map((x, index) => x - (before[index] as number));
+      expect(moved[0]).toBeGreaterThan(0);
+      expect(moved).toEqual([moved[0], moved[0], moved[0]]);
+    }
+
+    const alone = setup(elements);
+    alone.engine.select(['frame']);
+    expect(idsOf(alone.engine.selectionWithContent)).toContain('far');
+    alone.engine.cutSelection();
+    expect(alone.board.elements.has('far')).toBe(false);
+  });
+
+  test('grouping something in it with something outside puts the group in or out as one', () => {
+    const grouped = (outX: number) => {
+      const board = setup([FRAME, box('a', 300, 100, inFrame), box('out', outX, 100)]);
+      board.engine.select(['a', 'out']);
+      expect(board.steps(() => board.engine.arrange('group'))).toBe(1);
+      const frameIds = ['a', 'out'].map((id) => board.get(id).frameId ?? null);
+      board.drag(GRIP, by(GRIP, -30, 0));
+      return [frameIds, board.at('a')[0], board.at('out')[0]];
+    };
+    expect(grouped(440)).toEqual([['frame', 'frame'], 270, 410]);
+    expect(grouped(900)).toEqual([[null, null], 300, 900]);
+
+    // Nothing was asked of two elements that the frame only passed over.
+    const { engine, get } = setup([FRAME, box('a', 100, 100), box('b', 200, 100)]);
+    engine.select(['a', 'b']);
+    engine.arrange('group');
+    expect(get('a')).not.toHaveProperty('frameId');
+  });
+
   test('a locked element stays, and a locked frame does not move', () => {
     const locked = setup([FRAME, box('a', 50, 100, { ...inFrame, locked: true })]);
     locked.drag(GRIP, by(GRIP, 30));
@@ -407,7 +460,7 @@ describe('going in and out', () => {
       box('b', 700, 100, one),
     ]);
     expect(steps(() => drag([620, 120], [340, 120]))).toBe(1);
-    // The middle of the group is at 390, and "b" is outside, so it is not content.
+    // The middle of the group is at 390. "b" does not touch the frame.
     expect(content()).toEqual(['a']);
     expect([get('a').frameId, get('b').frameId]).toEqual(['frame', 'frame']);
     drag([340, 120], [360, 120]);
@@ -829,9 +882,10 @@ describe.each(BOTH_ORDERS)('two people at the same time, and Ana $who', ({ ids }
     sync();
     drop(ana, by(GRIP, 30));
     const { at } = ends();
+    // The middle of the group is in the frame, so all of it goes along.
     expect([at('a'), at('out')]).toEqual([
       [80, 100],
-      [600, 100],
+      [630, 100],
     ]);
     undoAll();
   });

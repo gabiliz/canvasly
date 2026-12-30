@@ -16,10 +16,11 @@ export interface Content {
   /** The elements that say this frame, also when it does not count. */
   withFrameId(id: string): Iterable<string>;
   arrowsAt(id: string): Iterable<string>;
+  /** Itself included, also when it is not in a group. */
+  groupOf(id: string): Iterable<string>;
 }
 export interface Places extends Content {
   readonly frames: readonly FrameElement[];
-  groupOf(id: string): Iterable<string>;
 }
 
 /**
@@ -39,8 +40,9 @@ export function frameOf(element: CanvasElement, get: Get): FrameElement | null {
 }
 
 /**
- * With the arrows between its elements. `get` can give other versions of the elements than the ones
- * that the board has, such as the ones that are saved while someone drags them.
+ * With the arrows between its elements, and with the rest of a group that was put in the frame and
+ * reaches out of it. `get` can give other versions of the elements than the ones that the board has,
+ * such as the ones that are saved while someone drags them.
  */
 export function contentOf(
   { id: frameId }: CanvasElement,
@@ -48,12 +50,25 @@ export function contentOf(
   get: Get = board.get,
 ): CanvasElement[] {
   const content = new Map<string, CanvasElement>();
-  const add = (id: string) => {
-    const element = content.has(id) ? undefined : get(id);
-    if (element && frameOf(element, get)?.id === frameId) content.set(id, element);
-  };
-  for (const id of board.withFrameId(frameId)) add(id);
-  for (const id of [...content.keys()]) for (const arrow of board.arrowsAt(id)) add(arrow);
+  const groups = new Set<string>();
+  for (const id of board.withFrameId(frameId)) {
+    const element = get(id);
+    if (!element || !hasPlace(element, get) || frameOf(element, get)?.id !== frameId) continue;
+    content.set(id, element);
+    if (!element.groupId || groups.has(element.groupId)) continue;
+    groups.add(element.groupId);
+    for (const memberId of board.groupOf(id)) {
+      const member = get(memberId);
+      if (member && member.frameId === frameId && hasPlace(member, get))
+        content.set(memberId, member);
+    }
+  }
+  for (const id of [...content.keys()])
+    for (const arrowId of board.arrowsAt(id)) {
+      const arrow = get(arrowId);
+      if (arrow && attachedTo(arrow, get).every((target) => content.has(target.id)))
+        content.set(arrowId, arrow);
+    }
   return [...content.values()];
 }
 
@@ -71,25 +86,52 @@ export function countContent(
   frame: FrameElement,
   elements: ReadonlyMap<string, CanvasElement>,
 ): number {
-  let count = 0;
-  for (const element of elements.values())
-    if (frameOf(element, (id) => elements.get(id))?.id === frame.id) count++;
-  return count;
+  const get = (id: string) => elements.get(id);
+  const inFrame: string[] = [];
+  const arrows = new Map<string, string[]>();
+  const groups = new Map<string, string[]>();
+  const add = (to: Map<string, string[]>, key: string, id: string) => {
+    const ids = to.get(key);
+    if (ids) ids.push(id);
+    else to.set(key, [id]);
+  };
+  for (const element of elements.values()) {
+    if (element.frameId === frame.id) {
+      inFrame.push(element.id);
+      if (element.groupId) add(groups, element.groupId, element.id);
+    }
+    for (const target of attachedTo(element, get)) add(arrows, target.id, element.id);
+  }
+  return contentOf(frame, {
+    get,
+    withFrameId: () => inFrame,
+    arrowsAt: (id) => arrows.get(id) ?? [],
+    groupOf: (id) => groups.get(get(id)?.groupId ?? '') ?? [id],
+  }).length;
 }
 
 /** The frame that something with these bounds goes into. */
 export function frameUnder(bounds: Bounds, frames: readonly FrameElement[]): FrameElement | null {
+  return frameFinder(frames)(bounds);
+}
+
+/** The same for many elements, without working out the boxes of the frames for each one. */
+export function frameFinder(
+  frames: readonly FrameElement[],
+): (bounds: Bounds) => FrameElement | null {
+  // From the top, so the first one that fits is the one.
+  const boxes = [...frames]
+    .sort((a, b) => comparePaintOrder(b, a))
+    .map((frame) => ({ frame, box: shapeBounds(frame) }));
+  return (bounds) => boxes.find(({ box }) => fitsIn(bounds, box))?.frame ?? null;
+}
+
+function fitsIn(bounds: Bounds, box: Bounds): boolean {
   const x = (bounds.minX + bounds.maxX) / 2;
   const y = (bounds.minY + bounds.maxY) / 2;
   const middle = { minX: x, minY: y, maxX: x, maxY: y };
-  let top: FrameElement | null = null;
-  for (const frame of frames) {
-    if (top && comparePaintOrder(frame, top) < 0) continue;
-    const box = shapeBounds(frame);
-    // A background is around the frame, and not in it.
-    if (containsBounds(box, middle) && !containsBounds(bounds, box)) top = frame;
-  }
-  return top;
+  // A background is around the frame, and not in it.
+  return containsBounds(box, middle) && !containsBounds(bounds, box);
 }
 
 const hasPlace = (element: CanvasElement, get: Get) =>
@@ -122,10 +164,20 @@ export type Placements = Map<string, string | null>;
 /** For the elements that someone drew, moved or changed, on the board as it is afterwards. */
 export function placeByMiddle(moved: Iterable<CanvasElement>, board: Places): Placements {
   const placements: Placements = new Map();
-  const { frames } = board;
-  for (const unit of unitsOf(moved, board))
-    place(unit, frameUnder(unit.bounds, frames), board, placements);
+  const find = frameFinder(board.frames);
+  for (const unit of unitsOf(moved, board)) place(unit, find(unit.bounds), board, placements);
   return placements;
+}
+
+/**
+ * For elements that someone just grouped. A group is in one frame or in none, or it would come apart
+ * when the frame moves. When all of them already agree, nothing goes in or out.
+ */
+export function placeGroup(members: readonly CanvasElement[], board: Places): Placements {
+  const frames = members
+    .filter((element) => hasPlace(element, board.get))
+    .map((element) => frameOf(element, board.get)?.id);
+  return new Set(frames).size > 1 ? placeByMiddle(members, board) : new Map();
 }
 
 /**
@@ -138,12 +190,12 @@ export function placeUnder(
   board: Places,
 ): Placements {
   const placements: Placements = new Map();
-  const { frames } = board;
+  const find = frameFinder(board.frames);
   const inside = Array.from(board.withFrameId(frame.id), board.get).filter(
     (element) => element !== undefined,
   );
   for (const unit of unitsOf([...inside, ...nearby], board)) {
-    const under = frameUnder(unit.bounds, frames);
+    const under = find(unit.bounds);
     const isAbout =
       under?.id === frame.id || unit.elements.some(({ frameId }) => frameId === frame.id);
     if (isAbout) place(unit, under, board, placements);

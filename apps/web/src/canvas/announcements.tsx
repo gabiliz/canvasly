@@ -170,8 +170,10 @@ function describeMove({ changed: all }: DocumentChange, { savedElements }: Canva
   const frames = new Set(all.filter(isFrame).map(({ id }) => id));
   // The content of a frame goes with it, and is not what the person moved.
   const changed = all.filter((element) => {
-    const frame = frames.size > 0 ? frameOf(element, (id) => savedElements.get(id)) : null;
-    return !frame || !frames.has(frame.id);
+    if (frames.size === 0) return true;
+    // Also the part of a group that reaches out of the frame.
+    if (element.groupId && frames.has(element.frameId ?? '')) return false;
+    return !frames.has(frameOf(element, (id) => savedElements.get(id))?.id ?? '');
   });
   const bounds = unionBounds(changed.map(shapeBounds));
   if (!bounds) return '';

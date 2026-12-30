@@ -19,6 +19,7 @@ import {
   movesAlong,
   type Placements,
   placeByMiddle,
+  placeGroup,
   withFrames,
 } from './frames.ts';
 import { type Bounds, type Point, unionBounds } from './geometry.ts';
@@ -131,7 +132,12 @@ export function arrange(
       return reorder(selected, elements, action);
     case 'group': {
       const groupId = crypto.randomUUID();
-      return selected.filter(canBeGrouped).map((element) => ({ ...element, groupId }));
+      const grouped = selected.filter(canBeGrouped).map((element) => ({ ...element, groupId }));
+      if (![...elements.values()].some(isFrame)) return grouped;
+      const after = new Map(elements);
+      for (const element of grouped) after.set(element.id, element);
+      const placements = placeGroup(grouped, new Scene(after.values()));
+      return withFrames(grouped, placements, (id) => elements.get(id));
     }
     case 'ungroup': {
       const groups = groupsIn(selected);
@@ -312,6 +318,10 @@ function thingsIn(selected: readonly CanvasElement[], elements: Elements): Thing
   );
   const followsFrame = (element: CanvasElement) =>
     frames.size > 0 && frames.has(frameOf(element, get)?.id ?? '');
+  // A part that is out of the frame goes along when all of the group was put in it.
+  const goesWithFrame = (group: readonly CanvasElement[]) =>
+    group.some(followsFrame) &&
+    group.every(({ frameId }) => frameId === group.find(followsFrame)?.frameId);
   const groups = groupsIn(selected);
   const singles: Thing[] = [];
   const members = new Map<string, { elements: CanvasElement[]; followers: CanvasElement[] }>();
@@ -331,7 +341,7 @@ function thingsIn(selected: readonly CanvasElement[], elements: Elements): Thing
   const grouped = Array.from(members.values(), (group) => ({
     ...group,
     isFixed: ![...group.elements, ...group.followers].every(isUnlocked),
-  })).filter((group) => group.elements.length > 0 && !group.elements.every(followsFrame));
+  })).filter((group) => group.elements.length > 0 && !goesWithFrame(group.elements));
   return [...singles, ...grouped];
 }
 

@@ -1,7 +1,7 @@
 import type { ArrowElement, CanvasElement, FreehandElement } from '@canvasly/shared';
 import { canBind, releaseBindings } from './bindings.ts';
 import { type Box, boxCenter, isBox, isFrame, shapeBounds } from './elements.ts';
-import { frameUnder } from './frames.ts';
+import { frameFinder } from './frames.ts';
 import { type Bounds, boundsOfPoints, type Point, type Size, unionBounds } from './geometry.ts';
 import type { Gesture, Pointer, Tool } from './machine.ts';
 import { newArrow } from './new-elements.ts';
@@ -164,10 +164,10 @@ function move(pointer: Pointer, delta: Point, context: GestureContext): GestureR
 /** The first one, because only one element can be outlined. */
 function goesInto(by: Point, { placed, scene }: GestureContext): string | null {
   if (placed.length === 0) return null;
-  const { frames } = scene;
+  const find = frameFinder(scene.frames);
   for (const { minX, minY, maxX, maxY } of placed) {
     const bounds = { minX: minX + by.x, minY: minY + by.y, maxX: maxX + by.x, maxY: maxY + by.y };
-    const frame = frameUnder(bounds, frames);
+    const frame = find(bounds);
     if (frame) return frame.id;
   }
   return null;
