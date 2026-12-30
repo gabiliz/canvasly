@@ -9,7 +9,7 @@ A real-time collaborative whiteboard: an infinite canvas with live cursors, offl
 - **Drawing:** shapes, lines and arrows that curve and stay attached, with a head of your choice at each end, a pen and a highlighter, text, notes and code blocks with syntax colors, with snapping, undo and a command palette. Anything can be see-through ([how it works](docs/adr/0013-see-through-elements.md)). On a touch screen, two fingers zoom and move the board, and never leave a stroke behind. A worker draws the board at 120 FPS with 5,000 elements in view, on a 120 Hz screen, and leaves the main thread almost free ([benchmarks](docs/benchmarks.md)).
 - **Six looks for the board:** Studio, Notebook, Cutting mat, Blueprint, Chalkboard and Stickers. One click changes the lines, corners, font, paper, grid and colors for everyone, and undo takes it back in one step. Colors that someone chose stay ([how it works](docs/adr/0015-looks-and-default-colors.md)). Each part can also be changed on its own, with four fonts, a grid of dots, lines or ruled paper, and any color.
 - **Order on a busy board:** groups, layers, alignment, even spacing, and locks that prevent accidents ([how groups and locks work](docs/adr/0014-groups-and-locks.md)).
-- **Together:** accounts, boards shared by email with an editor or viewer role, live cursors, a list of who is here, and following someone.
+- **Together:** accounts, boards shared by email with an editor or viewer role, live cursors, a list of who is here, and following someone. A laser pointer shows everyone a trail that goes away after a second and is never saved ([how it works](docs/adr/0017-laser-in-presence.md)).
 - **Bad connections:** you can keep drawing while disconnected, and the changes merge when you are back. They are saved on your device, so you can also close the tab and open the board again later. Opening the app itself still needs a connection.
 - **Without a mouse or a screen:** a list that screen readers can read has every element, and the keyboard is enough to add, select, move, edit and delete. Only freehand drawing needs a pointer. It is tested with axe and real key presses, but not yet with a real screen reader.
 - **Export:** the selection, or the whole board, as PNG or SVG from the command palette, or copied as an image.
@@ -50,7 +50,7 @@ An edit reaches the other person in 9.7 ms (p50) and 15.6 ms (p95), through two 
 | Pan                           | Scroll, space + drag, or drag with the middle button         |
 | Zoom around the cursor        | Pinch on a trackpad, or ctrl/⌘ + scroll                      |
 | Zoom, pan on a touch screen   | Two fingers. One finger uses the current tool                |
-| Pick a tool                   | V, R, D, O, A, L, P, H, T, S, C, E (hover for the name)      |
+| Pick a tool                   | V, R, D, O, A, L, P, H, T, S, C, E, K (hover for the name)   |
 | Curve an arrow                | Select it and drag a small dot, which splits it in two parts |
 | Remove a point of an arrow    | Double-click it, or click it and press Delete                |
 | Color, line, heads, text size | The Style panel, for the selection or the current tool       |
@@ -58,6 +58,7 @@ An edit reaches the other person in 9.7 ms (p50) and 15.6 ms (p95), through two 
 | Look of the board             | Board style, in the top right corner                         |
 | Show or hide the grid         | G, or the button at the bottom                               |
 | Erase                         | E, then drag over it. Escape brings everything back          |
+| Point while you talk          | K, then drag. The trail goes away after a second             |
 | Select several                | Shift + click, or drag around them                           |
 | Keep proportions, turn by 15° | Hold shift while resizing or rotating                        |
 | Turn snapping off             | Hold ctrl/⌘ while dragging                                   |
