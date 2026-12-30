@@ -8,6 +8,7 @@ import {
   strokeWidthOf,
 } from './elements.ts';
 import type { ShapeTool } from './machine.ts';
+import { type MeasureText, TEXT_SIZE, withText } from './text.ts';
 
 export type Dash = 'solid' | 'dashed' | 'dotted';
 
@@ -24,6 +25,7 @@ export interface ElementStyle {
   readonly theme: string;
   /** Of the text. */
   readonly color: string;
+  readonly fontSize: number;
 }
 export type StyleKey = keyof ElementStyle;
 
@@ -34,7 +36,7 @@ export type ToolStyles = {
   readonly arrow: Pick<ElementStyle, 'stroke' | 'strokeWidth' | 'dash' | 'bend'>;
   readonly freehand: Pick<ElementStyle, 'stroke' | 'strokeWidth'>;
   readonly highlighter: Pick<ElementStyle, 'stroke' | 'strokeWidth'>;
-  readonly text: Pick<ElementStyle, 'color'>;
+  readonly text: Pick<ElementStyle, 'color' | 'fontSize'>;
   readonly code: Pick<ElementStyle, 'language' | 'theme'>;
   readonly sticky: Pick<ElementStyle, 'fill' | 'color'>;
 };
@@ -47,7 +49,7 @@ export const DEFAULT_STYLES: ToolStyles = {
   arrow: { stroke: '#8b93a1', ...LINE, bend: 0 },
   freehand: { stroke: '#7c3aed', strokeWidth: 5 },
   highlighter: { stroke: '#facc15', strokeWidth: HIGHLIGHTER_WIDTH },
-  text: { color: 'auto' },
+  text: { color: 'auto', fontSize: TEXT_SIZE },
   code: { language: 'typescript', theme: 'dark' },
   sticky: { fill: '#fde68a', color: 'auto' },
 };
@@ -77,7 +79,7 @@ export function styleKeys(tool: ShapeTool): readonly StyleKey[] {
 export function styleOf(element: CanvasElement): Partial<Record<StyleKey, unknown>> {
   switch (element.type) {
     case 'text':
-      return { color: element.color ?? 'auto' };
+      return { color: element.color ?? 'auto', fontSize: element.fontSize };
     case 'sticky':
       return { fill: element.fill, color: element.color ?? 'auto' };
     case 'code':
@@ -115,10 +117,20 @@ export function styleFor(tool: ShapeTool, style: Partial<ElementStyle>): Partial
   );
 }
 
-/** The element with a style that its kind can have. A simple curve takes the place of the points. */
-export function withStyle(element: CanvasElement, style: Partial<ElementStyle>): CanvasElement {
+/**
+ * The element with a style that its kind can have. A simple curve takes the place of the points, and
+ * text of another size needs another box.
+ */
+export function withStyle(
+  element: CanvasElement,
+  style: Partial<ElementStyle>,
+  measure: MeasureText,
+): CanvasElement {
   const simple = element.type === 'arrow' && hasPoints(element) && style.bend !== undefined;
-  return { ...element, ...style, ...(simple && { points: [] }) } as CanvasElement;
+  const next = { ...element, ...style, ...(simple && { points: [] }) } as CanvasElement;
+  return next.type === 'text' && style.fontSize !== undefined
+    ? withText(next, next.text, measure)
+    : next;
 }
 
 /** Dash lengths for a line of this width. The ends are round, which makes each dash longer. */

@@ -4,11 +4,13 @@ import { Popover, PopoverContent, PopoverTrigger } from '@gabiliz/forge-react/po
 import { Switch } from '@gabiliz/forge-react/switch';
 import { type CSSProperties, useEffect, useId } from 'react';
 import { useStore } from 'zustand';
-import { ColorPicker, swatchStyle } from './color-picker.tsx';
+import { ColorPicker } from './color-picker.tsx';
+import { ControlIcon } from './control-icons.tsx';
 import type { CanvasEngine } from './engine.ts';
 import { fontFamily } from './fonts.ts';
+import styles from './look-menu.module.css';
 import { BACKGROUND_COLORS, BACKGROUNDS, GRID_COLORS } from './palette.ts';
-import styles from './style-panel.module.css';
+import panel from './style-panel.module.css';
 
 type Shapes = Pick<BoardSettings, 'lines' | 'corners' | 'font'>;
 
@@ -38,17 +40,13 @@ export function LookMenu({ engine }: { engine: CanvasEngine }) {
   const settings = useStore(engine.store, (state) => state.settings);
   const change = (next: Partial<BoardSettings>) => engine.changeSettings(next);
   return (
-    <Popover placement="top">
-      <PopoverTrigger variant="ghost" size="sm" aria-label="Board look">
-        <span
-          aria-hidden="true"
-          className={styles.background}
-          data-value={settings.background}
-          style={swatchStyle(settings.background)}
-        />
+    <Popover placement="bottom">
+      <PopoverTrigger variant="ghost" size="sm" className={styles.trigger}>
+        <ControlIcon name="style" />
+        <span>Board style</span>
       </PopoverTrigger>
-      <PopoverContent aria-label="Board look" className={styles.menu}>
-        <p className={styles.note}>Everyone on the board sees it.</p>
+      <PopoverContent aria-label="Board style" className={panel.menu}>
+        <p className={panel.note}>Everyone on the board sees it.</p>
         <Presets label="Theme" presets={THEMES} settings={settings} onChange={change} />
         <Options
           label="Lines"
@@ -106,9 +104,9 @@ function Presets({
   onChange: (settings: Partial<BoardSettings>) => void;
 }) {
   return (
-    <fieldset className={styles.field}>
+    <fieldset className={panel.field}>
       <legend>{label}</legend>
-      <div className={styles.presets}>
+      <div className={panel.presets}>
         {presets.map((preset) => (
           <Button
             key={preset.label}
@@ -146,14 +144,14 @@ function Options<T extends string>({
   const noteId = useId();
   const note = value === undefined ? unset : undefined;
   return (
-    <fieldset className={styles.field} aria-describedby={note && noteId}>
+    <fieldset className={panel.field} aria-describedby={note && noteId}>
       <legend>{label}</legend>
-      <div className={styles.options}>
+      <div className={panel.options}>
         {options.map((option) => (
           <button
             key={option.value}
             type="button"
-            className={styles.option}
+            className={panel.option}
             style={styleOf?.(option.value)}
             aria-pressed={option.value === value}
             onClick={() => onChange(option.value)}
@@ -163,7 +161,7 @@ function Options<T extends string>({
         ))}
       </div>
       {note && (
-        <p id={noteId} className={styles.note}>
+        <p id={noteId} className={panel.note}>
           {note}
         </p>
       )}

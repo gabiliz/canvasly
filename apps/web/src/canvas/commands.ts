@@ -1,8 +1,9 @@
 import type { BoardState, CanvasEngine } from './engine.ts';
 import { exportBoard } from './export.ts';
 import type { Point } from './geometry.ts';
-import { isBrush, type Tool } from './machine.ts';
+import { isBrush } from './machine.ts';
 import { GRID_SIZE } from './snapping.ts';
+import { TOOL_COMMANDS } from './tool-commands.ts';
 
 interface Shortcut {
   /** As in `KeyboardEvent.key`, in lower case. */
@@ -31,27 +32,6 @@ export function isEnabled({ edits, isEnabled }: BoardCommand, state: BoardState)
 const ZOOM_STEP = 1.25;
 const hasElements = ({ elementCount }: BoardState) => elementCount > 0;
 const hasSelection = ({ selection }: BoardState) => selection.size > 0;
-
-const tool = (value: Tool, label: string, key: string): BoardCommand & { tool: Tool } => ({
-  id: `tool-${value}`,
-  label,
-  shortcuts: [{ key }],
-  run: (engine) => engine.setTool(value),
-  edits: value !== 'select',
-  tool: value,
-});
-
-export const TOOL_COMMANDS = [
-  tool('select', 'Select', 'v'),
-  tool('rectangle', 'Rectangle', 'r'),
-  tool('ellipse', 'Ellipse', 'o'),
-  tool('arrow', 'Arrow', 'a'),
-  tool('freehand', 'Draw', 'p'),
-  tool('highlighter', 'Highlighter', 'h'),
-  tool('text', 'Text', 't'),
-  tool('sticky', 'Sticky note', 's'),
-  tool('code', 'Code', 'c'),
-];
 
 /** Whether the current tool can work without a pointer. A brush cannot. */
 export const canAddInMiddle = ({ tool }: BoardState): boolean =>

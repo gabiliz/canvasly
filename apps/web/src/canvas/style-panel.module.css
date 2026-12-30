@@ -100,26 +100,16 @@
   gap: var(--forge-space-1);
 }
 
-.swatch,
-.background {
-  /* Behind a color, so that white and black can be seen on any theme. */
-  border: 1px solid var(--forge-color-border-strong);
-  border-radius: var(--forge-radius-sm);
-  background: var(--swatch);
-}
-
 .swatch {
   box-sizing: border-box;
   inline-size: 1.75rem;
   block-size: 1.75rem;
   padding: 0;
+  /* Behind a color, so that white and black can be seen on any theme. */
+  border: 1px solid var(--forge-color-border-strong);
+  border-radius: var(--forge-radius-sm);
+  background: var(--swatch);
   cursor: pointer;
-}
-
-.background {
-  display: block;
-  inline-size: 1.125rem;
-  block-size: 1.125rem;
 }
 
 /* A diagonal line, which is how drawing apps show that there is no color. */
@@ -133,8 +123,7 @@
 }
 
 /* It is dark or light, depending on what is behind. */
-.swatch[data-value="auto"],
-.background[data-value="auto"] {
+.swatch[data-value="auto"] {
   background: linear-gradient(to bottom right, #ffffff 50%, #1f2937 50%);
 }
 

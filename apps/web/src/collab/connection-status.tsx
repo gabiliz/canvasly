@@ -37,7 +37,7 @@ export function ConnectionStatus({ connection, copy }: Pick<Session, 'connection
   }, [status, label, announced]);
 
   return (
-    <div className={styles.status} data-status={status}>
+    <div className={styles.status} data-status={status} data-waiting={waiting || undefined}>
       <p>{label}</p>
       {waiting && <p>{kept ? KEPT : SENT_LATER}</p>}
       <p role="status" className="visually-hidden">

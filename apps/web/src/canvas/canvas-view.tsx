@@ -11,7 +11,7 @@ import { countElements } from './element-labels.ts';
 import { ElementList } from './element-list.tsx';
 import { CanvasEngine, type Rendering } from './engine.ts';
 import { ExportNotice } from './export-notice.tsx';
-import { useBoardLook } from './look-menu.tsx';
+import { LookMenu, useBoardLook } from './look-menu.tsx';
 import { StylePanel } from './style-panel.tsx';
 import { TextEditor } from './text-editor.tsx';
 
@@ -20,15 +20,27 @@ interface CanvasViewProps {
   readOnly?: boolean;
   /** Messages that stay until something is done about them. They must not cover each other. */
   notices?: ReactNode;
-  /** More interface on top of the board. */
-  children?: (engine: CanvasEngine) => ReactNode;
+  /** The button that shares the board, which only the page knows about. */
+  share?: ReactNode;
+  /**
+   * More interface on top of the board. `corner` is the place for it in the top right corner, under
+   * the buttons, once it is on the page.
+   */
+  children?: (engine: CanvasEngine, corner: HTMLElement | null) => ReactNode;
 }
 
-export function CanvasView({ document, readOnly = false, notices, children }: CanvasViewProps) {
+export function CanvasView({
+  document,
+  readOnly = false,
+  notices,
+  share,
+  children,
+}: CanvasViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const layers = useRef<HTMLDivElement>(null);
   const [engine, setEngine] = useState<CanvasEngine | null>(null);
   const [rendering, setRendering] = useState<Rendering>();
+  const [corner, setCorner] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!root.current || !layers.current) return;
@@ -54,8 +66,10 @@ export function CanvasView({ document, readOnly = false, notices, children }: Ca
   return (
     <div ref={root} className={styles.root}>
       <div ref={layers} />
-      {engine && children?.(engine)}
-      {engine && <Interface engine={engine} notices={notices} />}
+      {engine && children?.(engine, corner)}
+      {engine && (
+        <Interface engine={engine} notices={notices} share={share} cornerRef={setCorner} />
+      )}
     </div>
   );
 }
@@ -66,10 +80,18 @@ function createLayer(...classNames: (string | undefined)[]): HTMLCanvasElement {
   return canvas;
 }
 
-function Interface({ engine, notices }: { engine: CanvasEngine; notices: ReactNode }) {
+interface InterfaceProps {
+  engine: CanvasEngine;
+  notices: ReactNode;
+  share: ReactNode;
+  cornerRef: (element: HTMLElement | null) => void;
+}
+
+function Interface({ engine, notices, share, cornerRef }: InterfaceProps) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   useBoardLook(engine);
+  const readOnly = useStore(engine.store, (state) => state.readOnly);
   const count = useStore(engine.store, (state) => state.elementCount);
 
   useEffect(() => {
@@ -126,8 +148,19 @@ function Interface({ engine, notices }: { engine: CanvasEngine; notices: ReactNo
       <TextEditor engine={engine} />
       <ElementList ref={list} engine={engine} />
       <Toolbar engine={engine} onOpenPalette={() => setPaletteOpen(true)} onAdd={add} />
+      <div className={styles.corner}>
+        {(!readOnly || share) && (
+          <div className={styles.actions}>
+            {!readOnly && <LookMenu engine={engine} />}
+            {share}
+          </div>
+        )}
+        <div ref={cornerRef} className={styles.slot} />
+      </div>
       <AddHint engine={engine} onAdd={add} />
-      <StylePanel engine={engine} />
+      <div className={styles.styleArea}>
+        <StylePanel engine={engine} />
+      </div>
       <ViewControls engine={engine} />
       <div className={styles.notices}>
         {notices}

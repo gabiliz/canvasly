@@ -51,7 +51,8 @@ An edit reaches the other person in 9.7 ms (p50) and 15.6 ms (p95), through two 
 | Curve an arrow                | Select it and drag a small dot, which splits it in two parts     |
 | Remove a point of an arrow    | Double-click it, or click it and press Delete                    |
 | Color, line, fill, language   | The Style panel, for the selection or the current tool           |
-| Look of the board             | The button beside Grid                                           |
+| Look of the board             | Board style, in the top right corner                             |
+| Show or hide the grid         | G, or the button at the bottom                                   |
 | Select several                | Shift + click, or drag around them                               |
 | Keep proportions, turn by 15° | Hold shift while resizing or rotating                            |
 | Turn snapping off             | Hold ctrl/⌘ while dragging                                       |
@@ -59,6 +60,7 @@ An edit reaches the other person in 9.7 ms (p50) and 15.6 ms (p95), through two 
 | Add without a pointer         | Pick a tool, then Enter                                          |
 | Move the selection            | Arrow keys, with shift for bigger steps                          |
 | Go through the elements       | Tab to the list, then arrow keys. Alt + arrow keys move          |
+| Tools on a small screen       | The ones that do not fit are under “More tools”                  |
 | Every other command, export   | ⌘K or Ctrl+K                                                     |
 
 Copy and paste also work between boards. The demo needs no account: open `/demo`, or `/demo?elements=5000` to start with that many elements.
