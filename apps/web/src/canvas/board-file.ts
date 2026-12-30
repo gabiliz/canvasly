@@ -18,8 +18,8 @@ export const BOARD_FILE_EXTENSION = 'canvasly';
 /** A larger file is not read. It is well above what fits in one change. */
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 /**
- * Opening is one change, which is one message, and the server closes the connection for good on one
- * over `MAX_MESSAGE_BYTES`. This leaves a margin under that.
+ * Opening is one change. Below `MAX_MESSAGE_BYTES`, with a margin, it is also one message, so the
+ * others get all of it at once.
  */
 export const MAX_UPDATE_BYTES = 4 * 1024 * 1024;
 /** Far beyond any real board. Sums and areas of much larger numbers can be infinite. */

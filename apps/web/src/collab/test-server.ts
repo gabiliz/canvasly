@@ -1,4 +1,4 @@
-import { MESSAGE_AWARENESS, MESSAGE_SYNC } from '@canvasly/shared';
+import { MAX_MESSAGE_BYTES, MESSAGE_AWARENESS, MESSAGE_SYNC } from '@canvasly/shared';
 import { createDecoder, readVarUint, readVarUint8Array } from 'lib0/decoding';
 import { createEncoder, toUint8Array, writeVarUint, writeVarUint8Array } from 'lib0/encoding';
 import { onTestFinished, vi } from 'vitest';
@@ -45,7 +45,7 @@ export class FakeServer {
   readonly doc = new Y.Doc();
   readonly sockets: FakeSocket[] = [];
   /** What the client sent, in order, with the time. */
-  readonly received: { kind: Kind; at: number }[] = [];
+  readonly received: { kind: Kind; at: number; bytes: number }[] = [];
   /** False for a connection that is dead without anyone noticing. */
   answers = true;
   #awareness = new Awareness(new Y.Doc());
@@ -105,8 +105,14 @@ export class FakeServer {
   }
 
   receive(from: FakeSocket, message: Uint8Array): void {
+    // The real one closes after a while, when the client is doing something else.
+    if (message.length > MAX_MESSAGE_BYTES) {
+      setTimeout(() => from === this.socket && this.close(1009));
+      return;
+    }
     const decoder = createDecoder(message);
-    const log = (kind: Kind) => this.received.push({ kind, at: performance.now() });
+    const log = (kind: Kind) =>
+      this.received.push({ kind, at: performance.now(), bytes: message.length });
     if (readVarUint(decoder) === MESSAGE_AWARENESS) {
       log('awareness');
       if (this.answers) applyAwarenessUpdate(this.#awareness, readVarUint8Array(decoder), 'client');
@@ -120,6 +126,9 @@ export class FakeServer {
     writeVarUint(answer, MESSAGE_SYNC);
     const step = readSyncMessage(decoder, answer, this.doc, 'client');
     log((['step 1', 'step 2', 'update'] as const)[step] ?? 'update');
+    // It drops what depends on a change that it does not have.
+    this.doc.store.pendingStructs = null;
+    this.doc.store.pendingDs = null;
     if (step === messageYjsSyncStep1 && from === this.socket) this.send(toUint8Array(answer));
   }
 }

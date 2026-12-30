@@ -22,6 +22,7 @@ import {
 } from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { createStore, type StoreApi } from 'zustand/vanilla';
+import { splitUpdate } from './split-update.ts';
 
 const MIN_BACKOFF = 500;
 const MAX_BACKOFF = 30_000;
@@ -41,6 +42,11 @@ const SILENCE_LIMIT = 30_000;
 const MESSAGE_TOO_BIG = 1009;
 /** Leaves room for the headers around the updates. */
 const MAX_BATCH_BYTES = MAX_MESSAGE_BYTES - 1_024;
+/**
+ * What does not fit in one message goes in parts of this size. It is well below the limit, so that on
+ * a slow connection some of them arrive before `SILENCE_LIMIT`, and the next one goes on from there.
+ */
+const PART_BYTES = 1024 * 1024;
 
 export type ConnectionStatus =
   | 'connecting'
@@ -49,7 +55,7 @@ export type ConnectionStatus =
   | 'reconnecting'
   /** The same, and the browser says there is no network. */
   | 'offline'
-  /** The server refuses the edits for their size, and would do it again. It stopped trying. */
+  /** The server refuses an edit for its size, and would do it again. It stopped trying. */
   | 'tooBig'
   /** The board was left, and this will not connect again. */
   | 'closed';
@@ -116,6 +122,8 @@ export class Provider {
 
   /** Whether this connection told the server what it was missing. Updates only make sense after. */
   #caughtUp = false;
+  /** What is left of an answer that did not fit in one message. The updates come after it. */
+  #answerParts: Uint8Array[] = [];
   #updates: Uint8Array[] = [];
   #awarenessChanged = false;
 
@@ -193,6 +201,7 @@ export class Provider {
     this.#sendTimer = undefined;
     this.#confirmTimer = undefined;
     this.#caughtUp = false;
+    this.#answerParts = [];
     this.#updates = [];
     this.#questions = [];
     // What was on its way may be lost, so it counts as sent again only after catching up.
@@ -262,7 +271,7 @@ export class Provider {
   /** The other codes are about the access, which is checked anyway before connecting again. */
   #onClose(code: number): void {
     if (code === MESSAGE_TOO_BIG) {
-      // Connecting again would send the same edits in one message.
+      // A single edit that cannot be divided. Connecting again would send it again.
       this.#disconnect();
       this.store.setState({ status: 'tooBig', unsaved: true });
       return;
@@ -340,8 +349,15 @@ export class Provider {
   #catchUp(answer: Encoder): void {
     if (!this.#options.canEdit) return;
     this.#updates = [];
-    this.#socket?.send(toUint8Array(answer));
+    this.#answerParts = [];
     this.#caughtUp = true;
+    const message = toUint8Array(answer);
+    if (message.length > MAX_MESSAGE_BYTES) {
+      this.#answerParts = splitUpdate(updateOf(message), PART_BYTES);
+      this.#sendSoon();
+      return;
+    }
+    this.#socket?.send(message);
     this.#sent = this.#edits;
     this.#confirmLater();
   }
@@ -369,7 +385,8 @@ export class Provider {
     this.#edits++;
     this.store.setState({ unsaved: true });
     if (!this.#caughtUp) return;
-    this.#updates.push(update);
+    if (update.length > MAX_BATCH_BYTES) this.#updates.push(...splitUpdate(update, PART_BYTES));
+    else this.#updates.push(update);
     this.#sendSoon();
   };
 
@@ -396,12 +413,10 @@ export class Provider {
     if (socket?.readyState !== WebSocket.OPEN) return;
     this.#lastSend = performance.now();
 
-    const batch = this.#nextBatch();
-    if (batch.length > 0) {
-      const encoder = startMessage(MESSAGE_SYNC);
-      writeUpdate(encoder, Y.mergeUpdates(batch));
-      socket.send(toUint8Array(encoder));
-      if (this.#updates.length > 0) this.#sendSoon();
+    const message = this.#nextMessage();
+    if (message) {
+      socket.send(message);
+      if (this.#answerParts.length > 0 || this.#updates.length > 0) this.#sendSoon();
       else {
         this.#sent = this.#edits;
         this.#confirmLater();
@@ -415,6 +430,22 @@ export class Provider {
       socket.send(toUint8Array(encoder));
       this.#awarenessChanged = false;
     }
+  }
+
+  /** The next change of the document, or `null` when there is nothing to send. */
+  #nextMessage(): Uint8Array<ArrayBuffer> | null {
+    const encoder = startMessage(MESSAGE_SYNC);
+    const part = this.#answerParts.shift();
+    if (part) {
+      // Still an answer. For an update that it could not use, the server would ask for all again.
+      writeVarUint(encoder, messageYjsSyncStep2);
+      writeVarUint8Array(encoder, part);
+      return toUint8Array(encoder);
+    }
+    const batch = this.#nextBatch();
+    if (batch.length === 0) return null;
+    writeUpdate(encoder, Y.mergeUpdates(batch));
+    return toUint8Array(encoder);
   }
 
   /** As many of the waiting updates as fit in one message, and at least one. */
@@ -444,6 +475,14 @@ export class Provider {
     this.#questions.push(this.#sent);
     this.#socket?.send(toUint8Array(encoder));
   }
+}
+
+/** What is in a sync step 2, after the two numbers that say what it is. */
+function updateOf(message: Uint8Array): Uint8Array {
+  const decoder = createDecoder(message);
+  readVarUint(decoder);
+  readVarUint(decoder);
+  return readVarUint8Array(decoder);
 }
 
 type Timer = ReturnType<typeof setTimeout> | undefined;

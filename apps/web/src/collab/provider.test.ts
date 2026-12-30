@@ -1,4 +1,4 @@
-import { CLOSE_CODES } from '@canvasly/shared';
+import { CLOSE_CODES, MAX_MESSAGE_BYTES } from '@canvasly/shared';
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
@@ -258,6 +258,116 @@ describe('close codes', () => {
     const { server } = await setup();
     server.close(CLOSE_CODES.rateLimited);
     expect(await timeToReconnect(server.sockets)).toBe(4_000);
+  });
+});
+
+describe('changes that do not fit in one message', () => {
+  const TEXT = 'a'.repeat(10_000);
+  /** Notes with the most text, in one step. 600 of them are about 6 MB. */
+  const add = (doc: Y.Doc, name: string, count = 600) =>
+    doc.transact(() => {
+      const elements = doc.getMap('elements');
+      for (let index = 0; index < count; index++)
+        elements.set(`${name}${index}`, new Y.Map(Object.entries({ x: index, text: TEXT })));
+    });
+  const elements = (doc: Y.Doc) => doc.getMap('elements').toJSON();
+
+  test('made while disconnected, arrive in parts, and slowly enough for the server', async () => {
+    const { awareness, doc, edit, saved, server, state } = await setup();
+    awareness.setLocalState(STATE);
+    server.close(1006);
+    add(doc, 'one');
+    add(doc, 'two');
+    await vi.advanceTimersByTimeAsync(500);
+    server.received.length = 0;
+    server.accept();
+    // While they are on the way.
+    edit('meanwhile');
+    for (let round = 0; round < 60; round++) {
+      awareness.setLocalStateField('cursor', { x: round, y: 0 });
+      vi.advanceTimersByTime(20);
+    }
+    expect(saved()).toHaveLength(1_201);
+    expect(elements(server.doc)).toEqual(elements(doc));
+    expect(state()).toMatchObject({ status: 'connected', unsaved: false });
+    const parts = server.received.filter(({ kind }) => kind === 'step 2');
+    expect(parts.length).toBeGreaterThan(10);
+    expect(Math.max(...parts.map(({ bytes }) => bytes))).toBeLessThan(MAX_MESSAGE_BYTES / 4);
+    const waits = parts.slice(1).map(({ at }, index) => at - (parts[index]?.at ?? 0));
+    expect(Math.min(...waits)).toBeGreaterThanOrEqual(50);
+    const start = server.received[0]?.at ?? 0;
+    const inOneSecond = server.received.filter(({ at }) => at < start + 1_000);
+    expect(inOneSecond.length).toBeLessThan(60);
+  });
+
+  test('go on from where they were when the connection is lost on the way', async () => {
+    const { awareness, doc, server, state } = await setup();
+    // It tells who it is as soon as the connection opens.
+    awareness.setLocalState(STATE);
+    server.close(1006);
+    add(doc, 'one', 1_200);
+    await vi.advanceTimersByTimeAsync(500);
+    server.received.length = 0;
+    server.accept();
+    vi.advanceTimersByTime(250);
+    const before = server.count('step 2');
+    expect(before).toBeGreaterThan(2);
+    server.close(1006);
+    expect(state().unsaved).toBe(true);
+    // Someone else sees what arrived, and changes it.
+    const [arrived] = [...server.doc.getMap('elements').values()] as Y.Map<unknown>[];
+    arrived?.set('x', 'theirs');
+    doc.getMap('elements').delete('one7');
+    expect(await timeToReconnect(server.sockets)).toBeGreaterThan(0);
+    server.accept();
+    vi.advanceTimersByTime(2_000);
+    expect(state()).toMatchObject({ status: 'connected', unsaved: false });
+    expect(elements(server.doc)).toEqual(elements(doc));
+    expect(Object.keys(elements(doc))).toHaveLength(1_199);
+    expect(JSON.stringify(elements(doc))).toContain('theirs');
+    // What the server already had is not sent again.
+    const bytes = server.received.filter(({ kind }) => kind === 'step 2').map((each) => each.bytes);
+    const total = bytes.reduce((sum, each) => sum + each, 0);
+    expect(total).toBeLessThan(Y.encodeStateAsUpdate(doc).length * 1.02);
+  });
+
+  test('from a tab that was closed are sent, also with changes to them from this one', async () => {
+    // Once each, because the order inside an update depends on which client has the larger id.
+    for (const [first, second] of [
+      [1, 2],
+      [2, 1],
+    ] as const) {
+      const { doc, provider, server, state } = await setup({ connected: false });
+      const closed = new Y.Doc();
+      closed.clientID = first;
+      add(closed, 'one');
+      doc.clientID = second;
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(closed), provider);
+      for (const element of doc.getMap('elements').values())
+        (element as Y.Map<unknown>).set('x', -1);
+      expect(state().unsaved).toBe(true);
+      server.accept();
+      vi.advanceTimersByTime(2_000);
+      expect(state()).toMatchObject({ status: 'connected', unsaved: false });
+      expect(elements(server.doc)).toEqual(elements(doc));
+      expect(server.sockets).toHaveLength(1);
+    }
+  });
+
+  test('made in one step with a connection are divided too', async () => {
+    const { doc, server, state } = await setup();
+    add(doc, 'one');
+    vi.advanceTimersByTime(1_000);
+    expect(state()).toMatchObject({ status: 'connected', unsaved: false });
+    expect(elements(server.doc)).toEqual(elements(doc));
+  });
+
+  test('one that cannot be divided stops, and stays unsaved', async () => {
+    const { doc, server, state } = await setup();
+    doc.getMap('elements').set('one', 'a'.repeat(MAX_MESSAGE_BYTES));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(state()).toMatchObject({ status: 'tooBig', unsaved: true });
+    expect(server.sockets).toHaveLength(1);
   });
 });
 
