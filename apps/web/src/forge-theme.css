@@ -1,0 +1,95 @@
+/* Forge UI theme, from Token Studio. Load it after Forge UI's styles. */
+:root {
+  --forge-color-gray-50: #f3faf7;
+  --forge-color-gray-100: #e9f1ef;
+  --forge-color-gray-200: #d5e4e0;
+  --forge-color-gray-300: #b9cdc7;
+  --forge-color-gray-400: #8ba8a0;
+  --forge-color-gray-500: #5c7f75;
+  --forge-color-gray-600: #406157;
+  --forge-color-gray-700: #2b473f;
+  --forge-color-gray-800: #1a302a;
+  --forge-color-gray-900: #0f1e19;
+  --forge-color-gray-950: #091310;
+  --forge-color-brand-50: #eff5f4;
+  --forge-color-brand-100: #dceae7;
+  --forge-color-brand-200: #b9d7cf;
+  --forge-color-brand-300: #89bdb2;
+  --forge-color-brand-400: #56a192;
+  --forge-color-brand-500: #278c7c;
+  --forge-color-brand-600: #007566;
+  --forge-color-brand-700: #0f6659;
+  --forge-color-brand-800: #09493f;
+  --forge-color-brand-900: #0f3831;
+}
+
+:root,
+[data-theme="light"] {
+  --forge-color-bg-canvas: #ffffff;
+  --forge-color-bg-surface: #f3faf7;
+  --forge-color-bg-subtle: #e9f1ef;
+  --forge-color-fg-default: #0f1e19;
+  --forge-color-fg-muted: #406157;
+  --forge-color-border-default: #d5e4e0;
+  --forge-color-border-strong: #5c7f75;
+  --forge-color-border-focus: #007566;
+  --forge-color-accent-default: #0f6659;
+  --forge-color-accent-hover: #09493f;
+  --forge-color-accent-fg: #09493f;
+  --forge-color-danger-bg: #ffe1e1;
+  --forge-color-success-bg: #dcf5e4;
+  --forge-color-warning-bg: #fff1d6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --forge-color-bg-canvas: #091310;
+    --forge-color-bg-surface: #0f1e19;
+    --forge-color-bg-subtle: #1a302a;
+    --forge-color-fg-default: #f3faf7;
+    --forge-color-fg-muted: #8ba8a0;
+    --forge-color-border-default: #2b473f;
+    --forge-color-border-strong: #5c7f75;
+    --forge-color-border-focus: #56a192;
+    --forge-color-accent-default: #007566;
+    --forge-color-accent-hover: #0f6659;
+    --forge-color-accent-fg: #89bdb2;
+    --forge-color-danger-bg: #0f1e19;
+    --forge-color-success-bg: #0f1e19;
+    --forge-color-warning-bg: #0f1e19;
+  }
+}
+
+[data-theme="dark"] {
+  --forge-color-bg-canvas: #091310;
+  --forge-color-bg-surface: #0f1e19;
+  --forge-color-bg-subtle: #1a302a;
+  --forge-color-fg-default: #f3faf7;
+  --forge-color-fg-muted: #8ba8a0;
+  --forge-color-border-default: #2b473f;
+  --forge-color-border-strong: #5c7f75;
+  --forge-color-border-focus: #56a192;
+  --forge-color-accent-default: #007566;
+  --forge-color-accent-hover: #0f6659;
+  --forge-color-accent-fg: #89bdb2;
+  --forge-color-danger-bg: #0f1e19;
+  --forge-color-success-bg: #0f1e19;
+  --forge-color-warning-bg: #0f1e19;
+}
+
+[data-theme="high-contrast"] {
+  --forge-color-bg-canvas: #000000;
+  --forge-color-bg-surface: #000000;
+  --forge-color-bg-subtle: #091310;
+  --forge-color-fg-default: #ffffff;
+  --forge-color-fg-muted: #d5e4e0;
+  --forge-color-border-default: #b9cdc7;
+  --forge-color-border-strong: #ffffff;
+  --forge-color-border-focus: #ffd37a;
+  --forge-color-accent-default: #b9d7cf;
+  --forge-color-accent-hover: #dceae7;
+  --forge-color-accent-fg: #b9d7cf;
+  --forge-color-danger-bg: #000000;
+  --forge-color-success-bg: #000000;
+  --forge-color-warning-bg: #000000;
+}

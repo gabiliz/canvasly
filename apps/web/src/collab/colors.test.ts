@@ -1,9 +1,20 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { PERSON_COLORS, personColor } from './colors.ts';
 
-/** `--forge-color-bg-canvas` of the light and dark themes. */
-const LIGHT_BOARD = '#ffffff';
-const DARK_BOARD = '#0f1115';
+const css = readFileSync(join(import.meta.dirname, '../forge-theme.css'), 'utf8');
+
+/** `--forge-color-bg-canvas` of a theme. */
+function boardOf(theme: 'light' | 'dark'): string {
+  const block = css.split(`[data-theme="${theme}"] {`)[1]?.split('}')[0];
+  const color = block?.match(/--forge-color-bg-canvas: (#[0-9a-f]{6});/)?.[1];
+  if (!color) throw new Error(`No board color in the ${theme} theme`);
+  return color;
+}
+
+const LIGHT_BOARD = boardOf('light');
+const DARK_BOARD = boardOf('dark');
 
 /** WCAG 2 contrast ratio. */
 function contrast(a: string, b: string): number {
