@@ -154,6 +154,11 @@ export const arrowSchema = z
      * only one end is attached to. When there are any, `bend` does not count.
      */
     points: z.array(pointSchema).max(200).readonly().optional(),
+    /**
+     * `elbow` has right angles and goes around the elements at its ends. The path is worked out and
+     * not saved, and `bend` and `points` do not count. `null` is what is left when it is taken away.
+     */
+    route: option(z.enum(['elbow']).nullable()),
     /** In the middle of the arrow. Where that is, and where its lines break, is not saved. */
     ...writing,
   })
