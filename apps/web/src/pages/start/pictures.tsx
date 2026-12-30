@@ -1,5 +1,9 @@
-/** Drawings of boards in plain SVG, so that this page does not download the canvas. */
+/**
+ * Drawings of boards in plain SVG, so that this page does not download the canvas. The looks are only
+ * data, and importing them keeps these pictures in the colors of the board.
+ */
 import { useId } from 'react';
+import { type BoardLook, LOOKS } from '../../canvas/looks.ts';
 import styles from './start.module.css';
 
 const SANS = 'var(--forge-font-family-sans)';
@@ -8,102 +12,32 @@ const HAND = '"Canvasly Start Hand", "Canvasly Start Hand Fallback", cursive';
 const ROUNDED = 'ui-rounded, system-ui, sans-serif';
 const MONO = 'ui-monospace, Menlo, Consolas, monospace';
 
-interface Look {
-  readonly paper: string;
-  readonly grid: 'dots' | 'lines' | 'ruled' | 'none';
-  readonly gridColor: string;
-  readonly ink: string;
-  readonly isHandDrawn: boolean;
-  readonly corner: number;
+interface Style {
+  readonly look: BoardLook;
   readonly font: string;
-  readonly width: number;
-  readonly fills: readonly [string, string, string];
-  readonly note: string;
 }
 
-const STUDIO: Look = {
-  paper: '#fbfcfb',
-  grid: 'dots',
-  gridColor: '#c3d3cd',
-  ink: '#14231f',
-  isHandDrawn: false,
-  corner: 12,
-  font: SANS,
-  width: 2,
-  fills: ['#d5efe6', '#ffe3a3', '#ffd2c2'],
-  note: '#ffe08a',
-};
+const STUDIO: Style = { look: LOOKS.studio, font: SANS };
 
-/** The board styles, in the order of the thumbnails. */
-const LOOKS = {
-  notebook: {
-    paper: '#fdf8ec',
-    grid: 'ruled',
-    gridColor: '#c9dbea',
-    ink: '#2b3354',
-    isHandDrawn: true,
-    corner: 6,
-    font: HAND,
-    width: 2,
-    fills: ['#dbe8f7', '#fbe6a8', '#f8d3cf'],
-    note: '#fdeb9b',
-  },
-  cuttingMat: {
-    paper: '#0f6659',
-    grid: 'lines',
-    gridColor: '#ffffff2b',
-    ink: '#f4fbf8',
-    isHandDrawn: false,
-    corner: 4,
-    font: SANS,
-    width: 2.2,
-    fills: ['#1c7a6b', '#0c463d', '#2b8c7b'],
-    note: '#ffd98a',
-  },
-  blueprint: {
-    paper: '#173a63',
-    grid: 'lines',
-    gridColor: '#ffffff1f',
-    ink: '#e6f0fb',
-    isHandDrawn: false,
-    corner: 0,
-    font: MONO,
-    width: 1.5,
-    fills: ['none', 'none', 'none'],
-    note: '#cfe3f8',
-  },
-  chalkboard: {
-    paper: '#2a312f',
-    grid: 'none',
-    gridColor: 'none',
-    ink: '#f3efe4',
-    isHandDrawn: true,
-    corner: 6,
-    font: HAND,
-    width: 2.6,
-    fills: ['none', 'none', 'none'],
-    note: '#f3d98b',
-  },
-  stickers: {
-    paper: '#fff1e6',
-    grid: 'none',
-    gridColor: 'none',
-    ink: '#2a1d2e',
-    isHandDrawn: false,
-    corner: 28,
-    font: ROUNDED,
-    width: 3.5,
-    fills: ['#8fd9c4', '#ffc94d', '#ff9c86'],
-    note: '#ffe27a',
-  },
-  studio: STUDIO,
-} satisfies Record<string, Look>;
+/** In the order of the thumbnails. The big picture above them already is in Studio. */
+const STYLES: readonly Style[] = [
+  { look: LOOKS.notebook, font: HAND },
+  { look: LOOKS.mat, font: SANS },
+  { look: LOOKS.blueprint, font: MONO },
+  { look: LOOKS.chalk, font: HAND },
+  { look: LOOKS.stickers, font: ROUNDED },
+  STUDIO,
+];
 
-function Grid({ look }: { look: Look }) {
-  if (look.grid === 'dots') return <circle cx="12" cy="12" r="1.3" fill={look.gridColor} />;
-  if (look.grid === 'lines') return <path d="M24 0H0V24" fill="none" stroke={look.gridColor} />;
-  if (look.grid === 'ruled') return <path d="M0 23.5H24" stroke={look.gridColor} />;
-  return null;
+/** About as round as on a board. */
+const CORNERS = { square: 0, soft: 12, round: 28 } as const;
+
+function Grid({ look: { settings } }: { look: BoardLook }) {
+  const { grid, gridColor, gridStyle } = settings;
+  if (!grid) return null;
+  if (gridStyle === 'dots') return <circle cx="12" cy="12" r="1.3" fill={gridColor} />;
+  if (gridStyle === 'lines') return <path d="M24 0H0V24" fill="none" stroke={gridColor} />;
+  return <path d="M0 23.5H24" stroke={gridColor} />;
 }
 
 const roundedRect = (x: number, y: number, width: number, height: number, r: number) =>
@@ -127,29 +61,31 @@ const HAND_SHAPES = {
 };
 
 /** The same small diagram in every style. */
-function Drawing({ look, viewBox }: { look: Look; viewBox: string }) {
+function Drawing({ style: { look, font }, viewBox }: { style: Style; viewBox: string }) {
   const id = useId();
-  const [first, second, third] = look.fills;
+  const { fills, ink, settings, strokeWidth } = look;
+  const corner = CORNERS[settings.corners ?? 'soft'];
   const stroke = {
-    stroke: look.ink,
-    strokeWidth: look.width,
+    stroke: ink,
+    strokeWidth,
     strokeLinejoin: 'round',
     strokeLinecap: 'round',
   } as const;
   const diamond =
-    look.corner > 16
+    corner > 16
       ? 'M450 74q12-10 24 0l74 62q12 10 0 20l-74 62q-12 10-24 0l-74-62q-12-10 0-20z'
       : 'M462 66l98 80-98 80-98-80z';
-  const shapes = look.isHandDrawn
-    ? HAND_SHAPES
-    : {
-        box: roundedRect(110, 96, 176, 100, look.corner),
-        diamond,
-        ellipse: 'M638 146a92 52 0 1 0 184 0a92 52 0 1 0-184 0z',
-        arrows: CLEAN_ARROWS,
-        dashed: roundedRect(612, 318, 190, 108, look.corner),
-      };
-  const label = (x: number, y: number, text: string, size = 20, fill = look.ink) => (
+  const shapes =
+    settings.lines === 'sketch'
+      ? HAND_SHAPES
+      : {
+          box: roundedRect(110, 96, 176, 100, corner),
+          diamond,
+          ellipse: 'M638 146a92 52 0 1 0 184 0a92 52 0 1 0-184 0z',
+          arrows: CLEAN_ARROWS,
+          dashed: roundedRect(612, 318, 190, 108, corner),
+        };
+  const label = (x: number, y: number, text: string, size = 20, fill = ink) => (
     <text x={x} y={y} textAnchor="middle" fontSize={size} fill={fill}>
       {text}
     </text>
@@ -158,7 +94,7 @@ function Drawing({ look, viewBox }: { look: Look; viewBox: string }) {
     <svg
       viewBox={viewBox}
       preserveAspectRatio="xMidYMid slice"
-      style={{ fontFamily: look.font }}
+      style={{ fontFamily: font }}
       aria-hidden="true"
     >
       <defs>
@@ -166,21 +102,26 @@ function Drawing({ look, viewBox }: { look: Look; viewBox: string }) {
           <Grid look={look} />
         </pattern>
       </defs>
-      <rect width="900" height="500" fill={look.paper} />
+      <rect width="900" height="500" fill={settings.background} />
       <rect width="900" height="500" fill={`url(#${id}grid)`} />
-      <path d={shapes.box} fill={first} {...stroke} />
-      <path d={shapes.diamond} fill={second} {...stroke} />
-      <path d={shapes.ellipse} fill={third} {...stroke} />
+      <path d={shapes.box} fill={fills.rectangle} {...stroke} />
+      <path d={shapes.diamond} fill={fills.diamond} {...stroke} />
+      <path d={shapes.ellipse} fill={fills.ellipse} {...stroke} />
       <path d={shapes.arrows} fill="none" {...stroke} />
       <rect
         x="128"
         y="296"
         width="170"
         height="150"
-        rx={Math.min(look.corner, 18)}
-        fill={look.note}
+        rx={Math.min(corner, 18)}
+        fill={fills.sticky}
       />
-      <path d={shapes.dashed} fill={first} {...stroke} strokeDasharray={look.width * 3} />
+      <path
+        d={shapes.dashed}
+        fill={fills.rectangle}
+        {...stroke}
+        strokeDasharray={strokeWidth * 3}
+      />
       {label(198, 153, 'Sketch')}
       {label(462, 153, 'Good?')}
       {label(730, 153, 'Ship it')}
@@ -208,7 +149,7 @@ function Cursor({ name, color, x, y }: { name: string; color: string; x: number;
 export function SharedBoard() {
   return (
     <div className={styles.shot} aria-hidden="true">
-      <Drawing look={STUDIO} viewBox="0 0 900 500" />
+      <Drawing style={STUDIO} viewBox="0 0 900 500" />
       <Cursor name="Ana" color="#c2410c" x={66} y={36} />
       <Cursor name="Bruno" color="#9333ea" x={34} y={74} />
     </div>
@@ -218,8 +159,8 @@ export function SharedBoard() {
 export function BoardStyles() {
   return (
     <div className={styles.styles} aria-hidden="true">
-      {Object.entries(LOOKS).map(([name, look]) => (
-        <Drawing key={name} look={look} viewBox="150 56 430 268" />
+      {STYLES.map((style) => (
+        <Drawing key={style.look.label} style={style} viewBox="150 56 430 268" />
       ))}
     </div>
   );
