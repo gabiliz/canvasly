@@ -13,6 +13,9 @@ export interface DocumentChange {
   readonly removed: readonly string[];
 }
 
+/** What one step of the history deleted and added. */
+type Step = NonNullable<ReturnType<Y.UndoManager['undo']>>;
+
 /** Marks what this user did. Only these changes can be undone. */
 const LOCAL = Symbol('local');
 
@@ -92,14 +95,49 @@ export class BoardDocument {
   }
 
   undo(): void {
-    this.#history.undo();
+    this.#step('undo');
     // Steps that others made impossible, such as moving what they deleted, go without an event.
     this.#notify({ changed: [], removed: [] });
   }
 
   redo(): void {
-    this.#history.redo();
+    this.#step('redo');
     this.#notify({ changed: [], removed: [] });
+  }
+
+  /**
+   * Yjs takes back a value of this user also when it cannot put the one from before in its place,
+   * because someone else wrote at the same time. The property would be gone, and the element with it.
+   * So what is missing gets its value from before, in the same step. See ADR 0016.
+   */
+  #step(action: 'undo' | 'redo'): void {
+    const history = this.#history;
+    const flag = action === 'undo' ? 'undoing' : 'redoing';
+    try {
+      this.#doc.transact((transaction) => {
+        const step = history[action]();
+        if (step) this.#fillIn(step, transaction);
+        // Yjs reads it when the transaction ends, to know which list the opposite step goes to.
+        history[flag] = true;
+      }, history);
+    } finally {
+      history[flag] = false;
+    }
+  }
+
+  /** What someone else wrote later is there, so it is not missing and stays. */
+  #fillIn({ deletions, insertions }: Step, transaction: Y.Transaction): void {
+    Y.iterateDeletedStructs(transaction, deletions, (item) => {
+      if (!(item instanceof Y.Item) || item.parentSub === null) return;
+      // Elements are maps, and Yjs can bring those back. A value that came and went does not count.
+      if (item.content instanceof Y.ContentType || Y.isDeleted(insertions, item.id)) return;
+      const parent = item.parent as Y.Map<unknown>;
+      // An element that was deleted comes back as another map with the same id.
+      const map =
+        parent === this.#settingsMap ? parent : this.#map.get(parent._item?.parentSub ?? '');
+      if (map instanceof Y.Map && !map.has(item.parentSub))
+        map.set(item.parentSub, item.content.getContent().at(-1));
+    });
   }
 
   subscribe(listener: (change: DocumentChange) => void): () => void {
