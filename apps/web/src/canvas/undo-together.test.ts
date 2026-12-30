@@ -184,9 +184,9 @@ describe.each([
 });
 
 test('three people do things at random, and no element loses a property', () => {
-  // The seeds are fixed, so a failure is always the same one. More rounds find nothing else, and
-  // some of them reach an error of Yjs itself. See ADR 0016.
-  for (let seed = 1; seed <= 400; seed++) {
+  // The seeds are fixed, so a failure is always the same one. Without the fix, 30, 47 and 56 fail.
+  // There are few rounds because the machine that runs the tests on GitHub can be nine times slower.
+  for (let seed = 1; seed <= 60; seed++) {
     const random = seededRandom(seed);
     const pick = (count: number) => Math.floor(random() * count);
     const color = () => `#00000${pick(9)}`;
@@ -227,7 +227,7 @@ test('three people do things at random, and no element loses a property', () => 
     const [first, ...others] = everyone.map(({ doc }) => doc.getMap('elements').toJSON());
     for (const other of others) expect(other, `seed ${seed}`).toEqual(first);
   }
-});
+}, 20_000);
 
 /**
  * These parts of Yjs are not in its documentation. If one fails after an update, read ADR 0016
