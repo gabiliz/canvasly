@@ -125,14 +125,17 @@ test('shows only what the elements that are not locked can have', () => {
   expect(board.elements.get('sticky')).toEqual(locked);
 });
 
-test('gives the focus to the list of elements when it goes away with it', () => {
+test.each([
+  { why: 'a lock', key: { key: 'L', ctrlKey: true, shiftKey: true } },
+  { why: 'the eraser', key: { key: 'e' } },
+])('gives the focus to the list of elements when it goes away with it: $why', ({ key }) => {
   setup([rectangle]);
   selectAll();
   const button = screen.getByRole('button', { name: 'Style' });
   act(() => button.focus());
   fireEvent.click(button);
   expect(document.activeElement).toBe(button);
-  act(() => fireEvent.keyDown(button, { key: 'L', ctrlKey: true, shiftKey: true }));
+  act(() => fireEvent.keyDown(button, key));
   expect(panel()).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole('listbox', { name: 'Board elements' }));
 });

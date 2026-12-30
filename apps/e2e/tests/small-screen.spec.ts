@@ -24,7 +24,7 @@ for (const font of ['Simple', 'By hand', 'Rounded', 'Mono'])
     await ana.page.keyboard.press('Enter');
     await expect(ana.page.getByRole('button', { name: 'Arrange' })).toBeVisible();
     // And back to the phone, where the toolbar has to give up tools again.
-    for (const width of [360, 768, 1024, 1120, 1130, 1280, 360]) {
+    for (const width of [360, 768, 900, 1024, 1120, 1130, 1280, 360]) {
       await resize(ana.page, width);
       // From 70rem on, all of the tools are in the toolbar.
       if (width >= 1120)
@@ -41,6 +41,12 @@ for (const font of ['Simple', 'By hand', 'Rounded', 'Mono'])
         expect.soft(isOnTop, `${name} is not covered`).toBe(true);
       }
       expect.soft(await overlappingBars(ana.page), `bars at ${width}`).toEqual([]);
+      // On a narrow screen, only screen readers have the help for the keyboard.
+      if (width > 800) {
+        await ana.page.getByRole('listbox', { name: 'Board elements' }).focus();
+        const bars = await overlappingBars(ana.page, true);
+        expect.soft(bars, `bars at ${width}, with the help`).toEqual([]);
+      }
       // A viewer has fewer buttons, so the others are in other places.
       await resize(carla.page, width);
       expect.soft(await overlappingBars(carla.page), `bars of a viewer at ${width}`).toEqual([]);
@@ -75,7 +81,7 @@ async function resize(page: Page, width: number): Promise<void> {
 }
 
 /** The bars around the board that are on top of each other, by their names. */
-async function overlappingBars(page: Page): Promise<string[]> {
+async function overlappingBars(page: Page, withHelp = false): Promise<string[]> {
   const around = (name: string) => page.getByRole('button', { name }).locator('..');
   const bars = {
     title: page.locator('header'),
@@ -85,6 +91,7 @@ async function overlappingBars(page: Page): Promise<string[]> {
     people: around('3 people here'),
     view: page.getByRole('group', { name: 'Zoom' }).locator('..'),
     style: page.getByRole('region', { name: 'Style' }),
+    ...(withHelp && { help: page.getByText(/^Arrow keys: go through/) }),
   };
   const boxes = await Promise.all(
     Object.entries(bars).map(async ([name, bar]) => ({
