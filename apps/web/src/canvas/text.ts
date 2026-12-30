@@ -20,6 +20,8 @@ export const LINE_HEIGHT = 1.25;
 const SHAPE_PADDING = 8;
 /** Lines are not narrower than this many times the size of the text: about six letters. */
 const MIN_LINE_WIDTH = 3;
+/** A shape gets wider for a word of up to this many times the size of the text. Longer ones break. */
+const MAX_WORD_WIDTH = 12;
 
 type ColoredText = Exclude<EditableElement, CodeElement>;
 
@@ -179,8 +181,11 @@ export function shapeText(shape: ShapeElement, measure: MeasureText): ShapeText 
   if (cached?.measure === measure) return cached.text;
   const area = textArea(shape);
   const fontSize = textSizeOf(shape);
-  const lineWidth = Math.max(area.width, MIN_LINE_WIDTH * fontSize);
   const measureLine = (line: string) => measure(line, fontSize);
+  const word = widestWord(textOf(shape), measureLine);
+  // In another font, a word can be a bit wider than the shape was made for. It takes some padding.
+  const roomForWord = word <= shape.width * insideOf(shape) ? word : 0;
+  const lineWidth = Math.max(area.width, MIN_LINE_WIDTH * fontSize, roomForWord);
   const lines = wrapText(textOf(shape), lineWidth, measureLine, true);
   const width = widthOf(lines, measureLine);
   const height = lines.length * fontSize * LINE_HEIGHT;
@@ -213,10 +218,14 @@ export function widthOf(lines: readonly string[], measure: (line: string) => num
   return lines.reduce((widest, line) => Math.max(widest, measure(line)), 0);
 }
 
+/** Lines only break at these, as in `wrapText`. */
+const widestWord = (text: string, measure: (word: string) => number) =>
+  widthOf(text.split(/[ \n]/), measure);
+
 /** An empty text needs no room, so a shape without one keeps its size. */
 function withShapeText(shape: ShapeElement, text: string, measure: MeasureText): ShapeElement {
-  const next = { ...shape, text };
-  if (text === '') return next;
+  if (text === '') return { ...shape, text };
+  const next = withRoomForWords({ ...shape, text }, measure);
   const { isCut, ...needed } = shapeText(next, measure);
   if (!isCut) return next;
   const share = insideOf(shape);
@@ -225,6 +234,15 @@ function withShapeText(shape: ShapeElement, text: string, measure: MeasureText):
     Math.max(next.width, paddedSide(needed.width) / share),
     Math.max(next.height, paddedSide(needed.height) / share),
   );
+}
+
+/** Wide enough for the longest word, up to a limit, so that words do not break in the middle. */
+function withRoomForWords(shape: ShapeElement, measure: MeasureText): ShapeElement {
+  const fontSize = textSizeOf(shape);
+  const word = widestWord(textOf(shape), (each) => measure(each, fontSize));
+  const needed = Math.min(word, MAX_WORD_WIDTH * fontSize);
+  if (needed <= textArea(shape).width + ROUNDING) return shape;
+  return growFromTopLeft(shape, paddedSide(needed) / insideOf(shape), shape.height);
 }
 
 /**

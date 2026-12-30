@@ -87,16 +87,43 @@ describe('where the text goes', () => {
     expect(withText(tall, 'a', measure)).toMatchObject({ width: 200, height: 141 });
   });
 
-  test('a tiny shape gets wide enough for a few letters, and not only one in each line', () => {
+  test('a tiny shape gets wide enough for its longest word', () => {
     for (const [, shape] of SHAPES) {
       const tiny = { ...shape, width: 8, height: 8 };
       const next = withText(tiny, 'Hello wonderful world', measure);
-      // Three times the size of the text, which here is 6 letters.
-      expect(shapeText(next, measure).lines).toEqual(['Hello', 'wonder', 'ful', 'world']);
-      expect(next.height).toBeLessThan(250);
+      expect(shapeText(next, measure).lines).toEqual(['Hello', 'wonderful', 'world']);
+      expect(shapeText(next, measure).isCut).toBe(false);
       // One letter needs no more than its own width.
       expect(withText(tiny, '1', measure).width).toBeLessThan(55);
     }
+  });
+
+  test.each(SHAPES)('a %s gets wider for a word, and only as much as it needs', (_, shape) => {
+    const narrow = { ...shape, width: 100 };
+    const next = withText(narrow, 'Paid already-done?', measure);
+    expect(shapeText(next, measure).lines).toEqual(['Paid', 'already-done?']);
+    expect(textArea(next).width).toBeCloseTo(130);
+    // Breaking between words is enough here.
+    const wide = { ...shape, width: 160 };
+    expect(withText(wide, 'a b c d e f g h i j k', measure).width).toBe(160);
+  });
+
+  test('a word with no end makes the shape wider up to a limit, and then breaks', () => {
+    for (const [, shape] of SHAPES) {
+      const next = withText({ ...shape, width: 100 }, `see ${'x'.repeat(60)}`, measure);
+      // 12 times the size of the text, which here is 24 letters.
+      const [see, ...rest] = shapeText(next, measure).lines;
+      expect([see, ...rest.map(({ length }) => length)]).toEqual(['see', 24, 24, 12]);
+      expect(textArea(next).width).toBeCloseTo(240);
+    }
+  });
+
+  test('a word that is a bit wider in the font of someone else uses the padding', () => {
+    const here = withText({ ...box, width: 60 }, 'already?', measure);
+    const wider: MeasureText = (text, size) => measure(text, size) * 1.1;
+    expect(shapeText(here, wider).lines).toEqual(['already?']);
+    // Someone who makes the shape much smaller sees all of the word, in pieces.
+    expect(shapeText({ ...here, width: 76 }, measure).lines).toEqual(['alread', 'y?']);
   });
 
   test('a shape without text never changes size', () => {
