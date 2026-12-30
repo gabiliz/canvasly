@@ -6,6 +6,7 @@ import {
   MAX_ZOOM,
   MIN_ZOOM,
   panBy,
+  pinchBy,
   screenToWorld,
   visibleBounds,
   worldToScreen,
@@ -61,6 +62,25 @@ describe('zoomAt', () => {
     const back = zoomAt(zoomAt(camera, anchor, 5), anchor, camera.zoom);
     expect(back.x).toBeCloseTo(camera.x);
     expect(back.y).toBeCloseTo(camera.y);
+  });
+});
+
+describe('pinchBy', () => {
+  const from = { x: 250, y: 400 };
+  const to = { x: 310, y: 330 };
+
+  test.each([0.5, 1, 3, 1_000, 0])('keeps the point under the fingers, scaled by %d', (scale) => {
+    const before = screenToWorld(camera, from);
+    const after = screenToWorld(pinchBy(camera, { from, to, scale }), to);
+    expect(after.x).toBeCloseTo(before.x);
+    expect(after.y).toBeCloseTo(before.y);
+  });
+
+  test('moves the board at a limit of the zoom', () => {
+    const closest = { ...camera, zoom: MAX_ZOOM };
+    expect(pinchBy(closest, { from, to, scale: 2 })).toEqual(
+      panBy(closest, { x: to.x - from.x, y: to.y - from.y }),
+    );
   });
 });
 

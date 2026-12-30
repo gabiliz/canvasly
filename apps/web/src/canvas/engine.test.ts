@@ -1,9 +1,14 @@
-import type { ArrowElement, CanvasElement, RectangleElement } from '@canvasly/shared';
+import type {
+  ArrowElement,
+  BoardSettings,
+  CanvasElement,
+  RectangleElement,
+} from '@canvasly/shared';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { stubCanvas } from '../test-canvas.ts';
 import { arrow, rectangle, sticky, text } from '../test-elements.ts';
-import { screenToWorld } from './camera.ts';
+import { MAX_ZOOM, MIN_ZOOM, screenToWorld } from './camera.ts';
 import { BoardDocument } from './document.ts';
 import { arrowPieces } from './elements.ts';
 import { CanvasEngine } from './engine.ts';
@@ -354,6 +359,110 @@ test('duplicating and pasting add copies and select them', () => {
   engine.paste([sticky]);
   // The first note was centered on the screen, so this copy lands exactly on it.
   expect(board.elements.get(selection()[0] ?? '')).toMatchObject({ x: 0, y: 0, z: 2 });
+});
+
+describe('opening a saved board', () => {
+  const { mat, notebook, studio } = LOOKS;
+  const plain = new BoardDocument().settings;
+  const withLookOf = (settings: Partial<BoardSettings>) =>
+    new BoardDocument([], undefined, settings).settings;
+  const saved: CanvasElement[] = [
+    { ...square('a', 1_000), z: 5, groupId: 'group', locked: true },
+    { ...square('b', 1_400), z: 7, groupId: 'group' },
+    // The ends are old: the elements moved after the arrow was attached.
+    { ...arrow, z: 9, startBinding: 'a', endBinding: 'b', end: { x: -9_000, y: 0 } },
+  ];
+
+  test('a board without elements comes back as it was, in one step', () => {
+    const { board, camera, engine, selection } = setup([]);
+    engine.importBoard(saved, withLookOf(mat.settings));
+
+    const [a, b, line] = [...board.elements.values()];
+    expect([a, b, line]).toEqual([
+      { ...saved[0], id: a?.id, groupId: a?.groupId, z: 1 },
+      { ...saved[1], id: b?.id, groupId: a?.groupId, z: 2 },
+      { ...saved[2], id: line?.id, startBinding: a?.id, endBinding: b?.id, z: 3 },
+    ]);
+    expect(saved.map(({ id }) => id)).not.toContain(a?.id);
+    expect(board.settings).toEqual(withLookOf(mat.settings));
+    expect(selection()).toEqual([]);
+    // All of it is in view.
+    expect(screenToWorld(camera(), { x: 400, y: 300 }).x).toBeCloseTo(1_250);
+
+    engine.undo();
+    expect(board.elements.size).toBe(0);
+    expect(board.settings).toEqual(plain);
+    expect(board.canUndo).toBe(false);
+    engine.redo();
+    expect(board.elements.size).toBe(3);
+    expect(board.settings).toEqual(withLookOf(mat.settings));
+  });
+
+  test('what the saved board never chose is missing again, also for someone else', () => {
+    const { board, engine, other } = setup([]);
+    board.startWith(studio.settings);
+    engine.importBoard(saved, plain);
+    expect(board.settings).toEqual(plain);
+    other((theirs) => expect(theirs.settings).toEqual(plain));
+    engine.undo();
+    expect(board.settings).toEqual(withLookOf(studio.settings));
+  });
+
+  test('a look that still waits for its font does not come after it', async () => {
+    const { board, engine } = setup([]);
+    engine.changeSettings(notebook.settings);
+    engine.importBoard(saved, withLookOf(mat.settings));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(board.settings).toEqual(withLookOf(mat.settings));
+  });
+
+  test('a board with something keeps its look, and the rest arrives in the middle', () => {
+    const { board, engine, camera, selection, send } = setup();
+    const before = { camera: camera(), settings: board.settings };
+    // Not where the pointer is, which was on a menu.
+    send('pointermove', 10, 10);
+    engine.importBoard(saved, withLookOf(mat.settings));
+
+    const [a, b, line] = [...board.elements.values()].slice(3);
+    // 500 wide around (5050, 50), which is the middle of the screen.
+    expect(a).toMatchObject({ x: 4_800, y: 0, locked: false });
+    expect(b).toMatchObject({ x: 5_200, y: 0, groupId: a?.groupId });
+    expect(line).toMatchObject({ startBinding: a?.id, endBinding: b?.id });
+    expect(selection()).toEqual([a?.id, b?.id, line?.id]);
+    expect({ camera: camera(), settings: board.settings }).toEqual(before);
+
+    engine.undo();
+    expect([...board.elements.keys()]).toEqual(['left', 'middle', 'right']);
+    expect(board.canUndo).toBe(false);
+  });
+
+  test('a text from a board with another font gets the size that it has here', () => {
+    const wide = { ...text, width: 500, height: 25 };
+    const { engine, last } = setup();
+    engine.importBoard([wide], plain);
+    expect(last()).toMatchObject({ width: 500 });
+    engine.importBoard([wide], withLookOf({ font: 'hand' }));
+    expect(last()).toMatchObject({ width: 50 });
+  });
+
+  test('the same board twice gives two copies', () => {
+    const { board, engine } = setup([]);
+    engine.importBoard(saved, plain);
+    engine.importBoard(saved, plain);
+    expect(board.elements.size).toBe(6);
+  });
+
+  test('nothing to open changes nothing, and a viewer cannot open anything', () => {
+    const { board, engine } = setup([]);
+    engine.importBoard([], withLookOf(mat.settings));
+    expect(board.settings).toEqual(plain);
+    expect(board.canUndo).toBe(false);
+
+    const viewer = setup([], true);
+    viewer.engine.importBoard(saved, withLookOf(mat.settings));
+    expect(viewer.board.elements.size).toBe(0);
+    expect(viewer.board.settings).toEqual(plain);
+  });
 });
 
 describe('someone else changes the board', () => {
@@ -1511,5 +1620,494 @@ describe('erasing', () => {
     other((theirs) => theirs.change([], ['c']));
     send('pointerup', 160, 125);
     expect(ids()).toEqual(['b']);
+  });
+});
+
+describe('two fingers', () => {
+  /** Fingers by number, as a touch screen sends them. */
+  function touching(elements?: CanvasElement[], readOnly?: boolean) {
+    const board = setup(elements, readOnly);
+    const { overlay, send } = board;
+    const init = (pointerId: number): PointerEventInit => ({ pointerId, pointerType: 'touch' });
+    const put = (id: number, x: number, y: number, more: PointerEventInit = {}) =>
+      send('pointerdown', x, y, { ...init(id), ...more });
+    const slide = (id: number, x: number, y: number) => send('pointermove', x, y, init(id));
+    const lift = (id: number, x = 0, y = 0) => {
+      for (const type of ['pointerup', 'lostpointercapture', 'pointerleave'])
+        send(type, x, y, init(id));
+    };
+    /** With one finger, from (100, 100). */
+    const stroke = (id = 9) => {
+      board.engine.setTool('freehand');
+      const before = board.board.elements.size;
+      put(id, 100, 100);
+      slide(id, 150, 150);
+      slide(id, 200, 120);
+      lift(id, 200, 120);
+      return board.board.elements.size - before;
+    };
+    const world = (x: number, y: number) => screenToWorld(board.camera(), { x, y });
+    return { ...board, overlay, put, slide, lift, stroke, world };
+  }
+
+  test('zoom and move at once, and the point under the middle stays there', async () => {
+    const { camera, put, slide, world } = touching();
+    put(1, 300, 300);
+    put(2, 400, 300);
+    const middle = world(350, 300);
+    slide(1, 250, 200);
+    slide(2, 450, 200);
+    await nextFrame();
+    expect(camera().zoom).toBeCloseTo(2);
+    expect(world(350, 200).x).toBeCloseTo(middle.x);
+    expect(world(350, 200).y).toBeCloseTo(middle.y);
+    slide(1, 350, 250);
+    slide(2, 450, 250);
+    await nextFrame();
+    expect(camera().zoom).toBeCloseTo(1);
+    expect(world(400, 250).x).toBeCloseTo(middle.x);
+    expect(world(400, 250).y).toBeCloseTo(middle.y);
+  });
+
+  test('the camera changes and the board is drawn once per frame', async () => {
+    const { context, engine, put, slide } = touching();
+    put(1, 300, 300);
+    put(2, 400, 300);
+    await nextFrame();
+    let changes = 0;
+    engine.store.subscribe((state, before) => {
+      if (state.camera !== before.camera) changes++;
+    });
+    context.setTransform.mockClear();
+    slide(1, 299, 300);
+    slide(2, 401, 300);
+    await nextFrame();
+    const once = context.setTransform.mock.calls.length;
+    expect(once).toBeGreaterThan(0);
+    context.setTransform.mockClear();
+    for (let step = 1; step <= 5; step++) {
+      slide(1, 299 - step, 300);
+      slide(2, 401 + step, 300);
+    }
+    expect(changes).toBe(1);
+    await nextFrame();
+    await nextFrame();
+    expect(changes).toBe(2);
+    expect(context.setTransform).toHaveBeenCalledTimes(once);
+  });
+
+  test('stop at the limits of the zoom, where they still move the board', async () => {
+    const { camera, engine, put, slide, world } = touching();
+    for (const [zoom, limit, end] of [
+      [15, MAX_ZOOM, 700],
+      [0.021, MIN_ZOOM, 130],
+    ] as const) {
+      engine.showView({ x: 5_000, y: 0, zoom });
+      put(1, 100, 300, { isPrimary: true });
+      put(2, 300, 300);
+      const middle = world(200, 300);
+      slide(2, end, 300);
+      await nextFrame();
+      expect(camera().zoom).toBe(limit);
+      expect(world((100 + end) / 2, 300).x).toBeCloseTo(middle.x);
+      slide(1, 100, 350);
+      slide(2, end, 350);
+      await nextFrame();
+      expect(camera().zoom).toBe(limit);
+      expect(world((100 + end) / 2, 350).y).toBeCloseTo(middle.y);
+    }
+  });
+
+  test('at the same point do not make a huge zoom', async () => {
+    const { camera, put, slide } = touching();
+    put(1, 300, 300);
+    put(2, 300, 300);
+    slide(2, 301, 300);
+    await nextFrame();
+    expect(camera().zoom).toBe(1);
+    slide(2, 300, 300);
+    await nextFrame();
+    expect(camera()).toEqual({ x: 4_650, y: -250, zoom: 1 });
+  });
+
+  test.each(['freehand', 'rectangle', 'arrow', 'text', 'sticky', 'eraser'] as const)(
+    'drop what the first one started with the tool %s',
+    async (tool) => {
+      const { board, engine, last, lift, put, selection, slide } = touching();
+      engine.select(['left']);
+      engine.setTool(tool);
+      put(1, 340, 300);
+      slide(1, 460, 320);
+      put(2, 600, 300);
+      slide(2, 650, 300);
+      lift(1);
+      lift(2);
+      expect(board.elements.size).toBe(3);
+      expect(last()?.id).toBe('right');
+      expect(board.canUndo).toBe(false);
+      expect(selection()).toEqual(['left']);
+      expect(engine.store.getState()).toMatchObject({ editing: null, tool });
+      expect(engine.elementOnScreen('middle')).toEqual(board.elements.get('middle'));
+    },
+  );
+
+  test('put a moved element back, and the selection from before', () => {
+    const { board, engine, lift, put, selection, slide } = touching();
+    engine.select(['left']);
+    put(1, 400, 300);
+    slide(1, 460, 320);
+    expect(selection()).toEqual(['middle']);
+    put(2, 600, 300);
+    expect(selection()).toEqual(['left']);
+    lift(1, 460, 320);
+    lift(2, 600, 300);
+    expect(engine.elementOnScreen('middle')).toMatchObject({ x: 5_000, y: 0 });
+    expect(board.canUndo).toBe(false);
+  });
+
+  test('an element that the first one only pressed is not selected', () => {
+    const { lift, put, selection } = touching();
+    put(1, 400, 300);
+    expect(selection()).toEqual(['middle']);
+    put(2, 600, 300);
+    lift(2);
+    lift(1, 400, 300);
+    expect(selection()).toEqual([]);
+  });
+
+  test('the one that is left does nothing until it is lifted, and then one draws', async () => {
+    const { board, camera, engine, lift, put, slide, stroke } = touching();
+    engine.setTool('freehand');
+    put(1, 300, 300);
+    put(2, 400, 300);
+    slide(2, 500, 300);
+    lift(1);
+    const before = camera();
+    expect(before.zoom).toBeCloseTo(2);
+    slide(2, 700, 500);
+    await nextFrame();
+    lift(2, 700, 500);
+    expect(camera()).toBe(before);
+    expect(board.canUndo).toBe(false);
+    expect(stroke()).toBe(1);
+  });
+
+  test('a third one is ignored, and one that comes back pinches again', async () => {
+    const { board, camera, lift, put, slide, stroke } = touching();
+    put(1, 300, 300);
+    put(2, 400, 300);
+    const before = camera();
+    put(3, 600, 500);
+    slide(3, 100, 100);
+    await nextFrame();
+    expect(camera()).toBe(before);
+    lift(3);
+    lift(1);
+    put(4, 300, 300);
+    slide(4, 200, 300);
+    await nextFrame();
+    expect(camera().zoom).toBeCloseTo(2);
+    lift(4);
+    lift(2);
+    expect(board.canUndo).toBe(false);
+    expect(stroke()).toBe(1);
+  });
+
+  test('a viewer can do it too', async () => {
+    const { board, camera, put, slide } = touching(SQUARES, true);
+    put(1, 400, 300);
+    put(2, 500, 300);
+    slide(2, 600, 300);
+    await nextFrame();
+    expect(camera().zoom).toBeCloseTo(2);
+    expect(board.canUndo).toBe(false);
+  });
+
+  test('what was being typed is kept', () => {
+    const { board, click, engine, last, lift, put } = touching();
+    engine.setTool('text');
+    click(100, 100);
+    engine.updateText('Hi');
+    put(1, 300, 400);
+    put(2, 500, 400);
+    lift(1);
+    lift(2);
+    expect(last()).toMatchObject({ type: 'text', text: 'Hi' });
+    expect(engine.store.getState().editing).toBeNull();
+    engine.undo();
+    expect(board.elements.size).toBe(3);
+  });
+
+  test('Escape ends it, and the fingers do nothing more', async () => {
+    const { camera, engine, lift, put, slide, stroke } = touching();
+    put(1, 300, 300);
+    put(2, 400, 300);
+    engine.cancel();
+    const before = camera();
+    slide(2, 600, 300);
+    await nextFrame();
+    expect(camera()).toBe(before);
+    lift(1);
+    lift(2);
+    expect(stroke()).toBe(1);
+  });
+
+  test('the cursor of the others stays on the same point of the board', async () => {
+    const { engine, lift, put, send, slide, world } = touching();
+    put(1, 300, 300);
+    put(2, 400, 300);
+    const middle = world(350, 300);
+    const seen: unknown[] = [];
+    engine.onPointerMove(() => seen.push(engine.pointer));
+    expect(engine.pointer).toEqual(middle);
+    slide(1, 200, 250);
+    slide(2, 500, 350);
+    // A mouse that moves over the board at the same time.
+    send('pointermove', 10, 10, { pointerId: 50, pointerType: 'mouse' });
+    await nextFrame();
+    expect(engine.pointer?.x).toBeCloseTo(middle.x);
+    expect(engine.pointer?.y).toBeCloseTo(middle.y);
+    lift(1);
+    slide(2, 700, 500);
+    await nextFrame();
+    expect(engine.pointer?.x).toBeCloseTo(middle.x);
+    expect(seen).toEqual([]);
+    lift(2);
+    expect(engine.pointer).toBeNull();
+  });
+
+  describe('a finger that is gone is not counted', () => {
+    type Board = ReturnType<typeof touching>;
+    const touch = (pointerId: number) => ({ pointerId, pointerType: 'touch' });
+    const losses: [string, (board: Board, id: number) => void][] = [
+      ['pointercancel', ({ send }, id) => send('pointercancel', 0, 0, touch(id))],
+      ['lostpointercapture', ({ send }, id) => send('lostpointercapture', 0, 0, touch(id))],
+      ['leaving the screen', ({ lift }, id) => lift(id, -5, -5)],
+    ];
+
+    test.each(losses)('%s of the only one', (_, lose) => {
+      const board = touching();
+      board.engine.setTool('freehand');
+      board.put(1, 300, 300);
+      board.slide(1, 350, 300);
+      lose(board, 1);
+      const before = board.camera();
+      expect(board.stroke()).toBe(1);
+      expect(board.camera()).toBe(before);
+    });
+
+    test.each(losses)('%s of each one of two', async (_, lose) => {
+      for (const order of [
+        [1, 2],
+        [2, 1],
+      ] as const) {
+        const board = touching();
+        board.put(1, 300, 300);
+        board.put(2, 400, 300);
+        lose(board, order[0]);
+        const before = board.camera();
+        board.slide(order[1], 600, 500);
+        await nextFrame();
+        expect(board.camera()).toBe(before);
+        lose(board, order[1]);
+        expect(board.stroke()).toBe(1);
+        expect(board.camera()).toBe(before);
+      }
+    });
+
+    test.each([1, 2])('the window loses the focus with %d of them', async (count) => {
+      const { board, camera, engine, lift, put, slide, stroke } = touching();
+      engine.setTool('freehand');
+      for (let id = 1; id <= count; id++) put(id, 200 + id * 100, 300);
+      slide(1, 320, 320);
+      window.dispatchEvent(new Event('blur'));
+      expect(engine.pointer).toBeNull();
+      const before = camera();
+      expect(stroke()).toBe(1);
+      // They were still there, and come back to life.
+      slide(1, 500, 500);
+      await nextFrame();
+      lift(1);
+      expect(camera()).toBe(before);
+      expect(board.elements.size).toBe(4);
+      expect(stroke()).toBe(1);
+    });
+
+    test('one that left without any event', () => {
+      const { board, engine, lift, put, slide } = touching();
+      engine.setTool('freehand');
+      put(1, 300, 300, { isPrimary: true });
+      put(2, 400, 300);
+      put(3, 100, 100, { isPrimary: true });
+      slide(3, 200, 200);
+      lift(3, 200, 200);
+      expect(board.elements.size).toBe(4);
+    });
+
+    test('one on a button', () => {
+      const { camera, engine, lift, overlay, put, slide, board } = touching();
+      const button = document.createElement('button');
+      overlay.parentElement?.append(button);
+      const press = (type: string, id: number) =>
+        button.dispatchEvent(new PointerEvent(type, { ...touch(id), bubbles: true }));
+      const before = camera();
+      engine.setTool('freehand');
+      press('pointerdown', 7);
+      put(1, 100, 100);
+      press('pointerdown', 8);
+      slide(1, 200, 200);
+      lift(1, 200, 200);
+      expect(board.elements.size).toBe(4);
+      expect(camera()).toBe(before);
+    });
+  });
+
+  test('the palm of the hand does not end the stroke of a pen, and is not a pinch', async () => {
+    const { board, camera, engine, last, lift, put, send, slide, stroke } = touching();
+    const pen = { pointerId: 20, pointerType: 'pen' };
+    const before = camera();
+    engine.setTool('freehand');
+    send('pointerdown', 100, 100, pen);
+    put(1, 500, 500, { isPrimary: true });
+    put(2, 560, 500);
+    send('pointermove', 150, 150, pen);
+    slide(1, 510, 520);
+    slide(2, 600, 520);
+    await nextFrame();
+    lift(2);
+    expect(engine.pointer).toEqual({ x: 4_800, y: -100 });
+    send('pointermove', 200, 100, pen);
+    send('pointerup', 200, 100, pen);
+    expect(board.elements.size).toBe(4);
+    expect(last()).toMatchObject({ type: 'freehand' });
+    expect(camera()).toBe(before);
+    lift(1);
+    expect(stroke()).toBe(1);
+  });
+
+  test.each([1, 2])('a pen draws when %d points of the palm were there before', async (count) => {
+    const { board, camera, engine, last, lift, put, send, slide, stroke } = touching();
+    const pen = { pointerId: 20, pointerType: 'pen' };
+    engine.setTool('freehand');
+    for (let id = 1; id <= count; id++) put(id, 400 + id * 60, 500, { isPrimary: id === 1 });
+    slide(1, 440, 510);
+    await nextFrame();
+    const before = camera();
+    send('pointerdown', 100, 100, pen);
+    send('pointermove', 150, 150, pen);
+    slide(count, 700, 550);
+    await nextFrame();
+    lift(count, 700, 550);
+    expect(engine.pointer).toEqual(screenToWorld(before, { x: 150, y: 150 }));
+    send('pointermove', 200, 100, pen);
+    send('pointerup', 200, 100, pen);
+    lift(1);
+    expect(camera()).toBe(before);
+    expect(board.elements.size).toBe(4);
+    const start = screenToWorld(before, { x: 100, y: 100 });
+    expect(last()).toMatchObject({ type: 'freehand', x: expect.closeTo(start.x) });
+    expect(stroke()).toBe(1);
+  });
+
+  test('a mouse and a finger are not a pinch, in any order', async () => {
+    const { board, camera, lift, put, send, slide } = touching();
+    const mouse = { pointerId: 20, pointerType: 'mouse' };
+    const before = camera();
+    put(1, 100, 500);
+    send('pointerdown', 400, 300, mouse);
+    send('pointermove', 460, 300, mouse);
+    slide(1, 101, 501);
+    await nextFrame();
+    send('pointerup', 460, 300, mouse);
+    lift(1);
+    send('pointerdown', 400, 300, mouse);
+    put(2, 100, 500);
+    send('pointermove', 460, 320, { ...mouse, ctrlKey: true });
+    lift(2);
+    send('pointerup', 460, 320, { ...mouse, ctrlKey: true });
+    expect(camera()).toBe(before);
+    expect(board.elements.get('middle')).toMatchObject({ x: 5_060, y: 20 });
+  });
+
+  test('a mouse does not draw during a pinch', async () => {
+    const { board, camera, engine, lift, put, send, slide } = touching();
+    engine.setTool('freehand');
+    put(1, 300, 300);
+    put(2, 400, 300);
+    const middle = engine.pointer;
+    const mouse = { pointerId: 20, pointerType: 'mouse' };
+    send('pointerdown', 100, 100, mouse);
+    expect(engine.pointer).toBe(middle);
+    send('pointermove', 200, 200, mouse);
+    send('pointerup', 200, 200, mouse);
+    slide(2, 500, 300);
+    await nextFrame();
+    expect(camera().zoom).toBeCloseTo(2);
+    lift(1);
+    lift(2);
+    expect(board.canUndo).toBe(false);
+  });
+
+  describe('on the trackpad, in Safari', () => {
+    const gesture = (target: HTMLElement, type: string, scale: number, init: object = {}) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(event, { scale, clientX: 200, clientY: 100, ...init });
+      target.dispatchEvent(event);
+      return event;
+    };
+
+    test('zoom the board around the cursor, and not the page', () => {
+      const { camera, overlay, world } = touching();
+      const before = world(200, 100);
+      const events = [
+        gesture(overlay, 'gesturestart', 1),
+        gesture(overlay, 'gesturechange', 1.5),
+        gesture(overlay, 'gesturechange', 2),
+        gesture(overlay, 'gestureend', 2),
+        // Safari can send it twice.
+        gesture(overlay, 'gestureend', 2),
+      ];
+      expect(events.every(({ defaultPrevented }) => defaultPrevented)).toBe(true);
+      expect(camera().zoom).toBeCloseTo(2);
+      expect(world(200, 100).x).toBeCloseTo(before.x);
+      expect(world(200, 100).y).toBeCloseTo(before.y);
+      gesture(overlay, 'gesturestart', 1);
+      gesture(overlay, 'gesturechange', 0.5);
+      expect(camera().zoom).toBeCloseTo(1);
+    });
+
+    test('without a position, zoom around the middle, and a scale of zero does nothing', () => {
+      const { camera, overlay, world } = touching();
+      const before = world(400, 300);
+      gesture(overlay, 'gesturestart', 1);
+      gesture(overlay, 'gesturechange', 0);
+      gesture(overlay, 'gesturechange', 2, { clientX: undefined, clientY: undefined });
+      expect(camera().zoom).toBeCloseTo(2);
+      expect(world(400, 300).x).toBeCloseTo(before.x);
+    });
+
+    test('on an iPad, fingers that send both do not zoom twice', async () => {
+      const { camera, lift, overlay, put, slide } = touching();
+      put(1, 300, 300);
+      put(2, 400, 300);
+      expect(gesture(overlay, 'gesturestart', 1).defaultPrevented).toBe(true);
+      slide(2, 500, 300);
+      gesture(overlay, 'gesturechange', 2);
+      await nextFrame();
+      expect(camera().zoom).toBeCloseTo(2);
+      lift(1);
+      lift(2);
+      gesture(overlay, 'gesturechange', 3);
+      gesture(overlay, 'gestureend', 3);
+      expect(camera().zoom).toBeCloseTo(2);
+    });
+
+    test('the palm under a pen does not zoom', () => {
+      const { camera, overlay, send } = touching();
+      send('pointerdown', 100, 100, { pointerId: 20, pointerType: 'pen' });
+      gesture(overlay, 'gesturestart', 1);
+      gesture(overlay, 'gesturechange', 2);
+      expect(camera().zoom).toBe(1);
+    });
   });
 });

@@ -118,6 +118,7 @@ export class BoardDocument {
   /**
    * Some settings change elements too, and that is the same step to undo. `rewrite` gives the
    * properties of an element that go with the settings, and are written also when they stay the same.
+   * A setting that is `undefined` goes back to missing.
    */
   changeSettings(
     settings: Partial<BoardSettings>,
@@ -182,7 +183,10 @@ export class BoardDocument {
   }
 
   #writeSettings(settings: Partial<BoardSettings>): void {
-    for (const [key, value] of Object.entries(settings)) this.#settingsMap.set(key, value);
+    for (const [key, value] of Object.entries(settings)) {
+      if (value === undefined) this.#settingsMap.delete(key);
+      else this.#settingsMap.set(key, value);
+    }
   }
 
   #write(element: CanvasElement, rewrite: readonly string[] = []): void {

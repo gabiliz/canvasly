@@ -11,7 +11,7 @@ import {
   isUnlocked,
   releasedArrows,
 } from './arrange.ts';
-import { canBind } from './bindings.ts';
+import { canBind, resolveArrow } from './bindings.ts';
 import {
   type Camera,
   centerOn,
@@ -19,6 +19,7 @@ import {
   MAX_ZOOM,
   MIN_ZOOM,
   panBy,
+  pinchBy,
   screenToWorld,
   visibleBounds,
   zoomAt,
@@ -63,6 +64,7 @@ import {
 } from './machine.ts';
 import { newArrow, newText } from './new-elements.ts';
 import { type Canvases, MainPainter, type Painter, type PaintTime } from './painter.ts';
+import { Fingers } from './pinch.ts';
 import { rebase } from './rebase.ts';
 import { Scene } from './scene.ts';
 import { lookOf } from './shapes.ts';
@@ -149,6 +151,15 @@ interface EngineOptions {
   readonly onPaint?: (time: PaintTime) => void;
 }
 
+/** What Safari calls a GestureEvent. It is not a standard, so TypeScript does not have it. */
+interface TrackpadPinchEvent extends UIEvent {
+  /** How much the fingers moved apart since the start, where it is 1. */
+  readonly scale: number;
+  /** The cursor. The documentation does not have it, so it may be missing. */
+  readonly clientX?: number;
+  readonly clientY?: number;
+}
+
 /** A gesture in progress. Nothing is in the document until it finishes. */
 interface Session {
   context: GestureContext;
@@ -197,6 +208,13 @@ export class CanvasEngine {
   /** The text when the editor opened, to know if this user changed it. */
   #originalText = '';
   #activePointer: number | null = null;
+  /** Only the ones that touched the board, and not a button or a menu. */
+  readonly #fingers = new Fingers();
+  #pinchFrame = 0;
+  /** What was selected before the finger that is down, because pressing already selects. */
+  #selectionBeforeFinger: ReadonlySet<string> = NOTHING;
+  /** Of the pinch on a trackpad in Safari, at its last event. */
+  #trackpadScale: number | null = null;
   #spaceHeld = false;
   /** The last call that changed each setting, because one that waits for a font can end late. */
   readonly #settingCalls = new Map<string, symbol>();
@@ -631,6 +649,59 @@ export class CanvasEngine {
     this.#insert(elements, {
       x: target.x - (bounds.minX + bounds.maxX) / 2,
       y: target.y - (bounds.minY + bounds.maxY) / 2,
+    });
+  }
+
+  /**
+   * Adds copies of what a saved board has, as one step to undo. A board without elements also takes
+   * its settings and its locks, so it looks as it did when it was saved. A board that has something
+   * keeps its look, and the copies arrive selected in the middle of the screen.
+   */
+  importBoard(elements: readonly CanvasElement[], settings: BoardSettings): void {
+    if (this.store.getState().readOnly || elements.length === 0) return;
+    this.#settle();
+    this.setTool('select');
+    if (this.#document.elements.size === 0) this.#restoreBoard(elements, settings);
+    else this.#addBoard(elements, settings);
+  }
+
+  #restoreBoard(elements: readonly CanvasElement[], settings: BoardSettings): void {
+    // What the saved board never chose goes back to missing here too.
+    const missing = Object.keys(this.#document.settings).map((key) => [key, undefined]);
+    const next: Partial<BoardSettings> = { ...Object.fromEntries(missing), ...settings };
+    this.#gridChoice = null;
+    // A setting that still waits for its font is older than this.
+    this.#settingCalls.clear();
+    const copies = cloneElements(elements, { x: 0, y: 0 }, 0, true);
+    this.#write((document) => document.changeSettings(next, copies));
+    this.zoomToFit();
+  }
+
+  #addBoard(elements: readonly CanvasElement[], { font }: BoardSettings): void {
+    // The size of a text is the size that it has in the font of its board.
+    const { measure } = this.#font;
+    const sized =
+      font === this.#document.settings.font
+        ? elements
+        : elements.map((element) =>
+            element.type === 'text' || element.type === 'sticky'
+              ? withText(element, element.text, measure)
+              : element,
+          );
+    // The ends of an attached arrow are where its elements are, and not where the file has them.
+    const byId = new Map(sized.map((element) => [element.id, element]));
+    const bounds = unionBounds(
+      sized.map((element) =>
+        shapeBounds(
+          element.type === 'arrow' ? resolveArrow(element, (id) => byId.get(id)) : element,
+        ),
+      ),
+    );
+    if (!bounds) return;
+    const middle = screenToWorld(this.#camera, this.#center());
+    this.#insert(sized, {
+      x: middle.x - (bounds.minX + bounds.maxX) / 2,
+      y: middle.y - (bounds.minY + bounds.maxY) / 2,
     });
   }
 
@@ -1332,11 +1403,19 @@ export class CanvasEngine {
 
     // Not passive: without preventDefault the browser zooms the page or goes back in history.
     root.addEventListener('wheel', (event) => this.#onWheel(event), { signal, passive: false });
+    // Only Safari has these. Since version 15 it also sends the wheel with ctrlKey, but not for the
+    // ones that are prevented, so the zoom happens once in every version.
+    for (const type of ['gesturestart', 'gesturechange', 'gestureend'])
+      root.addEventListener(type, (event) => this.#onTrackpadPinch(event as TrackpadPinchEvent), {
+        signal,
+        passive: false,
+      });
 
     overlay.addEventListener('pointerdown', (event) => this.#onPointerDown(event), { signal });
     overlay.addEventListener(
       'pointermove',
       (event) => {
+        if (event.pointerType === 'touch' ? this.#moveFinger(event) : this.#fingers.pinched) return;
         if (this.#activePointer !== null && this.#activePointer !== event.pointerId) return;
         const pointer = this.#toPointer(event);
         this.#setPointer(pointer);
@@ -1355,25 +1434,31 @@ export class CanvasEngine {
     overlay.addEventListener(
       'pointerup',
       (event) => {
+        this.#liftFinger(event.pointerId);
         if (this.#activePointer !== event.pointerId) return;
         this.#activePointer = null;
         this.#send({ type: 'up', pointer: this.#toPointer(event) });
       },
       { signal },
     );
-    // Also fires after a normal release, when there is nothing left to cancel.
-    overlay.addEventListener(
-      'lostpointercapture',
-      (event) => {
-        if (this.#activePointer !== event.pointerId) return;
-        this.#activePointer = null;
-        this.#send({ type: 'cancel' });
-      },
-      { signal },
-    );
+    // The second one also fires after a normal release, when there is nothing left to cancel.
+    for (const type of ['pointercancel', 'lostpointercapture'] as const)
+      overlay.addEventListener(
+        type,
+        (event) => {
+          this.#liftFinger(event.pointerId);
+          if (this.#activePointer !== event.pointerId) return;
+          this.#activePointer = null;
+          this.#send({ type: 'cancel' });
+        },
+        { signal },
+      );
     overlay.addEventListener(
       'pointerleave',
-      () => {
+      (event) => {
+        // One of several fingers, or the palm of the hand that draws.
+        const isPalm = event.pointerType === 'touch' && this.#activePointer !== null;
+        if (isPalm || this.#fingers.count > 0) return;
         this.#setPointer(null);
         this.#requestFrame();
       },
@@ -1423,18 +1508,27 @@ export class CanvasEngine {
       () => {
         this.#setSpaceHeld(false);
         this.finishNudge();
+        this.#forgetFingers();
       },
       { signal },
     );
   }
 
   #onPointerDown(event: PointerEvent): void {
+    if (event.pointerType === 'touch') {
+      if (this.#putFinger(event)) return;
+    } else if (this.#fingers.count > 0) {
+      if (event.pointerType !== 'pen') return;
+      // The palm of the hand often rests on the screen before the pen does.
+      this.#forgetFingers();
+    }
     const pan = event.button === 1 || (event.button === 0 && this.#spaceHeld);
     if ((event.button !== 0 && !pan) || this.#activePointer !== null) return;
     // Stops the autoscroll of the middle button on Windows.
     if (pan) event.preventDefault();
     this.finishEditing();
     this.finishNudge();
+    this.#selectionBeforeFinger = this.store.getState().selection;
     this.#activePointer = event.pointerId;
     this.#layers.overlay.setPointerCapture(event.pointerId);
     const pointer = this.#toPointer(event);
@@ -1446,6 +1540,78 @@ export class CanvasEngine {
       target: this.#targetAt(pointer),
       pan,
     });
+  }
+
+  /** Returns whether that is all, because this is not the only finger. */
+  #putFinger(event: PointerEvent): boolean {
+    // The first finger on the screen, so any other one left without saying it.
+    if (event.isPrimary) this.#forgetFingers();
+    // The palm of the hand while a pen draws, or a finger while a mouse drags.
+    if (this.#fingers.count === 0 && this.#activePointer !== null) return true;
+    const starts = this.#fingers.down(event.pointerId, this.#toPointer(event).screen);
+    if (starts) {
+      this.#layers.overlay.setPointerCapture(event.pointerId);
+      this.#startPinch();
+    }
+    return this.#fingers.pinched;
+  }
+
+  /** Drops what the first finger started. */
+  #startPinch(): void {
+    this.#settle();
+    if (this.#activePointer !== null) {
+      this.#activePointer = null;
+      if (this.store.getState().selection !== this.#selectionBeforeFinger)
+        this.#select(this.#withGroups(this.#selectionBeforeFinger));
+    }
+    this.#send({ type: 'pinch' });
+    // The cursor that the others see stays between the two fingers.
+    const screen = this.#fingers.middle;
+    if (!screen) return;
+    const world = screenToWorld(this.#camera, screen);
+    this.#setPointer({ screen, world, shift: false, mod: false });
+  }
+
+  /** Returns whether that is all, because this finger does not draw. */
+  #moveFinger(event: PointerEvent): boolean {
+    if (!this.#fingers.has(event.pointerId)) return true;
+    this.#fingers.move(event.pointerId, this.#toPointer(event).screen);
+    if (!this.#fingers.pinched) return false;
+    // Each finger sends its own events, and the camera moves once for all of them.
+    if (this.#pinchFrame === 0)
+      this.#pinchFrame = requestAnimationFrame(() => {
+        this.#pinchFrame = 0;
+        // Now, and not in the next frame, which would leave the board behind the fingers.
+        if (!this.#abort.signal.aborted && this.#applyPinch()) this.#draw();
+      });
+    return true;
+  }
+
+  #applyPinch(): boolean {
+    const move = this.#fingers.take();
+    // Escape or a shortcut can end the pinch before the fingers do.
+    if (!move || this.#state.type !== 'pinching') return false;
+    if (this.#pointer) this.#pointer = { ...this.#pointer, screen: move.to };
+    this.#setCamera(pinchBy(this.#camera, move));
+    return true;
+  }
+
+  #liftFinger(id: number): void {
+    if (!this.#fingers.has(id)) return;
+    this.#applyPinch();
+    this.#fingers.up(id);
+    if (this.#fingers.count === 0 && this.#state.type === 'pinching')
+      this.#send({ type: 'cancel' });
+  }
+
+  /** They may be gone, and one that is counted but not there would turn the next one into a pinch. */
+  #forgetFingers(): void {
+    if (this.#fingers.count === 0) return;
+    this.#fingers.clear();
+    this.#activePointer = null;
+    this.#settle();
+    this.#setPointer(null);
+    this.#requestFrame();
   }
 
   #targetAt({ screen, world }: Pointer): Target {
@@ -1481,6 +1647,26 @@ export class CanvasEngine {
     } else {
       this.#setCamera(panBy(this.#camera, { x: -deltaX, y: -deltaY }));
     }
+  }
+
+  #onTrackpadPinch(event: TrackpadPinchEvent): void {
+    // Or Safari zooms the page.
+    event.preventDefault();
+    if (event.type === 'gesturestart') {
+      // On an iPad, fingers on the screen send these too, and the board already follows them.
+      const isTouch = this.#fingers.count > 0 || this.#activePointer !== null;
+      this.#trackpadScale = isTouch ? null : 1;
+      return;
+    }
+    const before = this.#trackpadScale;
+    if (before !== null && event.scale > 0) {
+      const { left, top } = this.#layers.overlay.getBoundingClientRect();
+      const { x, y } = this.#center();
+      const anchor = { x: (event.clientX ?? x + left) - left, y: (event.clientY ?? y + top) - top };
+      this.#setCamera(zoomAt(this.#camera, anchor, (this.#camera.zoom * event.scale) / before));
+      this.#trackpadScale = event.scale;
+    }
+    if (event.type === 'gestureend') this.#trackpadScale = null;
   }
 
   #toPointer(event: MouseEvent): Pointer {

@@ -1,4 +1,5 @@
 import { type Bounds, clamp, type Point, type Size } from './geometry.ts';
+import type { PinchMove } from './pinch.ts';
 
 /**
  * `x` and `y` are the world point at the top-left corner of the screen, and `zoom` is the number of
@@ -39,6 +40,15 @@ export function zoomAt(camera: Camera, anchor: Point, zoom: number): Camera {
     y: world.y - anchor.y / nextZoom,
     zoom: nextZoom,
   };
+}
+
+/**
+ * Moves and zooms at once. What was under the middle of the two fingers stays under it, also at a
+ * limit of the zoom, where the board only moves.
+ */
+export function pinchBy(camera: Camera, { from, to, scale }: PinchMove): Camera {
+  const moved = panBy(camera, { x: to.x - from.x, y: to.y - from.y });
+  return zoomAt(moved, to, camera.zoom * scale);
 }
 
 export function visibleBounds(camera: Camera, viewport: Size): Bounds {
