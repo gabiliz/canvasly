@@ -1,0 +1,77 @@
+.trigger {
+  gap: var(--forge-space-2);
+}
+
+/* Only the icon on a phone. A screen reader still says the name. */
+@media (max-width: 30rem) {
+  .trigger span {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+.menu {
+  display: grid;
+  box-sizing: border-box;
+  gap: var(--forge-space-3);
+  inline-size: 20rem;
+  max-inline-size: calc(100vw - 3rem);
+}
+
+.state {
+  margin: 0;
+  color: var(--forge-color-fg-muted);
+  font-size: var(--forge-font-size-sm);
+}
+
+.section {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.section legend {
+  margin-block-end: var(--forge-space-2);
+  padding: 0;
+  color: var(--forge-color-fg-muted);
+  font-size: var(--forge-font-size-xs);
+  font-weight: var(--forge-font-weight-medium);
+}
+
+.commands {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--forge-space-2);
+}
+
+.commands > * {
+  justify-content: start;
+}
+
+/* Across in the first column, and down in the second. */
+.commands[data-section="Align"] {
+  grid-template-rows: repeat(3, auto);
+  grid-auto-flow: column;
+}
+
+/* The names are too long for two columns. */
+.commands[data-section="Space evenly"] {
+  grid-template-columns: 1fr;
+}
+
+.commands [aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.shortcut {
+  margin-inline-start: auto;
+  color: var(--forge-color-fg-muted);
+  font: inherit;
+  font-size: var(--forge-font-size-xs);
+}

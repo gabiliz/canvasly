@@ -8,6 +8,7 @@ A real-time collaborative whiteboard: an infinite canvas with live cursors, offl
 
 - **Drawing:** shapes, lines and arrows that curve and stay attached, with a head of your choice at each end, a pen and a highlighter, text, notes and code blocks with syntax colors, with snapping, undo and a command palette. Anything can be see-through ([how it works](docs/adr/0013-see-through-elements.md)). A worker draws the board at 120 FPS with 5,000 elements in view, on a 120 Hz screen, and leaves the main thread almost free ([benchmarks](docs/benchmarks.md)).
 - **A look for each board:** clean or hand-drawn lines, square or round corners, three fonts, and any color for the background and the grid, such as a green cutting mat with white lines. Everyone on the board sees it ([how it works](docs/adr/0011-board-look.md)).
+- **Order on a busy board:** groups, layers, alignment, even spacing, and locks that prevent accidents ([how groups and locks work](docs/adr/0014-groups-and-locks.md)).
 - **Together:** accounts, boards shared by email with an editor or viewer role, live cursors, a list of who is here, and following someone.
 - **Bad connections:** you can keep drawing while disconnected, and the changes merge when you are back. They are saved on your device, so you can also close the tab and open the board again later. Opening the app itself still needs a connection.
 - **Without a mouse or a screen:** a list that screen readers can read has every element, and the keyboard is enough to add, select, move, edit and delete. Only freehand drawing needs a pointer. It is tested with axe and real key presses, but not yet with a real screen reader.
@@ -60,6 +61,9 @@ An edit reaches the other person in 9.7 ms (p50) and 15.6 ms (p95), through two 
 | Edit a text or a note         | Double-click, or Enter                                       |
 | Add without a pointer         | Pick a tool, then Enter                                      |
 | Move the selection            | Arrow keys, with shift for bigger steps                      |
+| Order, align, space evenly    | Arrange, or ] and [ for the front and the back               |
+| Group, ungroup                | Ctrl/⌘ + G, with shift to ungroup                            |
+| Lock, unlock                  | Ctrl/⌘ + shift + L                                           |
 | Go through the elements       | Tab to the list, then arrow keys. Alt + arrow keys move      |
 | Tools on a small screen       | The ones that do not fit are under “More tools”              |
 | Every other command, export   | ⌘K or Ctrl+K                                                 |
@@ -120,6 +124,7 @@ pnpm e2e
 - [0011. The look of a board is part of the board](docs/adr/0011-board-look.md)
 - [0012. An arrow passes through points](docs/adr/0012-arrow-points.md)
 - [0013. A see-through element blends as a whole](docs/adr/0013-see-through-elements.md)
+- [0014. Groups and locks are fields of each element](docs/adr/0014-groups-and-locks.md)
 
 ## License
 

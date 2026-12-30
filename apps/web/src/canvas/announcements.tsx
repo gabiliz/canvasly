@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ADD_IN_MIDDLE, canAddInMiddle } from './commands.ts';
+import type { ArrangeAction } from './arrange.ts';
+import { ADD_IN_MIDDLE, canAddInMiddle, shortcutLabel, UNLOCK } from './commands.ts';
 import type { DocumentChange } from './document.ts';
 import { countElements, describeElement } from './element-labels.ts';
 import { shapeBounds } from './elements.ts';
@@ -70,7 +71,10 @@ function announceChanges(engine: CanvasEngine, say: (text: string) => void): () 
         else if (element && rest.length === 0 && tally.hasAdded)
           say(`${describeElement(element, engine.savedElements)} added`);
         else if (tally.hasAdded) say(tally.toString());
+        break;
       }
+      default:
+        say(describeArrangement(cause, change.changed.length));
     }
   };
 
@@ -78,6 +82,8 @@ function announceChanges(engine: CanvasEngine, say: (text: string) => void): () 
     engine.onElementsChange(onChange),
     engine.store.subscribe((state, before) => {
       if (state.tool !== before.tool && state.tool !== 'select') say(describeTool(state));
+      if (state.lockedTries !== before.lockedTries)
+        say(`Locked. ${shortcutLabel(UNLOCK)} unlocks it`);
     }),
   ];
   return () => {
@@ -140,6 +146,31 @@ function describeMove({ changed }: DocumentChange): string {
   if (!bounds) return '';
   const what = changed.length === 1 ? 'Moved' : `${countElements(changed.length)} moved`;
   return `${what} to ${Math.round(bounds.minX)} across, ${Math.round(bounds.minY)} down`;
+}
+
+function describeArrangement(action: ArrangeAction, count: number): string {
+  if (count === 0) return 'Already in place';
+  const several = count > 1 ? ` ${countElements(count)}` : '';
+  switch (action) {
+    case 'front':
+      return `Brought${several} to front`;
+    case 'back':
+      return `Sent${several} to back`;
+    case 'group':
+      return `Grouped${several}`;
+    case 'ungroup':
+      return `Ungrouped${several}`;
+    case 'lock':
+      return `Locked${several}`;
+    case 'unlock':
+      return `Unlocked${several}`;
+    case 'spaceAcross':
+      return 'Spaced evenly across';
+    case 'spaceDown':
+      return 'Spaced evenly down';
+    default:
+      return `Aligned ${action}`;
+  }
 }
 
 function describeTool(state: BoardState): string {

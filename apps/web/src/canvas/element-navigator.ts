@@ -131,10 +131,24 @@ export class ElementNavigator {
   /** Adds the active element to the selection, or takes it out. */
   toggle(): void {
     if (this.#active === null) return;
-    const selection = new Set(this.#engine.store.getState().selection);
-    if (!selection.delete(this.#active)) selection.add(this.#active);
     this.#anchor = this.#active;
-    this.#select(selection);
+    this.#selecting = true;
+    this.#engine.toggleSelected(this.#active);
+    this.#selecting = false;
+  }
+
+  /**
+   * Opens the text of the active element when its whole group is selected, because then the board
+   * does not know which one is meant. Returns whether it did.
+   */
+  editInGroup(): boolean {
+    if (this.#active === null) return false;
+    const { selection } = this.#engine.store.getState();
+    const group = [...this.#engine.groupOf(this.#active)];
+    if (group.length < 2 || group.length !== selection.size) return false;
+    if (!group.every((id) => selection.has(id))) return false;
+    this.#engine.editElement(this.#active);
+    return this.#engine.store.getState().editing !== null;
   }
 
   /** For keys that change elements, on someone who just arrived and has nothing selected. */
@@ -183,7 +197,7 @@ export class ElementNavigator {
       return element
         ? {
             id,
-            label: describeElement(element, elements),
+            label: `${describeElement(element, elements)}${element.locked ? ', locked' : ''}`,
             selected: selection.has(id),
             position: start + offset + 1,
           }

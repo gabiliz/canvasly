@@ -14,6 +14,10 @@ test('every control of a board can be reached, whatever the size of the screen',
   await ana.page.setViewportSize({ width: 360, height: 640 });
   await Promise.all([ana, bruno, carla].map((person) => person.open(boardId)));
   await expect(ana.page.getByRole('button', { name: '3 people here' })).toBeVisible();
+  // With something selected, the bar at the bottom has one more button.
+  await ana.page.keyboard.press('r');
+  await ana.page.keyboard.press('Enter');
+  await expect(ana.page.getByRole('button', { name: 'Arrange' })).toBeVisible();
   // And back to the phone, where the toolbar has to give up tools again.
   for (const width of [360, 768, 1024, 1130, 1280, 360]) {
     await resize(ana.page, width);

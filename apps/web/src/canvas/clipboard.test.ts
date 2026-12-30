@@ -34,3 +34,20 @@ test('clones get new ids, go on top and stay attached to each other', () => {
   expect(box?.id).not.toBe('rectangle');
   expect(line).toMatchObject({ startBinding: box?.id, endBinding: note?.id, z: 10 });
 });
+
+test('clones are not locked, and each group of them is a new one', () => {
+  const [a, b, c, d] = cloneElements(
+    [
+      { ...rectangle, id: 'a', z: 1, groupId: 'one', locked: true },
+      { ...rectangle, id: 'b', z: 2, groupId: 'one' },
+      { ...rectangle, id: 'c', z: 3, groupId: 'two' },
+      { ...rectangle, id: 'd', z: 4, groupId: null },
+    ],
+    { x: 0, y: 0 },
+    0,
+  );
+  expect(a?.locked).toBe(false);
+  expect(a?.groupId).toBe(b?.groupId);
+  expect(new Set([a?.groupId, c?.groupId, 'one', 'two']).size).toBe(4);
+  expect(d?.groupId).toBeNull();
+});

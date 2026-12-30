@@ -135,3 +135,19 @@ describe('Scene', () => {
     expect(bound.get('arrow')).toMatchObject({ end: attached.end });
   });
 });
+
+test('knows the groups, through every change', () => {
+  const one = (id: string) => ({ ...rectangle, id, groupId: 'one' });
+  const scene = new Scene([one('a'), one('b'), { ...rectangle, id: 'c' }]);
+  const groupOf = (id: string) => [...scene.groupOf(id)].sort();
+  expect(groupOf('a')).toEqual(['a', 'b']);
+  expect(groupOf('c')).toEqual(['c']);
+  scene.apply([one('c')], ['a']);
+  expect(groupOf('b')).toEqual(['b', 'c']);
+  expect(groupOf('a')).toEqual(['a']);
+  scene.apply([{ ...one('b'), groupId: null }]);
+  expect(groupOf('c')).toEqual(['c']);
+  expect(scene.hasGroups).toBe(true);
+  scene.apply([], ['c']);
+  expect(scene.hasGroups).toBe(false);
+});

@@ -69,9 +69,9 @@ function Listbox({ engine, navigator, ref }: ElementListProps & { navigator: Ele
       if (!event.repeat) navigator.toggle();
     } else {
       // The rest are shortcuts of the board, which edit what is selected.
-      if (key === 'Enter' && engine.store.getState().tool === 'select')
-        navigator.selectActiveIfNone();
-      return;
+      if (key !== 'Enter' || engine.store.getState().tool !== 'select') return;
+      navigator.selectActiveIfNone();
+      if (event.repeat || !navigator.editInGroup()) return;
     }
     event.preventDefault();
     event.stopPropagation();

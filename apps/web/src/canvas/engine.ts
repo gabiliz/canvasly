@@ -1,6 +1,16 @@
 import type { BoardSettings, CanvasElement } from '@canvasly/shared';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import { carriedArrows, freePlace, releasedArrows } from './arrange.ts';
+import {
+  type ArrangeAction,
+  type Arrangeable,
+  arrange,
+  arrangeableOf,
+  canArrange,
+  carriedArrows,
+  freePlace,
+  isUnlocked,
+  releasedArrows,
+} from './arrange.ts';
 import { canBind } from './bindings.ts';
 import {
   type Camera,
@@ -88,6 +98,10 @@ export interface BoardState {
   readonly readOnly: boolean;
   readonly tool: Tool;
   readonly selection: ReadonlySet<string>;
+  /** What can be done with the selection, given its locks and groups. */
+  readonly arrangeable: Arrangeable;
+  /** How many times a key did nothing because all that is selected is locked. */
+  readonly lockedTries: number;
   readonly editing: EditableElement | null;
   /** The open text editor has text that is not in the document yet. */
   readonly hasTyped: boolean;
@@ -102,7 +116,7 @@ export interface BoardState {
 }
 
 /** What a change to the document came from. `move` is the arrow keys. */
-export type ChangeCause = 'edit' | 'move' | 'undo' | 'redo' | 'someoneElse';
+export type ChangeCause = 'edit' | 'move' | 'undo' | 'redo' | 'someoneElse' | ArrangeAction;
 
 export type ChangeListener = (change: DocumentChange, cause: ChangeCause) => void;
 
@@ -201,7 +215,9 @@ export class CanvasEngine {
       size: { width: 0, height: 0 },
       readOnly,
       tool: 'select',
-      selection: new Set(),
+      selection: NOTHING,
+      arrangeable: arrangeableOf([], document.elements),
+      lockedTries: 0,
       editing: null,
       hasTyped: false,
       grid: document.settings.grid,
@@ -346,7 +362,9 @@ export class CanvasEngine {
 
   selectAll(): void {
     this.setTool('select');
-    this.#select(this.#document.elements.keys());
+    this.#select(
+      [...this.#document.elements.values()].filter(isUnlocked).map((element) => element.id),
+    );
   }
 
   /** Everything on the board as it looks now, with what is being typed or dragged, in paint order. */
@@ -355,9 +373,45 @@ export class CanvasEngine {
     return bounds ? this.#scene.query(bounds) : [];
   }
 
+  /** With the rest of their groups. */
   select(ids: Iterable<string>): void {
     this.#settle();
-    this.#select(ids);
+    this.#select(this.#withGroups(ids, true));
+  }
+
+  /** Adds an element to the selection or takes it out, together with its group. */
+  toggleSelected(id: string): void {
+    const { selection } = this.store.getState();
+    if (!selection.has(id)) this.select([...selection, id]);
+    else {
+      this.#settle();
+      this.#deselect(id);
+    }
+  }
+
+  /** The elements in the group of this one, itself included. Only itself when it is not in one. */
+  groupOf(id: string): Iterable<string> {
+    return this.#scene.groupOf(id);
+  }
+
+  /** Changes the order, group, lock or place of what is selected, as one step to undo. */
+  arrange(action: ArrangeAction): void {
+    this.#settle();
+    const { arrangeable, readOnly, selection } = this.store.getState();
+    if (readOnly || !canArrange(action, arrangeable)) return;
+    const { elements } = this.#document;
+    const changed = arrange(action, elementsOf(selection, elements), elements);
+    if (changed.length > 0) this.#write((document) => document.change(changed), action);
+    // It was already like that, which people who cannot see it want to know.
+    else for (const listener of this.#changeListeners) listener({ changed, removed: [] }, action);
+  }
+
+  /** A key would have changed the selection. It says nothing when that is not because of a lock. */
+  tellLocked(): void {
+    const { arrangeable, lockedTries, readOnly, tool } = this.store.getState();
+    if (readOnly || tool !== 'select' || arrangeable.locked === 0 || arrangeable.unlocked > 0)
+      return;
+    this.store.setState({ lockedTries: lockedTries + 1 });
   }
 
   /**
@@ -365,7 +419,10 @@ export class CanvasEngine {
    * holding a key down is one step to undo. Returns whether there was something to move.
    */
   nudge(delta: Point): boolean {
-    if (this.store.getState().selection.size === 0) return false;
+    if (this.store.getState().arrangeable.unlocked === 0) {
+      this.tellLocked();
+      return false;
+    }
     this.#send({ type: 'nudge', delta });
     return isMovingByKeys(this.#state);
   }
@@ -402,6 +459,14 @@ export class CanvasEngine {
     return elements;
   }
 
+  /** The selected elements that can change. */
+  get #unlocked(): CanvasElement[] {
+    const { selectedElements } = this;
+    return this.store.getState().arrangeable.locked === 0
+      ? selectedElements
+      : selectedElements.filter(isUnlocked);
+  }
+
   /**
    * Changes the selected elements, or without a selection what the current tool draws. Either way,
    * the next elements of the same kind look like this too.
@@ -414,7 +479,7 @@ export class CanvasEngine {
     this.#settle();
     const styleIn = (tool: ShapeTool) => styleFor(tool, change(tool));
     const { selection, styles, tool } = this.store.getState();
-    const elements = [...selection].flatMap((id) => this.#document.elements.get(id) ?? []);
+    const elements = elementsOf(selection, this.#document.elements).filter(isUnlocked);
     const tools = tool === 'select' ? new Set(elements.map(toolOf)) : [tool];
     const next: Record<string, Partial<ElementStyle>> = { ...styles };
     for (const each of tools) next[each] = { ...next[each], ...styleIn(each) };
@@ -475,11 +540,14 @@ export class CanvasEngine {
       this.#removePoint(this.#point);
       return;
     }
-    const { selection } = this.store.getState();
-    if (selection.size === 0) return;
-    // Arrows that lose their element stay where they are now.
-    const released = releasedArrows(selection, this.#document.elements, this.#onScreen);
-    this.#write((document) => document.change(released, selection));
+    // Not from the scene, which no longer has a text that was left empty.
+    const { elements } = this.#document;
+    const removable = elementsOf(this.store.getState().selection, elements).filter(isUnlocked);
+    const removed = new Set(removable.map(({ id }) => id));
+    if (removed.size === 0) return;
+    // Arrows that lose their element stay where they are now, also when they are locked.
+    const released = releasedArrows(removed, elements, this.#onScreen);
+    this.#write((document) => document.change(released, removed));
   }
 
   #selectPoint(point: number | null): void {
@@ -489,8 +557,9 @@ export class CanvasEngine {
 
   #removePoint(index: number): void {
     this.#selectPoint(null);
-    const [id] = this.store.getState().selection;
-    const arrow = id === undefined ? undefined : this.#document.elements.get(id);
+    // The handles are for the elements that are not locked, and there can be others.
+    const [selected] = this.#unlocked;
+    const arrow = selected && this.#document.elements.get(selected.id);
     if (arrow?.type !== 'arrow') return;
     const points = (arrow.points ?? []).filter((_, each) => each !== index);
     this.#write((document) => document.change([{ ...arrow, points }]));
@@ -530,6 +599,13 @@ export class CanvasEngine {
     if (element && others.length === 0) this.#edit(element);
   }
 
+  /** The same for one element of a group. */
+  editElement(id: string): void {
+    this.#settle();
+    const element = this.#scene.get(id);
+    if (element) this.#edit(element);
+  }
+
   updateText(text: string): void {
     if (this.#state.type !== 'editing') return;
     this.#send({ type: 'input', element: withText(this.#state.element, text, this.#font.measure) });
@@ -565,12 +641,51 @@ export class CanvasEngine {
     for (const listener of this.#pointerListeners) listener();
   }
 
-  /** Someone else may have deleted an element between pressing and releasing the button. */
+  /**
+   * Only these. See `#withGroups` for the rest of their groups. Someone else may have deleted an
+   * element between pressing and releasing the button.
+   */
   #select(ids: Iterable<string>): void {
     const { elements } = this.#document;
     this.#point = null;
-    this.store.setState({ selection: new Set([...ids].filter((id) => elements.has(id))) });
+    this.#setSelection(new Set([...ids].filter((id) => elements.has(id))));
     this.#requestFrame();
+  }
+
+  #deselect(id: string): void {
+    const group = new Set(this.#scene.groupOf(id));
+    this.#select([...this.store.getState().selection].filter((each) => !group.has(each)));
+  }
+
+  #setSelection(selection: ReadonlySet<string>): void {
+    const { elements } = this.#document;
+    this.store.setState({
+      selection,
+      arrangeable: arrangeableOf(elementsOf(selection, elements), elements),
+    });
+  }
+
+  /**
+   * Adds the other elements of their groups. Locked ones only when someone chose the group itself,
+   * and not by selecting an area. The given ids come last, as the ones that were just chosen.
+   */
+  #withGroups(ids: Iterable<string>, locked = false): Iterable<string> {
+    if (!this.#scene.hasGroups) return ids;
+    const chosen = [...ids];
+    const groups = new Set<string>();
+    const all = new Set<string>();
+    for (const id of chosen) {
+      const groupId = this.#scene.get(id)?.groupId;
+      if (!groupId || groups.has(groupId)) continue;
+      groups.add(groupId);
+      for (const member of this.#scene.groupOf(id))
+        if (locked || !this.#scene.get(member)?.locked) all.add(member);
+    }
+    for (const id of chosen) {
+      all.delete(id);
+      all.add(id);
+    }
+    return all;
   }
 
   /**
@@ -627,7 +742,7 @@ export class CanvasEngine {
   }
 
   #edit(element: CanvasElement, isNew = false): void {
-    if (!isEditable(element)) return;
+    if (!isEditable(element) || element.locked) return;
     this.#originalText = element.text;
     this.#send({ type: 'edit', element, isNew });
   }
@@ -659,10 +774,12 @@ export class CanvasEngine {
     const { selection } = this.store.getState();
     switch (command.type) {
       case 'select':
-        this.#select(command.additive ? [...selection, command.id] : [command.id]);
+        this.#select(
+          this.#withGroups(command.additive ? [...selection, command.id] : [command.id], true),
+        );
         break;
       case 'deselect':
-        this.#select([...selection].filter((id) => id !== command.id));
+        this.#deselect(command.id);
         break;
       case 'clearSelection':
         this.#select([]);
@@ -686,9 +803,10 @@ export class CanvasEngine {
     const selectionBefore = this.store.getState().selection;
     if (gesture.type === 'drawing') this.#select([]);
     this.#point = null;
-    const selected = this.selectedElements;
-    const { selection, grid, styles } = this.store.getState();
-    const carried = carriedArrows(selection, this.#document.elements, this.#onScreen);
+    const selected = this.#unlocked;
+    const moving = new Set(selected.map(({ id }) => id));
+    const { grid, styles } = this.store.getState();
+    const carried = carriedArrows(moving, this.#document.elements, this.#onScreen);
     const view = visibleBounds(this.#camera, this.#size);
     this.#session = {
       selectionBefore,
@@ -700,7 +818,7 @@ export class CanvasEngine {
         frame: selectionFrame(selected),
         snapTargets: this.#scene
           .query(view)
-          .filter((element) => !selection.has(element.id) && isSnapTarget(element))
+          .filter((element) => !moving.has(element.id) && isSnapTarget(element))
           .map(shapeBounds),
         grid,
         zoom: this.#camera.zoom,
@@ -719,10 +837,14 @@ export class CanvasEngine {
       const area = marqueeBounds(gesture);
       const inside = this.#scene
         .query(area)
-        .filter((element) => containsBounds(area, shapeBounds(element)))
+        .filter((element) => isUnlocked(element) && containsBounds(area, shapeBounds(element)))
         .map((element) => element.id);
       const kept = gesture.current.shift ? this.#session.selectionBefore : [];
-      this.store.setState({ selection: new Set([...kept, ...inside]) });
+      const next = new Set([...kept, ...this.#withGroups(inside)]);
+      // Most steps of a marquee reach nothing new.
+      const { selection } = this.store.getState();
+      if (next.size !== selection.size || ![...next].every((id) => selection.has(id)))
+        this.#setSelection(next);
       return;
     }
     let result = runGesture(gesture, context);
@@ -783,7 +905,7 @@ export class CanvasEngine {
       return;
     }
     this.#write((document) => document.change([element]));
-    this.#select([element.id]);
+    this.#select(this.#withGroups([element.id], true));
   }
 
   #preview(elements: readonly CanvasElement[]): void {
@@ -798,7 +920,7 @@ export class CanvasEngine {
 
   #rollBack(): void {
     if (this.#session) {
-      this.#select(this.#session.selectionBefore);
+      this.#select(this.#withGroups(this.#session.selectionBefore));
       this.#session = null;
     }
     if (this.#previewed.size > 0) this.#preview([]);
@@ -844,10 +966,8 @@ export class CanvasEngine {
       elementCount: elements.size,
       canUndo,
       canRedo,
-      ...(removed.some((id) => selection.has(id)) && {
-        selection: new Set([...selection].filter((id) => elements.has(id))),
-      }),
     });
+    this.#adaptSelection(changed, removed);
     if (changed.length > 0 || removed.length > 0) this.#invalidateScene();
     this.#adaptGesture(changed, new Set(removed));
     this.#adaptText(changed, new Set(removed));
@@ -855,9 +975,25 @@ export class CanvasEngine {
     for (const listener of this.#changeListeners) listener({ changed, removed }, this.#cause);
   }
 
+  /** Without what is gone, and with what joined a group that is selected. */
+  #adaptSelection(changed: readonly CanvasElement[], removed: readonly string[]): void {
+    const { selection } = this.store.getState();
+    if (selection.size === 0) return;
+    const { elements } = this.#document;
+    let next = selection;
+    if (removed.some((id) => selection.has(id)))
+      next = new Set([...selection].filter((id) => elements.has(id)));
+    if (changed.some(({ groupId }) => groupId)) {
+      const all = new Set(this.#withGroups(next));
+      if (all.size > next.size) next = all;
+    }
+    // Also when they are the same ones, because a lock or a group can be what changed.
+    if (next !== selection || changed.some(({ id }) => selection.has(id))) this.#setSelection(next);
+  }
+
   /**
    * This user's own changes come after the gesture, so one in the middle is from someone else. The
-   * gesture wins over what it changes and keeps the rest, and a deletion wins over the gesture.
+   * gesture wins over what it changes and keeps the rest. A deletion or a lock wins over the gesture.
    */
   #adaptGesture(changed: readonly CanvasElement[], removed: ReadonlySet<string>): void {
     const session = this.#session;
@@ -865,30 +1001,58 @@ export class CanvasEngine {
     const { context, selectionBefore, theirs } = session;
     const ids = new Set(context.elements.map((element) => element.id));
     for (const element of changed) if (ids.has(element.id)) theirs.set(element.id, element);
-    if (removed.size === 0) return;
+    const locked = changed.filter((element) => !isUnlocked(element)).map(({ id }) => id);
+    const lost = new Set([...removed, ...locked]);
+    if (lost.size === 0) return;
     session.selectionBefore = new Set([...selectionBefore].filter((id) => !removed.has(id)));
-    const elements = context.elements.filter((element) => !removed.has(element.id));
-    if (elements.length === context.elements.length) return;
+    const left = context.elements.filter((element) => !lost.has(element.id));
+    if (left.length === context.elements.length) return;
+    // An arrow only goes along while both of its elements do.
+    const leftIds = new Set(left.map(({ id }) => id));
+    const elements = left.filter(
+      (element) =>
+        !context.carried.has(element.id) ||
+        (element.type === 'arrow' &&
+          leftIds.has(element.startBinding ?? '') &&
+          leftIds.has(element.endBinding ?? '')),
+    );
     session.context = { ...context, elements };
     if (elements.length === 0 && this.#state.type !== 'marquee') this.#send({ type: 'cancel' });
   }
 
-  /** The same for the text editor: what was typed wins, and the rest follows the other person. */
+  /**
+   * The same for the text editor: what was typed wins, and the rest follows the other person. A lock
+   * closes it, and keeps what was typed before.
+   */
   #adaptText(changed: readonly CanvasElement[], removed: ReadonlySet<string>): void {
     if (this.#state.type !== 'editing') return;
     const { id, text } = this.#state.element;
     const theirs = changed.find((element) => element.id === id);
     if (!theirs && !removed.has(id)) return;
-    if (!theirs || !isEditable(theirs)) {
+    const typed = text !== this.#originalText;
+    // Saving a text with nothing in it would delete the element.
+    const isKept = typed && (theirs?.type === 'sticky' || text.trim() !== '');
+    if (!theirs || !isEditable(theirs) || (theirs.locked && !isKept)) {
       this.#send({ type: 'cancel' });
       return;
     }
-    const typed = text !== this.#originalText;
     if (!typed) this.#originalText = theirs.text;
     this.#send({
       type: 'input',
       element: typed ? withText(theirs, text, this.#font.measure) : theirs,
     });
+    // The document cannot take a change while it reports one.
+    if (theirs.locked) queueMicrotask(() => this.#finishLockedText(id));
+  }
+
+  /** On top of the newest version, because the copy in the editor could undo the lock. */
+  #finishLockedText(id: string): void {
+    if (this.#abort.signal.aborted || this.#state.type !== 'editing') return;
+    const { element } = this.#state;
+    const saved = this.#document.elements.get(id);
+    if (element.id !== id || !saved?.locked || !isEditable(saved)) return;
+    this.#send({ type: 'input', element: withText(saved, element.text, this.#font.measure) });
+    this.finishEditing();
   }
 
   // Drawing
@@ -953,8 +1117,8 @@ export class CanvasEngine {
     const look = lookOf(settings);
     this.#layers.root.style.backgroundColor =
       settings.background === 'auto' ? '' : settings.background;
-    const selected = this.selectedElements;
-    const handles = this.#handles(selected);
+    const unlocked = this.#unlocked;
+    const handles = this.#handles(unlocked);
     const hoveredHandle = this.#pointer && handleAt(handles, this.#pointer.screen);
     const { result } = this.#session ?? {};
     this.#painter.draw({
@@ -981,7 +1145,7 @@ export class CanvasEngine {
           this.#focused ??
           (hoveredHandle ? null : (this.#hovered()?.id ?? null)),
         selected: editing ? NOTHING : selection,
-        frame: selectionFrame(selected),
+        frame: selectionFrame(unlocked.length > 0 ? unlocked : this.selectedElements),
         handles,
         point: this.#point,
         marquee: this.#state.type === 'marquee' ? marqueeBounds(this.#state) : null,
@@ -993,11 +1157,11 @@ export class CanvasEngine {
     this.#layers.overlay.style.cursor = this.#cursor(hoveredHandle);
   }
 
-  #handles(selected: readonly CanvasElement[]): HandlePosition[] {
+  #handles(unlocked: readonly CanvasElement[]): HandlePosition[] {
     const { readOnly, tool } = this.store.getState();
     if (readOnly) return [];
     const resting = this.#state.type === 'idle' || this.#state.type === 'pressing';
-    return resting && tool === 'select' ? selectionHandles(selected, this.#camera) : [];
+    return resting && tool === 'select' ? selectionHandles(unlocked, this.#camera) : [];
   }
 
   #hovered(): CanvasElement | null {
@@ -1024,7 +1188,9 @@ export class CanvasEngine {
     )
       return 'grabbing';
     if (this.#spaceHeld) return 'grab';
-    if (this.#state.type === 'moving') return 'move';
+    // Nothing goes along when all of it is locked.
+    if (this.#state.type === 'moving')
+      return this.#session?.context.elements.length === 0 ? '' : 'move';
     if (this.#state.type === 'resizing') return this.#layers.overlay.style.cursor;
     const { tool } = this.store.getState();
     if (tool !== 'select') return tool === 'text' ? 'text' : 'crosshair';
@@ -1091,7 +1257,7 @@ export class CanvasEngine {
       (event) => {
         if (this.store.getState().tool !== 'select') return;
         const { screen, world } = this.#toPointer(event);
-        const handle = handleAt(this.#handles(this.selectedElements), screen)?.handle;
+        const handle = handleAt(this.#handles(this.#unlocked), screen)?.handle;
         if (typeof handle === 'object') {
           if (!handle.isNew) this.#removePoint(handle.point);
           return;
@@ -1156,7 +1322,7 @@ export class CanvasEngine {
   }
 
   #targetAt({ screen, world }: Pointer): Target {
-    const handle = handleAt(this.#handles(this.selectedElements), screen);
+    const handle = handleAt(this.#handles(this.#unlocked), screen);
     if (handle) return { type: 'handle', handle: handle.handle };
     const element = this.#elementAt(world);
     if (!element) return { type: 'canvas' };
@@ -1205,6 +1371,13 @@ export class CanvasEngine {
 function marqueeBounds({ start, current }: Gesture): Bounds {
   // Two points always have bounds.
   return boundsOfPoints([start.world, current.world]) as Bounds;
+}
+
+function elementsOf(
+  ids: Iterable<string>,
+  elements: ReadonlyMap<string, CanvasElement>,
+): CanvasElement[] {
+  return [...ids].flatMap((id) => elements.get(id) ?? []);
 }
 
 function isEditable(element: CanvasElement): element is EditableElement {

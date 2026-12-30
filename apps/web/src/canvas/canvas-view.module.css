@@ -314,7 +314,8 @@
     min-inline-size: 0;
   }
 
-  .bottom button {
+  /* Not in a menu that opens from here. */
+  .bottom button:not([role="dialog"] *) {
     flex: 1 1 auto;
     min-inline-size: 0;
     padding-inline: 0;
