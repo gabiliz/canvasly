@@ -5,6 +5,7 @@ import type { DocumentChange } from './document.ts';
 import { countElements, describeElement } from './element-labels.ts';
 import { shapeBounds } from './elements.ts';
 import type { BoardState, CanvasEngine, ChangeCause } from './engine.ts';
+import { COPIED_MESSAGE, imageCopied } from './export.ts';
 import { unionBounds } from './geometry.ts';
 import { TOOL_COMMANDS } from './tool-commands.ts';
 
@@ -82,6 +83,8 @@ function announceChanges(engine: CanvasEngine, say: (text: string) => void): () 
   };
 
   const unsubscribe = [
+    // A browser does not show that it copied something.
+    imageCopied.subscribe((copied) => copied && say(COPIED_MESSAGE)),
     engine.onElementsChange(onChange),
     engine.store.subscribe((state, before) => {
       if (state.tool !== before.tool && state.tool !== 'select') say(describeTool(state));

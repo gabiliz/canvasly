@@ -1,6 +1,6 @@
 import { type ArrangeAction, canArrange } from './arrange.ts';
 import type { BoardState, CanvasEngine } from './engine.ts';
-import { exportBoard } from './export.ts';
+import { copyImage, exportBoard } from './export.ts';
 import type { Point } from './geometry.ts';
 import { isBrush } from './machine.ts';
 import { GRID_SIZE } from './snapping.ts';
@@ -219,6 +219,13 @@ export const COMMANDS: readonly BoardCommand[] = [
     label: 'Export as SVG',
     shortcuts: [],
     run: (engine) => void exportBoard(engine, 'svg'),
+    isEnabled: hasElements,
+  },
+  {
+    id: 'copy-image',
+    label: 'Copy as image',
+    shortcuts: [],
+    run: (engine) => void copyImage(engine),
     isEnabled: hasElements,
   },
 ];

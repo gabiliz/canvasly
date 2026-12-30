@@ -13,3 +13,13 @@
 .notice p {
   margin: 0;
 }
+
+.success {
+  justify-self: center;
+  margin: 0;
+  padding: var(--forge-space-2) var(--forge-space-4);
+  border: 1px solid var(--forge-color-border-default);
+  border-radius: var(--forge-radius-lg);
+  background: var(--forge-color-bg-surface);
+  box-shadow: var(--forge-shadow-md);
+}
