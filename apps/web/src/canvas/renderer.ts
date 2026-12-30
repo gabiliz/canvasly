@@ -7,12 +7,16 @@ import {
   type Box,
   boxCenter,
   boxCorners,
+  elementBounds,
+  hasFilledHead,
+  hasOpenHead,
   isBox,
   isHighlighter,
+  opacityOf,
   STROKE_WIDTH,
   strokeWidthOf,
 } from './elements.ts';
-import type { Bounds, Point, Size } from './geometry.ts';
+import { type Bounds, expandBounds, type Point, type Size, unionBounds } from './geometry.ts';
 import type { HandlePosition } from './handles.ts';
 import type { Handle } from './machine.ts';
 import type { Scene } from './scene.ts';
@@ -20,12 +24,14 @@ import {
   type Look,
   type PathSink,
   type SketchedElement,
-  traceArrowHead,
   traceArrowLine,
+  traceFilledHeads,
   traceFreehand,
+  traceOpenHeads,
   tracePath,
   traceSketch,
-  traceSketchedHead,
+  traceSketchedFilledHeads,
+  traceSketchedOpenHeads,
 } from './shapes.ts';
 import { GRID_SIZE, type Guide } from './snapping.ts';
 import { dashPattern } from './styles.ts';
@@ -35,8 +41,9 @@ import {
   linesOfSticky,
   type MeasureText,
   STICKY_PADDING,
-  TEXT_SIZE,
   textColorOf,
+  textSizeOf,
+  withText,
 } from './text.ts';
 
 /** The same methods, on this thread or in a worker. */
@@ -81,15 +88,35 @@ export function drawScene(
   if (grid) drawGrid(surface, camera, style);
   setWorldUnits(surface, camera);
   const visible = scene.query(visibleBounds(camera, surface.size));
+  let index = -1;
   for (const element of visible) {
-    if (isBox(element) && element.rotation !== 0) {
-      context.save();
-      rotateContext(context, element);
-      paint(context, element, style, element.id === editingId);
-      context.restore();
+    index++;
+    const opacity = opacityOf(element);
+    if (opacity === 1) {
+      paintRotated(context, element, style, editingId);
+    } else if (isPaintedOnce(element, style.look, editingId)) {
+      context.globalAlpha = opacity;
+      paintRotated(context, element, style, editingId);
+      context.globalAlpha = 1;
     } else {
-      paint(context, element, style, element.id === editingId);
+      sheetFor(context).paint(surface, camera, visible, index, style, editingId);
     }
+  }
+}
+
+function paintRotated(
+  context: Context2D,
+  element: CanvasElement,
+  style: SceneStyle,
+  editingId: string | null,
+): void {
+  if (isBox(element) && element.rotation !== 0) {
+    context.save();
+    rotateContext(context, element);
+    paint(context, element, style, element.id === editingId);
+    context.restore();
+  } else {
+    paint(context, element, style, element.id === editingId);
   }
 }
 
@@ -115,7 +142,11 @@ function paint(
     case 'arrow':
       if (style.look.sketch) {
         strokeLine(context, element, element.dash, sketchPath(element, style.look));
-        strokeLine(context, element, 'solid', sketchedHead(element));
+        if (hasOpenHead(element)) strokeLine(context, element, 'solid', sketchedOpenHeads(element));
+        if (hasFilledHead(element)) {
+          context.fillStyle = element.stroke;
+          context.fill(sketchedFilledHeads(element));
+        }
         break;
       }
       context.beginPath();
@@ -125,12 +156,18 @@ function paint(
         strokeLine(context, element);
         context.beginPath();
       }
-      traceArrowHead(context, element);
+      traceOpenHeads(context, element);
       strokeLine(context, element, 'solid');
+      if (hasFilledHead(element)) {
+        context.beginPath();
+        traceFilledHeads(context, element);
+        context.fillStyle = element.stroke;
+        context.fill();
+      }
       break;
     case 'freehand':
       context.fillStyle = element.stroke;
-      if (isHighlighter(element)) context.globalAlpha = HIGHLIGHTER_OPACITY;
+      if (isHighlighter(element)) context.globalAlpha = HIGHLIGHTER_OPACITY * opacityOf(element);
       context.fill(freehandPath(element));
       context.globalAlpha = 1;
       break;
@@ -149,7 +186,7 @@ function paint(
         context,
         linesOfSticky(element, style.measure),
         { x: element.x + STICKY_PADDING, y: element.y + STICKY_PADDING },
-        TEXT_SIZE,
+        textSizeOf(element),
         style.fontFamily,
       );
       context.restore();
@@ -246,7 +283,227 @@ function cachedPath<T extends CanvasElement>(
 const NO_LOOK: Look = { sketch: false, radius: 0, codeRadius: 0 };
 const freehandPath = cachedPath(traceFreehand);
 const sketchPath = cachedPath<SketchedElement>(traceSketch);
-const sketchedHead = cachedPath(traceSketchedHead);
+const sketchedOpenHeads = cachedPath(traceSketchedOpenHeads);
+const sketchedFilledHeads = cachedPath(traceSketchedFilledHeads);
+
+// See-through elements
+
+/**
+ * Whether only one call paints all of the element. That call can be see-through by itself, because
+ * it paints no pixel twice.
+ */
+function isPaintedOnce(element: CanvasElement, look: Look, editingId: string | null): boolean {
+  switch (element.type) {
+    case 'rectangle':
+    case 'ellipse':
+      return element.fill === 'none';
+    case 'arrow':
+      if (hasFilledHead(element)) return false;
+      return !hasOpenHead(element) || !(look.sketch || isDashed(element));
+    case 'freehand':
+      return true;
+    case 'sticky':
+      return element.text === '' || element.id === editingId;
+    default:
+      return false;
+  }
+}
+
+/** In pixels of the canvas. An element that needs more is painted in several pieces. */
+const SHEET_SIDE = 2048;
+/** In world units, for lines drawn by hand, which miss by up to this much. */
+const SKETCH_MARGIN = 4;
+
+/** Part of the canvas, in its pixels. */
+interface Area {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * Where the elements with several parts are painted first, as if they were not see-through. Then
+ * each is copied to the board with its opacity, so nothing shows where its parts overlap.
+ *
+ * Copying after every element is slow: the browser waits for the sheet each time. So all the next
+ * ones that fit are painted on it at once, next to each other, and copied when it is their turn.
+ */
+class Sheet {
+  readonly #canvas: HTMLCanvasElement | OffscreenCanvas;
+  readonly #context: Context2D | null;
+  /** Where each element is on the sheet, and where it goes on the board. */
+  readonly #places = new Map<CanvasElement, { readonly at: Point; readonly area: Area }>();
+
+  constructor() {
+    this.#canvas = createCanvas(SHEET_SIDE);
+    this.#context = this.#canvas.getContext('2d') as Context2D | null;
+    if (!this.#context) return;
+    this.#context.lineCap = 'round';
+    this.#context.lineJoin = 'round';
+  }
+
+  /** Puts the element at this index on the board. The next ones are in the order of their turns. */
+  paint(
+    surface: Surface,
+    camera: Camera,
+    elements: readonly CanvasElement[],
+    index: number,
+    style: SceneStyle,
+    editingId: string | null,
+  ): void {
+    const element = elements[index];
+    if (!element) return;
+    const draw = (each: CanvasElement, area: Area, at: Point) =>
+      this.#draw(surface, camera, each, area, at, style, editingId);
+
+    if (!this.#places.has(element)) {
+      const area = areaOf(element, surface, camera, style);
+      if (!area) return;
+      if (isLarge(area)) {
+        for (const piece of piecesOf(area)) {
+          this.#clear();
+          draw(element, piece, { x: 0, y: 0 });
+          this.#copy(surface, piece, { x: 0, y: 0 }, opacityOf(element));
+        }
+        return;
+      }
+      this.#clear();
+      this.#fill(surface, camera, elements, index, style, editingId);
+      for (const [each, { area, at }] of this.#places) draw(each, area, at);
+    }
+    const place = this.#places.get(element);
+    if (!place) return;
+    this.#copy(surface, place.area, place.at, opacityOf(element));
+    // In the next frame it can be elsewhere.
+    this.#places.delete(element);
+  }
+
+  #clear(): void {
+    this.#places.clear();
+    this.#context?.setTransform(1, 0, 0, 1, 0, 0);
+    this.#context?.clearRect(0, 0, SHEET_SIDE, SHEET_SIDE);
+  }
+
+  /** Gives a place to as many elements as fit, in rows, from this index on. */
+  #fill(
+    surface: Surface,
+    camera: Camera,
+    elements: readonly CanvasElement[],
+    first: number,
+    style: SceneStyle,
+    editingId: string | null,
+  ): void {
+    let [x, y, rowHeight] = [0, 0, 0];
+    for (let index = first; index < elements.length; index++) {
+      const element = elements[index];
+      if (!element || opacityOf(element) === 1) continue;
+      if (isPaintedOnce(element, style.look, editingId)) continue;
+      const area = areaOf(element, surface, camera, style);
+      if (!area) continue;
+      // It takes the whole sheet, so the ones after it have to wait.
+      if (isLarge(area)) return;
+      if (x + area.width > SHEET_SIDE) [x, y, rowHeight] = [0, y + rowHeight, 0];
+      if (y + area.height > SHEET_SIDE) return;
+      this.#places.set(element, { at: { x, y }, area });
+      x += area.width;
+      rowHeight = Math.max(rowHeight, area.height);
+    }
+  }
+
+  #draw(
+    { pixelRatio }: Surface,
+    camera: Camera,
+    element: CanvasElement,
+    area: Area,
+    at: Point,
+    style: SceneStyle,
+    editingId: string | null,
+  ): void {
+    const context = this.#context;
+    if (!context) return;
+    const scale = camera.zoom * pixelRatio;
+    context.save();
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.beginPath();
+    context.rect(at.x, at.y, area.width, area.height);
+    context.clip();
+    // Whole pixels away from where it goes, so that the edges of its lines are the same there.
+    const x = at.x - area.x - camera.x * scale;
+    const y = at.y - area.y - camera.y * scale;
+    context.setTransform(scale, 0, 0, scale, x, y);
+    paintRotated(context, element, style, editingId);
+    context.restore();
+  }
+
+  #copy({ context }: Surface, { x, y, width, height }: Area, at: Point, opacity: number): void {
+    context.save();
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.globalAlpha = opacity;
+    context.drawImage(this.#canvas, at.x, at.y, width, height, x, y, width, height);
+    context.restore();
+  }
+}
+
+/** One for each board, and only once it has something see-through, because it takes 16 MB. */
+const sheets = new WeakMap<Context2D, Sheet>();
+
+function sheetFor(context: Context2D): Sheet {
+  const sheet = sheets.get(context) ?? new Sheet();
+  sheets.set(context, sheet);
+  return sheet;
+}
+
+/** The pixels of the canvas that an element can paint, or `null` when it paints none. */
+function areaOf(
+  element: CanvasElement,
+  { size, pixelRatio }: Surface,
+  camera: Camera,
+  { measure }: SceneStyle,
+): Area | null {
+  const scale = camera.zoom * pixelRatio;
+  const bounds = paintedBounds(element, measure);
+  const x = Math.max(0, Math.floor((bounds.minX - camera.x) * scale) - 1);
+  const y = Math.max(0, Math.floor((bounds.minY - camera.y) * scale) - 1);
+  const right = Math.min(size.width * pixelRatio, (bounds.maxX - camera.x) * scale + 1);
+  const bottom = Math.min(size.height * pixelRatio, (bounds.maxY - camera.y) * scale + 1);
+  const width = Math.ceil(right) - x;
+  const height = Math.ceil(bottom) - y;
+  return width > 0 && height > 0 ? { x, y, width, height } : null;
+}
+
+function paintedBounds(element: CanvasElement, measure: MeasureText): Bounds {
+  const bounds = elementBounds(element);
+  if (element.type !== 'text' && element.type !== 'code')
+    return expandBounds(bounds, SKETCH_MARGIN);
+  // The font of whoever wrote it can be narrower than the one here, and letters reach out of a line.
+  const here = elementBounds(withText(element, element.text, measure));
+  return expandBounds(unionBounds([bounds, here]) ?? bounds, element.fontSize / 2);
+}
+
+const isLarge = ({ width, height }: Area) => width > SHEET_SIDE || height > SHEET_SIDE;
+
+function piecesOf({ x, y, width, height }: Area): Area[] {
+  const pieces: Area[] = [];
+  for (let top = 0; top < height; top += SHEET_SIDE)
+    for (let left = 0; left < width; left += SHEET_SIDE)
+      pieces.push({
+        x: x + left,
+        y: y + top,
+        width: Math.min(SHEET_SIDE, width - left),
+        height: Math.min(SHEET_SIDE, height - top),
+      });
+  return pieces;
+}
+
+/** A worker has no document, and older browsers have no `OffscreenCanvas`. */
+function createCanvas(side: number): HTMLCanvasElement | OffscreenCanvas {
+  if (typeof document === 'undefined') return new OffscreenCanvas(side, side);
+  const canvas = document.createElement('canvas');
+  canvas.width = side;
+  canvas.height = side;
+  return canvas;
+}
 
 /** Lines in a grid square of the stronger lines. */
 const MAJOR_EVERY = 5;

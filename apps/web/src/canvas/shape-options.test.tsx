@@ -1,0 +1,163 @@
+import type { CanvasElement } from '@canvasly/shared';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import axe from 'axe-core';
+import { afterEach, expect, test, vi } from 'vitest';
+import { stubCanvas } from '../test-canvas.ts';
+import { arrow, rectangle, sticky, text } from '../test-elements.ts';
+import { CanvasView } from './canvas-view.tsx';
+import { BoardDocument } from './document.ts';
+
+afterEach(cleanup);
+
+function setup(...elements: CanvasElement[]) {
+  Object.assign(stubCanvas({ width: 800, height: 600 }), { drawImage: vi.fn() });
+  const board = new BoardDocument(elements);
+  render(<CanvasView document={board} />);
+  return board;
+}
+
+const press = (key: string, init = {}) =>
+  act(() => fireEvent.keyDown(document.body, { key, ...init }));
+const openPanel = () => fireEvent.click(screen.getByRole('button', { name: 'Style' }));
+/** Selects everything and opens the panel. */
+const start = () => {
+  press('a', { ctrlKey: true });
+  openPanel();
+};
+const group = (name: string) => within(screen.getByRole('group', { name }));
+const choose = (name: string, option: string) =>
+  fireEvent.click(group(name).getByRole('button', { name: option }));
+const marked = (name: string) =>
+  group(name)
+    .queryAllByRole('button', { pressed: true })
+    .map((button) => button.getAttribute('aria-label'));
+const isTool = (name: string) =>
+  group('Tools').getByRole('button', { name }).getAttribute('aria-pressed') === 'true';
+const last = (board: BoardDocument) => [...board.elements.values()].at(-1);
+/** What a screen reader says. The list waits a moment before it changes. */
+const expectOption = async (name: string) =>
+  expect(await screen.findByRole('option', { name })).toBeDefined();
+
+test('D draws a diamond, with a style of its own', async () => {
+  const board = setup();
+  press('d');
+  expect(isTool('Diamond')).toBe(true);
+  openPanel();
+  choose('Fill', 'Red');
+  press('Enter');
+  expect(last(board)).toMatchObject({ type: 'rectangle', shape: 'diamond', fill: '#fecaca' });
+  await expectOption('Diamond');
+  press('r');
+  press('Enter');
+  expect(last(board)).toMatchObject({ type: 'rectangle', fill: '#bfdbfe' });
+  expect(last(board)).not.toHaveProperty('shape');
+  // The one that was chosen for the last diamond.
+  press('d');
+  expect(marked('Fill')).toEqual(['Red']);
+});
+
+test('L draws a line, which connects two elements as an arrow does', async () => {
+  const board = setup(rectangle, { ...sticky, x: 300 });
+  press('a', { ctrlKey: true });
+  press('l');
+  expect(isTool('Line')).toBe(true);
+  expect(screen.getByRole('button', { name: 'connect the two selected (Enter)' })).toBeDefined();
+  press('Enter');
+  const line = last(board);
+  expect(line).toMatchObject({ type: 'arrow', startHead: 'none', endHead: 'none' });
+  expect(line).toMatchObject({ startBinding: 'rectangle', endBinding: 'sticky' });
+  await expectOption('Line from rectangle to sticky note “Hello”');
+});
+
+test('a head makes a line an arrow, in one step, and the tool still draws lines', async () => {
+  const board = setup({ ...arrow, endHead: 'none' });
+  start();
+  expect(marked('End of the line')).toEqual(['No head']);
+  choose('End of the line', 'Triangle');
+  expect(board.elements.get('arrow')).toMatchObject({ endHead: 'triangle' });
+  // It was not chosen.
+  expect(board.elements.get('arrow')).not.toHaveProperty('startHead');
+  await expectOption('Arrow');
+  choose('Start of the line', 'Dot');
+  expect(marked('Start of the line')).toEqual(['Dot']);
+  act(() => board.undo());
+  act(() => board.undo());
+  expect(board.elements.get('arrow')).toMatchObject({ endHead: 'none' });
+  press('l');
+  press('Enter');
+  expect(last(board)).toMatchObject({ startHead: 'none', endHead: 'none' });
+});
+
+test('an arrow from before shows the head it has, and is remembered with another', () => {
+  const board = setup(arrow);
+  start();
+  expect(marked('Start of the line')).toEqual(['No head']);
+  expect(marked('End of the line')).toEqual(['Arrow']);
+  choose('End of the line', 'Bar');
+  press('a');
+  press('Enter');
+  expect(last(board)).toMatchObject({ endHead: 'bar' });
+});
+
+test('before drawing, the heads choose between the tools for arrows and lines', () => {
+  const board = setup();
+  press('l');
+  openPanel();
+  choose('Line', 'Red');
+  choose('Start of the line', 'Dot');
+  expect(isTool('Arrow')).toBe(true);
+  expect(marked('Line')).toEqual(['Red']);
+  press('Enter');
+  expect(last(board)).toMatchObject({ stroke: '#dc2626', startHead: 'dot', endHead: 'none' });
+  press('a');
+  choose('Start of the line', 'No head');
+  expect(isTool('Line')).toBe(true);
+});
+
+test('everything can be see-through, and without a choice it is not', () => {
+  const elements = [rectangle, sticky, text, arrow];
+  const board = setup(...elements);
+  start();
+  expect(marked('Opacity')).toEqual(['100%']);
+  choose('Opacity', '50%');
+  for (const { id } of elements) expect(board.elements.get(id)).toMatchObject({ opacity: 0.5 });
+  act(() => board.change([{ ...text, opacity: 0.25 }]));
+  expect(marked('Opacity')).toEqual([]);
+  act(() => board.undo());
+  act(() => board.undo());
+  expect(board.elements.get('rectangle')).toEqual(rectangle);
+});
+
+test('text, notes and code have a size, and one from dragging is none of them', () => {
+  const board = setup(sticky, text, rectangle);
+  start();
+  expect(marked('Text size')).toEqual(['Medium']);
+  choose('Text size', 'Extra large');
+  expect(board.elements.get('sticky')).toMatchObject({ fontSize: 36 });
+  expect(board.elements.get('text')).toMatchObject({ fontSize: 36, height: 45 });
+  expect(board.elements.get('rectangle')).toEqual(rectangle);
+  act(() => board.change([{ ...sticky, fontSize: 23.5 }]));
+  act(() => board.change([{ ...text, fontSize: 23.5 }]));
+  expect(marked('Text size')).toEqual([]);
+  press('c');
+  expect(marked('Text size')).toEqual(['Small']);
+});
+
+test('the text field of a note has the size and the opacity of its text', () => {
+  setup({ ...sticky, fontSize: 28, opacity: 0.5 });
+  press('a', { ctrlKey: true });
+  press('Enter');
+  const { style } = screen.getByRole('textbox', { name: 'Note text' });
+  expect(style.fontSize).toBe('28px');
+  expect(style.caretColor).not.toBe('');
+});
+
+test('the options have no accessibility problems', async () => {
+  setup(arrow, text);
+  start();
+  const { violations } = await axe.run(screen.getByRole('region', { name: 'Style' }), {
+    // jsdom has no layout, so there is no contrast to measure.
+    rules: { 'color-contrast': { enabled: false } },
+  });
+  expect(violations.map(({ id }) => id)).toEqual([]);
+});

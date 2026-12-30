@@ -69,7 +69,7 @@ test('the gap between tools counts', () => {
 /** The toolbar has to work with whatever is in the list. */
 describe.each([
   ['the tools there are', []],
-  ['two more tools', ['diamond', 'line']],
+  ['two more tools', ['frame', 'laser']],
 ])('with %s', (_, extra) => {
   const added = extra.map((name) => ({
     ...(TOOL_COMMANDS[1] as (typeof TOOL_COMMANDS)[number]),

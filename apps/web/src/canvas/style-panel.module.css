@@ -162,6 +162,7 @@
 
 .option {
   flex: 1;
+  min-inline-size: 0;
   padding: var(--forge-space-1);
   border: 1px solid var(--forge-color-border-default);
   border-radius: var(--forge-radius-sm);
@@ -174,7 +175,8 @@
 
 .option svg {
   display: block;
-  inline-size: 2rem;
+  inline-size: 100%;
+  max-inline-size: 2rem;
   block-size: 1rem;
   margin-inline: auto;
 }

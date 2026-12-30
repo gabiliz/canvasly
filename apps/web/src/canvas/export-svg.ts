@@ -1,18 +1,28 @@
-import type { CanvasElement } from '@canvasly/shared';
+import type { BoxElement, CanvasElement } from '@canvasly/shared';
 import { CODE_LINE_HEIGHT, codeFont, codePadding, linesOfCode } from './code.ts';
 import { codeTheme } from './code-themes.ts';
-import { boxCenter, isBox, isHighlighter, strokeWidthOf } from './elements.ts';
+import {
+  boxCenter,
+  hasFilledHead,
+  hasOpenHead,
+  isBox,
+  isHighlighter,
+  opacityOf,
+  strokeWidthOf,
+} from './elements.ts';
 import type { Bounds, Point } from './geometry.ts';
 import { HIGHLIGHTER_OPACITY } from './renderer.ts';
 import {
   type Look,
   type PathSink,
-  traceArrowHead,
   traceArrowLine,
+  traceFilledHeads,
   traceFreehand,
+  traceOpenHeads,
   tracePath,
   traceSketch,
-  traceSketchedHead,
+  traceSketchedFilledHeads,
+  traceSketchedOpenHeads,
 } from './shapes.ts';
 import { dashPattern } from './styles.ts';
 import {
@@ -20,8 +30,8 @@ import {
   linesOfSticky,
   type MeasureText,
   STICKY_PADDING,
-  TEXT_SIZE,
   textColorOf,
+  textSizeOf,
 } from './text.ts';
 
 export interface SvgStyle {
@@ -57,19 +67,29 @@ export function toSvg(elements: readonly CanvasElement[], bounds: Bounds, style:
       'stroke-linejoin': 'round',
       'font-family': style.fontFamily,
     })}>`,
-    ...elements.map((element, index) => rotated(element, shape(element, `clip-${index}`, style))),
+    ...elements.map((element, index) => grouped(element, shape(element, `clip-${index}`, style))),
     '</g>',
     '</svg>',
     '',
   ].join('\n');
 }
 
-function rotated(element: CanvasElement, content: string): string {
-  if (!isBox(element) || element.rotation === 0) return content;
+/** What is about the whole element: its rotation, and its opacity, which a group blends once. */
+function grouped(element: CanvasElement, content: string): string {
+  const opacity = opacityOf(element);
+  const isRotated = isBox(element) && element.rotation !== 0;
+  if (!isRotated && opacity === 1) return content;
+  const group = attributes({
+    ...(isRotated && { transform: rotation(element) }),
+    ...(opacity !== 1 && { opacity }),
+  });
+  return `<g${group}>${content}</g>`;
+}
+
+function rotation(element: BoxElement): string {
   const { x, y } = boxCenter(element);
   const degrees = (element.rotation * 180) / Math.PI;
-  const transform = `rotate(${round(degrees)} ${round(x)} ${round(y)})`;
-  return `<g${attributes({ transform })}>${content}</g>`;
+  return `rotate(${round(degrees)} ${round(x)} ${round(y)})`;
 }
 
 function shape(element: CanvasElement, clipId: string, style: SvgStyle): string {
@@ -89,15 +109,20 @@ function shape(element: CanvasElement, clipId: string, style: SvgStyle): string 
       const { dash = 'solid' } = element;
       const solid = { fill: 'none', ...lineAttributes({ ...element, dash: 'solid' }) };
       const trace = look.sketch
-        ? { line: traceSketch, head: traceSketchedHead }
-        : { line: traceArrowLine, head: traceArrowHead };
-      const [d, head] = [pathData(trace.line, element, look), pathData(trace.head, element, look)];
-      if (dash === 'solid') return `<path${attributes({ d: d + head, ...solid })}/>`;
+        ? { line: traceSketch, open: traceSketchedOpenHeads, filled: traceSketchedFilledHeads }
+        : { line: traceArrowLine, open: traceOpenHeads, filled: traceFilledHeads };
+      const d = pathData(trace.line, element, look);
+      const open = pathData(trace.open, element, look);
+      const filled = hasFilledHead(element)
+        ? `<path${attributes({ d: pathData(trace.filled, element, look), fill: element.stroke })}/>`
+        : '';
+      if (dash === 'solid') return `<path${attributes({ d: d + open, ...solid })}/>${filled}`;
       // Only the line has dashes.
       const line = { ...solid, ...lineAttributes(element) };
       return [
         `<path${attributes({ d, ...line })}/>`,
-        `<path${attributes({ d: head, ...solid })}/>`,
+        hasOpenHead(element) ? `<path${attributes({ d: open, ...solid })}/>` : '',
+        filled,
       ].join('');
     }
     case 'freehand':
@@ -116,7 +141,7 @@ function shape(element: CanvasElement, clipId: string, style: SvgStyle): string 
       const lines = textLines(
         linesOfSticky(element, style.measure),
         { x: x + STICKY_PADDING, y: y + STICKY_PADDING },
-        TEXT_SIZE,
+        textSizeOf(element),
         textColorOf(element, style.textColor),
         style,
       );

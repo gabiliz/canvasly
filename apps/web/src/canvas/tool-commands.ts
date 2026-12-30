@@ -14,8 +14,10 @@ const tool = (value: Tool, label: string, key: string): BoardCommand & { tool: T
 export const TOOL_COMMANDS = [
   tool('select', 'Select', 'v'),
   tool('rectangle', 'Rectangle', 'r'),
+  tool('diamond', 'Diamond', 'd'),
   tool('ellipse', 'Ellipse', 'o'),
   tool('arrow', 'Arrow', 'a'),
+  tool('line', 'Line', 'l'),
   tool('freehand', 'Draw', 'p'),
   tool('highlighter', 'Highlighter', 'h'),
   tool('text', 'Text', 't'),

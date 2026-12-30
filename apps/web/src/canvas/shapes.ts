@@ -1,15 +1,32 @@
 /** The lines of each element, for the canvas and for SVG files. */
-import type { ArrowElement, BoardSettings, CanvasElement, FreehandElement } from '@canvasly/shared';
+import type {
+  ArrowElement,
+  BoardSettings,
+  CanvasElement,
+  FreehandElement,
+  RectangleElement,
+} from '@canvasly/shared';
 import { getStroke } from 'perfect-freehand';
 import {
+  type ArrowEnd,
+  arrowBar,
   arrowControl,
+  arrowDot,
   arrowHead,
   arrowStops,
   type Box,
+  type Curve,
   curvesThrough,
+  diamondCorners,
   freehandPoints,
+  hasBar,
+  hasFilledHead,
   hasPoints,
+  headOf,
+  isDiamond,
+  isFilledHead,
   isHighlighter,
+  shortenedCurves,
   strokeWidthOf,
 } from './elements.ts';
 import { distance, type Point } from './geometry.ts';
@@ -39,7 +56,7 @@ export const lookOf = ({ lines, corners }: BoardSettings): Look => ({
   codeRadius: corners ? Math.min(RADII[corners], 16) : 6,
 });
 
-/** The outline of a shape or a note, or the line and the head of an arrow, before rotating. */
+/** The outline of a shape or a note, or the line and the heads of an arrow, before rotating. */
 export function tracePath(
   path: PathSink,
   element: CanvasElement,
@@ -54,9 +71,13 @@ export function tracePath(
     }
     case 'arrow':
       traceArrowLine(path, element);
-      traceArrowHead(path, element);
+      traceOpenHeads(path, element);
+      traceFilledHeads(path, element);
       break;
     case 'rectangle':
+      if (isDiamond(element)) traceDiamond(path, element, radius);
+      else traceBox(path, element, radius);
+      break;
     case 'sticky':
       traceBox(path, element, radius);
       break;
@@ -89,13 +110,59 @@ function traceBox(path: PathSink, box: Box, radius: number): void {
   path.closePath();
 }
 
+function traceDiamond(path: PathSink, box: Box, radius: number): void {
+  const sides = diamondSides(box, radius);
+  const { x, y } = sides[0].from;
+  path.moveTo(x, y);
+  sides.forEach(({ to, corner }, index) => {
+    path.lineTo(to.x, to.y);
+    const next = (sides[index + 1] ?? sides[0]).from;
+    if (radius > 0) path.quadraticCurveTo(corner.x, corner.y, next.x, next.y);
+  });
+  path.closePath();
+}
+
+/** A straight side, and the corner between it and the next one. */
+interface Side {
+  readonly from: Point;
+  readonly to: Point;
+  readonly corner: Point;
+}
+
+/** Of each side, that a round corner of a diamond can take. */
+const DIAMOND_CORNER = 0.12;
+
+/**
+ * Clockwise from the top. The corners take less than the ones of a box, or the straight sides would
+ * be too short to look like a diamond.
+ */
+function diamondSides(box: Box, radius: number): readonly [Side, Side, Side, Side] {
+  const [top, right, bottom, left] = diamondCorners(box);
+  const length = Math.hypot(box.width, box.height) / 2;
+  const share = length === 0 ? 0 : Math.min(radius / 2 / length, DIAMOND_CORNER);
+  const side = (from: Point, corner: Point): Side => ({
+    from: between(from, corner, share),
+    to: between(corner, from, share),
+    corner,
+  });
+  return [side(top, right), side(right, bottom), side(bottom, left), side(left, top)];
+}
+
+const between = (from: Point, to: Point, share: number): Point => ({
+  x: from.x + (to.x - from.x) * share,
+  y: from.y + (to.y - from.y) * share,
+});
+
 const cornerOf = ({ width, height }: Box, radius: number) =>
   Math.min(radius, width / 2, height / 2);
 
 export function traceArrowLine(path: PathSink, arrow: ArrowElement): void {
   const { start, end } = arrow;
-  if (hasPoints(arrow)) {
-    traceCurves(path, arrowStops(arrow));
+  if (hasFilledHead(arrow) || hasPoints(arrow)) {
+    traceCurves(
+      path,
+      hasFilledHead(arrow) ? shortenedCurves(arrow) : curvesThrough(arrowStops(arrow)),
+    );
     return;
   }
   const control = arrowControl(arrow);
@@ -104,19 +171,58 @@ export function traceArrowLine(path: PathSink, arrow: ArrowElement): void {
   else path.lineTo(end.x, end.y);
 }
 
-function traceCurves(path: PathSink, points: readonly Point[]): void {
-  curvesThrough(points).forEach(({ from, control1, control2, to }, index) => {
+function traceCurves(path: PathSink, curves: readonly Curve[]): void {
+  curves.forEach(({ from, control1, control2, to }, index) => {
     if (index === 0) path.moveTo(from.x, from.y);
     path.bezierCurveTo(control1.x, control1.y, control2.x, control2.y, to.x, to.y);
   });
 }
 
-export function traceArrowHead(path: PathSink, arrow: ArrowElement): void {
-  const { end } = arrow;
-  const [left, right] = arrowHead(arrow);
-  path.moveTo(left.x, left.y);
-  path.lineTo(end.x, end.y);
-  path.lineTo(right.x, right.y);
+const ENDS: readonly ArrowEnd[] = ['end', 'start'];
+
+/** The heads that are lines, to stroke. */
+export function traceOpenHeads(path: PathSink, arrow: ArrowElement): void {
+  traceOpenHead(path, arrow, 'end');
+  traceOpenHead(path, arrow, 'start');
+}
+
+function traceOpenHead(path: PathSink, arrow: ArrowElement, at: ArrowEnd): void {
+  const head = headOf(arrow, at);
+  if (head === 'arrow') {
+    const tip = arrow[at];
+    const [left, right] = arrowHead(arrow, at);
+    path.moveTo(left.x, left.y);
+    path.lineTo(tip.x, tip.y);
+    path.lineTo(right.x, right.y);
+  } else if (head === 'bar') {
+    const [from, to] = arrowBar(arrow, at);
+    path.moveTo(from.x, from.y);
+    path.lineTo(to.x, to.y);
+  }
+}
+
+/** The other heads, to fill. */
+export function traceFilledHeads(path: PathSink, arrow: ArrowElement): void {
+  for (const at of ENDS) {
+    const head = headOf(arrow, at);
+    if (head === 'triangle') {
+      const [left, right] = arrowHead(arrow, at);
+      tracePolygon(path, [left, arrow[at], right]);
+    } else if (head === 'dot') {
+      const { center, radius } = arrowDot(arrow, at);
+      // A canvas would draw a line from where the path was.
+      path.moveTo(center.x + radius, center.y);
+      path.ellipse(center.x, center.y, radius, radius, 0, 0, 2 * Math.PI);
+    }
+  }
+}
+
+function tracePolygon(path: PathSink, points: readonly Point[]): void {
+  points.forEach(({ x, y }, index) => {
+    if (index === 0) path.moveTo(x, y);
+    else path.lineTo(x, y);
+  });
+  path.closePath();
 }
 
 /** The outline of a brush stroke, to fill. */
@@ -156,7 +262,7 @@ export function traceSketch(path: PathSink, element: SketchedElement, { radius }
   for (let pass = 0; pass < passes; pass++) {
     switch (element.type) {
       case 'rectangle':
-        sketchBox(path, element, cornerOf(element, radius), random);
+        sketchSides(path, element, sidesOf(element, radius), random);
         break;
       case 'ellipse':
         sketchEllipse(path, element, random);
@@ -168,10 +274,39 @@ export function traceSketch(path: PathSink, element: SketchedElement, { radius }
   }
 }
 
-/** The head on its own, for a dashed arrow. */
-export function traceSketchedHead(path: PathSink, arrow: ArrowElement): void {
-  const random = randomFrom(`${arrow.id}-head`);
-  for (const corner of arrowHead(arrow)) sketchLine(path, corner, arrow.end, random);
+/** Each head has misses of its own, so changing one does not draw the other again. */
+const headRandom = ({ id }: ArrowElement, at: ArrowEnd) =>
+  randomFrom(at === 'end' ? `${id}-head` : `${id}-start-head`);
+
+/** On their own, because the line can have dashes. */
+export function traceSketchedOpenHeads(path: PathSink, arrow: ArrowElement): void {
+  for (const at of ENDS) {
+    const head = headOf(arrow, at);
+    if (head === 'none' || isFilledHead(head)) continue;
+    const random = headRandom(arrow, at);
+    if (head === 'bar') sketchLine(path, ...arrowBar(arrow, at), random);
+    else for (const corner of arrowHead(arrow, at)) sketchLine(path, corner, arrow[at], random);
+  }
+}
+
+export function traceSketchedFilledHeads(path: PathSink, arrow: ArrowElement): void {
+  for (const at of ENDS) {
+    const head = headOf(arrow, at);
+    if (!isFilledHead(head)) continue;
+    const random = headRandom(arrow, at);
+    if (head === 'triangle') {
+      const [left, right] = arrowHead(arrow, at);
+      const miss = missFor(distance(left, right));
+      tracePolygon(
+        path,
+        [left, arrow[at], right].map((corner) => near(corner, miss, random)),
+      );
+    } else {
+      const { center, radius } = arrowDot(arrow, at);
+      const box = { x: center.x - radius, y: center.y - radius, width: 2 * radius };
+      sketchEllipse(path, { ...box, height: 2 * radius, rotation: 0 }, random);
+    }
+  }
 }
 
 type Random = () => number;
@@ -196,44 +331,40 @@ function sketchLine(path: PathSink, from: Point, to: Point, random: Random): voi
   path.quadraticCurveTo(control.x, control.y, end.x, end.y);
 }
 
-function sketchBox(path: PathSink, box: Box, r: number, random: Random): void {
-  const { x, y } = box;
-  const right = x + box.width;
-  const bottom = y + box.height;
-  const sides = [
-    [
-      { x: x + r, y },
-      { x: right - r, y },
-      { x: right, y },
-    ],
-    [
-      { x: right, y: y + r },
-      { x: right, y: bottom - r },
-      { x: right, y: bottom },
-    ],
-    [
-      { x: right - r, y: bottom },
-      { x: x + r, y: bottom },
-      { x, y: bottom },
-    ],
-    [
-      { x, y: bottom - r },
-      { x, y: y + r },
-      { x, y },
-    ],
-  ] as const;
-  if (r === 0) {
-    for (const [from, to] of sides) sketchLine(path, from, to, random);
+function sidesOf(element: RectangleElement, radius: number): readonly Side[] {
+  if (isDiamond(element)) return diamondSides(element, radius);
+  const { x, y } = element;
+  const r = cornerOf(element, radius);
+  const right = x + element.width;
+  const bottom = y + element.height;
+  return [
+    { from: { x: x + r, y }, to: { x: right - r, y }, corner: { x: right, y } },
+    {
+      from: { x: right, y: y + r },
+      to: { x: right, y: bottom - r },
+      corner: { x: right, y: bottom },
+    },
+    { from: { x: right - r, y: bottom }, to: { x: x + r, y: bottom }, corner: { x, y: bottom } },
+    { from: { x, y: bottom - r }, to: { x, y: y + r }, corner: { x, y } },
+  ];
+}
+
+function sketchSides(path: PathSink, box: Box, sides: readonly Side[], random: Random): void {
+  const [first] = sides;
+  if (!first) return;
+  // Square corners, where each side goes all the way.
+  if (sides.every(({ to, corner }) => to.x === corner.x && to.y === corner.y)) {
+    for (const { from, to } of sides) sketchLine(path, from, to, random);
     return;
   }
   // Without lifting the pen, and ending a bit away from where it started.
   const miss = missFor(Math.min(box.width, box.height));
-  const start = near(sides[0][0], miss, random);
+  const start = near(first.from, miss, random);
   path.moveTo(start.x, start.y);
-  sides.forEach(([from, to, corner], index) => {
+  sides.forEach(({ from, to, corner }, index) => {
     const middle = near({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, 2 * miss, random);
     const end = near(to, miss, random);
-    const next = near((sides[index + 1] ?? sides[0])[0], miss, random);
+    const next = near((sides[index + 1] ?? first).from, miss, random);
     path.quadraticCurveTo(middle.x, middle.y, end.x, end.y);
     path.quadraticCurveTo(corner.x, corner.y, next.x, next.y);
   });
@@ -264,15 +395,17 @@ function sketchEllipse(path: PathSink, box: Box, random: Random): void {
 
 function sketchArrow(path: PathSink, arrow: ArrowElement, random: Random): void {
   const { start, end } = arrow;
+  if (hasFilledHead(arrow) || hasBar(arrow)) {
+    traceCurves(path, sketchCurves(shortenedCurves(arrow, MISS), random));
+    return;
+  }
   if (hasPoints(arrow)) {
     const stops = arrowStops(arrow);
-    traceCurves(
-      path,
-      stops.map((stop, index) => {
-        const next = stops[index + 1] ?? stops[index - 1] ?? stop;
-        return near(stop, missFor(distance(stop, next)), random);
-      }),
-    );
+    const missed = stops.map((stop, index) => {
+      const next = stops[index + 1] ?? stops[index - 1] ?? stop;
+      return near(stop, missFor(distance(stop, next)), random);
+    });
+    traceCurves(path, curvesThrough(missed));
     return;
   }
   const control = arrowControl(arrow);
@@ -287,6 +420,29 @@ function sketchArrow(path: PathSink, arrow: ArrowElement, random: Random): void 
   path.moveTo(from.x, from.y);
   path.quadraticCurveTo(through.x, through.y, to.x, to.y);
 }
+
+/** Misses where the curves meet, which takes the control points along so that there are no corners. */
+function sketchCurves(curves: readonly Curve[], random: Random): readonly Curve[] {
+  const isAlone = curves.length === 1;
+  let before: Point | null = null;
+  return curves.map(({ from, control1, control2, to }) => {
+    const miss = missFor(distance(from, to));
+    const first: Point = before ?? near(NOWHERE, miss, random);
+    const last = near(NOWHERE, miss, random);
+    // One curve on its own also bends a bit, as other lines do.
+    const bow = isAlone ? near(NOWHERE, (4 / 3) * miss, random) : NOWHERE;
+    before = last;
+    return {
+      from: add(from, first),
+      control1: add(add(control1, first), bow),
+      control2: add(add(control2, last), bow),
+      to: add(to, last),
+    };
+  });
+}
+
+const NOWHERE: Point = { x: 0, y: 0 };
+const add = (a: Point, b: Point): Point => ({ x: a.x + b.x, y: a.y + b.y });
 
 /** The same numbers every time for the same text: FNV-1a for the seed, and then Mulberry32. */
 function randomFrom(text: string): Random {
