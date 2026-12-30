@@ -2,7 +2,7 @@ import type { BoardSettings } from '@canvasly/shared';
 import { Button } from '@gabiliz/forge-react/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@gabiliz/forge-react/popover';
 import { Switch } from '@gabiliz/forge-react/switch';
-import { type CSSProperties, useEffect } from 'react';
+import { type CSSProperties, useEffect, useId } from 'react';
 import { useStore } from 'zustand';
 import { ColorPicker, swatchStyle } from './color-picker.tsx';
 import type { CanvasEngine } from './engine.ts';
@@ -61,6 +61,7 @@ export function LookMenu({ engine }: { engine: CanvasEngine }) {
           options={CORNERS}
           value={settings.corners}
           onChange={(corners) => change({ corners })}
+          unset="Not chosen yet: square shapes, soft menus."
         />
         <Options
           label="Font"
@@ -132,15 +133,20 @@ function Options<T extends string>({
   value,
   onChange,
   styleOf,
+  unset,
 }: {
   label: string;
   options: readonly { readonly value: T; readonly label: string }[];
-  value: T;
+  value: T | undefined;
   onChange: (value: T) => void;
   styleOf?: (value: T) => CSSProperties;
+  /** What the board looks like while nobody has chosen. */
+  unset?: string;
 }) {
+  const noteId = useId();
+  const note = value === undefined ? unset : undefined;
   return (
-    <fieldset className={styles.field}>
+    <fieldset className={styles.field} aria-describedby={note && noteId}>
       <legend>{label}</legend>
       <div className={styles.options}>
         {options.map((option) => (
@@ -156,6 +162,11 @@ function Options<T extends string>({
           </button>
         ))}
       </div>
+      {note && (
+        <p id={noteId} className={styles.note}>
+          {note}
+        </p>
+      )}
     </fieldset>
   );
 }
@@ -169,7 +180,8 @@ export function useBoardLook(engine: CanvasEngine): void {
   const font = useStore(engine.store, (state) => state.settings.font);
   useEffect(() => {
     const { body } = document;
-    body.dataset.boardCorners = corners;
+    // Until someone chooses, the interface keeps the corners of the theme.
+    if (corners) body.dataset.boardCorners = corners;
     body.dataset.boardFont = font;
     return () => {
       delete body.dataset.boardCorners;

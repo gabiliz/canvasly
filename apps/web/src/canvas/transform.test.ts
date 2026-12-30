@@ -74,3 +74,13 @@ test('rotating a group turns the elements and their positions', () => {
 test('translate moves both ends of an arrow', () => {
   expect(translate(arrow, 5, -5)).toMatchObject({ start: { x: 5, y: -5 }, end: { x: 105, y: 95 } });
 });
+
+test('the points of an arrow move, turn and grow with it', () => {
+  const winding = { ...arrow, points: [{ x: 50, y: 0 }] };
+  expect(translate(winding, 5, 10)).toMatchObject({ points: [{ x: 55, y: 10 }] });
+  expect(rotateAbout(winding, { x: 0, y: 0 }, Math.PI / 2)).toMatchObject({
+    points: [{ x: expect.closeTo(0), y: expect.closeTo(50) }],
+  });
+  // One without points does not get an empty list, which would be saved.
+  expect(translate(arrow, 5, 10)).not.toHaveProperty('points');
+});

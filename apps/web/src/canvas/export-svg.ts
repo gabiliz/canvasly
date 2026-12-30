@@ -217,6 +217,10 @@ class SvgPath implements PathSink {
     this.data += `Q${round(controlX)} ${round(controlY)} ${round(x)} ${round(y)}`;
   }
 
+  bezierCurveTo(x1: number, y1: number, x2: number, y2: number, x: number, y: number): void {
+    this.data += `C${[x1, y1, x2, y2, x, y].map(round).join(' ')}`;
+  }
+
   closePath(): void {
     this.data += 'Z';
   }

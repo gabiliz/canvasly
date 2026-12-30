@@ -1,10 +1,11 @@
-import type { CanvasElement, RectangleElement } from '@canvasly/shared';
+import type { ArrowElement, CanvasElement, RectangleElement } from '@canvasly/shared';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import * as Y from 'yjs';
 import { stubCanvas } from '../test-canvas.ts';
 import { arrow, rectangle, sticky, text } from '../test-elements.ts';
 import { screenToWorld } from './camera.ts';
 import { BoardDocument } from './document.ts';
+import { arrowPieces } from './elements.ts';
 import { CanvasEngine } from './engine.ts';
 
 const square = (id: string, x: number): RectangleElement => ({
@@ -491,20 +492,6 @@ test('a view shown on another screen has the same middle', () => {
 });
 
 describe('looks', () => {
-  const line: CanvasElement = { ...arrow, start: { x: 0, y: 0 }, end: { x: 200, y: 0 } };
-  // The arrow is in the middle of the screen, from (300, 300) to (500, 300).
-
-  test('dragging the middle of an arrow bends it, and almost straight is straight', () => {
-    const { board, click, drag } = setup([line]);
-    click(350, 300);
-    drag([400, 300], [400, 250]);
-    expect(board.elements.get('arrow')).toMatchObject({ bend: -0.25, start: { x: 0, y: 0 } });
-    drag([400, 250], [400, 297]);
-    expect(board.elements.get('arrow')).toMatchObject({ bend: 0 });
-    board.undo();
-    expect(board.elements.get('arrow')).toMatchObject({ bend: -0.25 });
-  });
-
   test('another font measures the text again, in the same step', () => {
     const wide = { ...text, width: 500, height: 25 };
     const { board, engine } = setup([wide]);
@@ -537,5 +524,119 @@ describe('looks', () => {
     drag([100, 100], [200, 120]);
     expect(last()).toMatchObject({ type: 'freehand', brush: 'highlighter', stroke: '#4ade80' });
     expect(engine.store.getState().tool).toBe('highlighter');
+  });
+});
+
+describe('the points of an arrow', () => {
+  const line: ArrowElement = { ...arrow, start: { x: 0, y: 0 }, end: { x: 200, y: 0 } };
+  // On the screen, from (300, 300) to (500, 300).
+  const open = (element = line, others: CanvasElement[] = []) => {
+    const parts = setup([element, ...others]);
+    parts.engine.showView({ x: 100, y: 0, zoom: 1 });
+    parts.engine.select(['arrow']);
+    const points = () => (parts.board.elements.get('arrow') as ArrowElement).points;
+    return { ...parts, points };
+  };
+
+  test('dragging the middle makes one under the pointer, also to the side', () => {
+    const { board, drag, points } = open();
+    drag([400, 300], [460, 240]);
+    expect(points()).toEqual([{ x: 160, y: -60 }]);
+    expect(board.elements.get('arrow')).toMatchObject({ start: line.start, end: line.end });
+    board.undo();
+    expect(points() ?? []).toEqual([]);
+  });
+
+  test('each piece has a handle for the next one', () => {
+    const { drag, engine, points } = open();
+    drag([400, 300], [400, 200]);
+    const pieces = arrowPieces(engine.selectedElements[0] as ArrowElement);
+    expect(pieces).toHaveLength(2);
+    const { x = 0, y = 0 } = pieces[1]?.middle ?? {};
+    drag([x + 300, y + 300], [480, 220]);
+    expect(points()).toEqual([
+      { x: 100, y: -100 },
+      { x: 180, y: -80 },
+    ]);
+  });
+
+  test('one can be moved, and goes to the grid when it is on', () => {
+    const { drag, engine, points } = open({ ...line, points: [{ x: 100, y: -100 }] });
+    drag([400, 200], [430, 180]);
+    expect(points()).toEqual([{ x: 130, y: -120 }]);
+    engine.toggleGrid();
+    drag([430, 180], [451, 212]);
+    expect(points()).toEqual([{ x: 160, y: -80 }]);
+  });
+
+  test('a click and Delete remove only the point, and then the arrow', () => {
+    const { board, click, engine, points } = open({ ...line, points: [{ x: 100, y: -100 }] });
+    click(400, 200);
+    engine.deleteSelection();
+    expect(points()).toEqual([]);
+    engine.deleteSelection();
+    expect(board.elements.size).toBe(0);
+  });
+
+  test('after dragging one, or after Escape, Delete is about the arrow', () => {
+    const { board, click, drag, engine } = open();
+    drag([400, 300], [400, 200]);
+    engine.deleteSelection();
+    expect(board.elements.size).toBe(0);
+    board.undo();
+    engine.select(['arrow']);
+    click(400, 200);
+    engine.cancel();
+    expect(engine.store.getState().selection.size).toBe(1);
+    engine.deleteSelection();
+    expect(board.elements.size).toBe(0);
+  });
+
+  test('a double click removes one', () => {
+    const { points, send } = open({ ...line, points: [{ x: 100, y: -100 }] });
+    send('dblclick', 400, 200);
+    expect(points()).toEqual([]);
+  });
+
+  test('a short arrow has a middle too', () => {
+    const { drag, points } = open({ ...line, end: { x: 30, y: 0 } });
+    drag([315, 300], [315, 260]);
+    expect(points()).toEqual([{ x: 15, y: -40 }]);
+  });
+
+  test('an arrow with a bend from before gets one, and the panel makes it simple again', () => {
+    const { board, drag, engine, points } = open({ ...line, bend: -0.25 });
+    drag([400, 250], [420, 240]);
+    expect(points()).toEqual([{ x: 120, y: -60 }]);
+    expect(board.elements.get('arrow')).toMatchObject({ bend: 0 });
+    engine.setStyle({ bend: 0.25 });
+    expect(points()).toEqual([]);
+    expect(board.elements.get('arrow')).toMatchObject({ bend: 0.25 });
+  });
+
+  test('they stay when one attached element moves, and go along when both do', () => {
+    const ends = [
+      { ...rectangle, id: 'from', x: -100, y: -25 },
+      { ...rectangle, id: 'to', x: 200, y: -25 },
+    ];
+    const attached = {
+      ...line,
+      startBinding: 'from',
+      endBinding: 'to',
+      points: [{ x: 100, y: -80 }],
+    };
+    const { board, engine, points } = open(attached, ends);
+    const nudge = (ids: string[]) => {
+      engine.select(ids);
+      engine.nudge({ x: 0, y: 10 });
+      engine.finishNudge();
+    };
+    nudge(['to']);
+    expect(points()).toEqual([{ x: 100, y: -80 }]);
+    nudge(['from', 'to']);
+    expect(points()).toEqual([{ x: 100, y: -70 }]);
+    expect(board.elements.get('arrow')).toMatchObject({ startBinding: 'from', endBinding: 'to' });
+    board.undo();
+    expect(points()).toEqual([{ x: 100, y: -80 }]);
   });
 });

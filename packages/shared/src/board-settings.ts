@@ -13,7 +13,8 @@ export const boardSettingsSchema = z
   .object({
     /** `sketch` draws the lines of the shapes as if by hand. */
     lines: z.enum(['clean', 'sketch']).catch('clean').default('clean'),
-    corners: z.enum(['square', 'soft', 'round']).catch('square').default('square'),
+    /** Missing until someone chooses: square shapes, and an interface with the corners of the theme. */
+    corners: z.enum(['square', 'soft', 'round']).optional().catch(undefined),
     font: z.enum(['sans', 'hand', 'rounded']).catch('sans').default('sans'),
     background: color,
     gridColor: color,

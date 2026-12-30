@@ -1,4 +1,4 @@
-import { expect, expectSameBoard, type Person, test } from '../people.ts';
+import { expect, expectSameBoard, type Person, type Point, test } from '../people.ts';
 
 const look = ({ page }: Person) => page.getByRole('button', { name: 'Board look' });
 
@@ -57,4 +57,54 @@ test('two people see the same look, styles and code', async ({ arrive }) => {
   );
   // The content security policy of the server allows the fonts and the worker.
   expect(errors).toEqual([]);
+});
+
+test('each choice of corners changes the interface', async ({ arrive }) => {
+  const ana = await arrive('Ana', 0);
+  await ana.page.goto('/demo');
+  await look(ana).click();
+  const menu = ana.page.getByRole('dialog', { name: 'Board look' });
+  const corners = menu.getByRole('group', { name: 'Corners' });
+  const pressed = corners.getByRole('button', { pressed: true });
+  // Nobody chose, so the interface has the corners of the theme and no choice is marked.
+  await expect(menu).toHaveCSS('border-radius', '12px');
+  await expect(pressed).toHaveCount(0);
+  for (const [name, radius] of [
+    ['Round', '21px'],
+    ['Soft', '12px'],
+    ['Square', '0px'],
+  ] as const) {
+    await corners.getByRole('button', { name }).click();
+    await expect(menu).toHaveCSS('border-radius', radius);
+    await expect(pressed).toHaveText(name);
+  }
+  await ana.page.keyboard.press('Escape');
+  const toolbar = ana.page.getByRole('group', { name: 'Tools' }).locator('..');
+  await expect(toolbar).toHaveCSS('border-radius', '0px');
+  const undo = ana.page.getByRole('button', { name: 'Undo' });
+  for (const radius of ['12px', '21px', '12px']) {
+    await undo.click();
+    await expect(toolbar).toHaveCSS('border-radius', radius);
+  }
+  await look(ana).click();
+  await expect(menu).toBeVisible();
+  await expect(pressed).toHaveCount(0);
+});
+
+test('an arrow follows the pointer, and someone else sees the same curve', async ({ arrive }) => {
+  const ana = await (await arrive('Ana', 0)).register();
+  const bruno = await (await arrive('Bruno', 1)).register();
+  const boardId = await ana.createBoard([bruno, 'editor']);
+  await Promise.all([ana.open(boardId), bruno.open(boardId)]);
+  await ana.page.keyboard.press('a');
+  await ana.drag({ x: 400, y: 400 }, { x: 700, y: 400 });
+  await ana.drag({ x: 550, y: 400 }, { x: 640, y: 280 });
+  await expectSameBoard(ana, bruno, 1);
+  const [arrow] = (await bruno.elements()) as { start: Point; points: Point[] }[];
+  if (!arrow) throw new Error('No arrow');
+  const [point] = arrow.points;
+  expect({ x: (point?.x ?? 0) - arrow.start.x, y: (point?.y ?? 0) - arrow.start.y }).toEqual({
+    x: 240,
+    y: -120,
+  });
 });

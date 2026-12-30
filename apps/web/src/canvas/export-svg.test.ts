@@ -25,7 +25,7 @@ function renderWith(more: Partial<SvgStyle>, ...elements: CanvasElement[]) {
       fontFamily: 'Inter, "Segoe UI"',
       textColor: '#181b21',
       background: '#ffffff',
-      look: { sketch: false, radius: 0 },
+      look: { sketch: false, radius: 0, codeRadius: 0 },
       fontCss: '',
       // Every character is 10 wide.
       measure: (value) => value.length * 10,
@@ -135,7 +135,10 @@ test('text without a color can be read on the board, or on its note', () => {
 
 test('draws by hand, with the fill apart from its lines, and brings the font', () => {
   const { root, paths } = renderWith(
-    { look: { sketch: true, radius: 12 }, fontCss: '@font-face{font-family:"Patrick Hand"}' },
+    {
+      look: { sketch: true, radius: 12, codeRadius: 12 },
+      fontCss: '@font-face{font-family:"Patrick Hand"}',
+    },
     rectangle,
     { ...ellipse, fill: 'none' },
     { ...arrow, bend: 0.25 },
@@ -161,4 +164,15 @@ test('code has its theme, and what people wrote in it stays text', () => {
   expect(root.querySelector('script')).toBeNull();
   expect(lines.map((line) => line.textContent)).toEqual(['<script>', '  "&"']);
   expect(lines[1]?.getAttribute('y')).toBe('80');
+});
+
+test('an arrow with points is one smooth curve through them', () => {
+  const { paths } = render({
+    ...arrow,
+    end: { x: 200, y: 0 },
+    points: [{ x: 100, y: -60 }],
+  });
+  expect(paths[0]?.getAttribute('d')).toMatch(
+    /^M0 0C16.667 -10 66.667 -60 100 -60C133.333 -60 183.333 -10 200 0M/,
+  );
 });

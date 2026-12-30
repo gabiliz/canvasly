@@ -86,6 +86,11 @@ export const arrowSchema = z
      * length of that line. Positive is to the right of someone walking along the arrow.
      */
     bend: z.number().min(-5).max(5).optional(),
+    /**
+     * Where the arrow passes between its ends, in world units. They do not move with an element that
+     * only one end is attached to. When there are any, `bend` does not count.
+     */
+    points: z.array(pointSchema).max(200).readonly().optional(),
   })
   .readonly();
 

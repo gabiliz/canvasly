@@ -11,6 +11,7 @@ export function stubCanvas({ width, height }: { width: number; height: number })
     moveTo: vi.fn(),
     lineTo: vi.fn(),
     quadraticCurveTo: vi.fn(),
+    bezierCurveTo: vi.fn(),
     fill: vi.fn(),
     fillRect: vi.fn(),
     strokeRect: vi.fn(),
@@ -42,6 +43,7 @@ export function stubCanvas({ width, height }: { width: number; height: number })
       moveTo() {}
       lineTo() {}
       quadraticCurveTo() {}
+      bezierCurveTo() {}
       closePath() {}
     },
   );
