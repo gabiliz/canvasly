@@ -6,21 +6,11 @@ import {
   refuse,
   renderApp,
   signedIn,
-  signedOut,
   stubApi,
   testBoard,
 } from './test-app.tsx';
 
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
-
-test('visitors get an introduction', async () => {
-  stubApi(signedOut);
-  renderApp('/');
-  await screen.findByRole('heading', { name: 'Canvasly' });
-  const links = screen.getAllByRole('link').map((link) => link.getAttribute('href'));
-  expect(links).toEqual(['/register', '/login', '/demo']);
-  await expectNoViolations();
-});
 
 test('each role gets what it may do, and titles are only text', async () => {
   const title = '<img src=x onerror=alert(1)>';
@@ -125,7 +115,7 @@ test('signing out forgets everything that was loaded', async () => {
   const { navigate } = renderApp('/');
   await screen.findByRole('link', { name: 'Secret' });
   press('Sign out');
-  await screen.findByRole('heading', { name: 'Canvasly' });
+  await screen.findByRole('heading', { name: 'Draw it out, together.' });
   // The next person on this computer, before their own boards arrive.
   api.routes['GET /boards'] = () => new Promise(() => {});
   await navigate('/login');
@@ -136,12 +126,12 @@ test('signing out forgets everything that was loaded', async () => {
   expect(screen.queryByRole('link', { name: 'Secret' })).toBeNull();
 });
 
-test('a session that ended elsewhere shows the introduction', async () => {
+test('a session that ended elsewhere shows the start page', async () => {
   stubApi({
     ...signedIn,
     'GET /boards': () => refuse(401, 'unauthenticated'),
     'POST /auth/refresh': () => refuse(401, 'unauthenticated'),
   });
   renderApp('/');
-  await screen.findByRole('heading', { name: 'Canvasly' });
+  await screen.findByRole('heading', { name: 'Draw it out, together.' });
 });

@@ -1,0 +1,304 @@
+/*
+ * The hand font of the board, under a name of its own: the canvas loads "Patrick Hand" itself. The
+ * browser downloads latin-ext only if a letter of it is on the page.
+ */
+@font-face {
+  font-family: "Canvasly Start Hand";
+  font-display: swap;
+  src: url("@fontsource/patrick-hand/files/patrick-hand-latin-400-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Canvasly Start Hand";
+  font-display: swap;
+  src: url("@fontsource/patrick-hand/files/patrick-hand-latin-ext-400-normal.woff2") format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+
+/* As wide as Patrick Hand, so that lines do not break elsewhere when it arrives. */
+@font-face {
+  font-family: "Canvasly Start Hand Fallback";
+  src: local("Arial"), local("Roboto"), local("Liberation Sans");
+  size-adjust: 80%;
+}
+
+/* The green part goes to the edges of the window. */
+body:has(.page) {
+  margin: 0;
+}
+
+.page {
+  --hand: "Canvasly Start Hand", "Canvasly Start Hand Fallback", cursive;
+  --gutter: clamp(1.125rem, 5vw, 4rem);
+}
+
+.column {
+  box-sizing: border-box;
+  max-inline-size: 72rem;
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+/* A cutting mat, in both themes. */
+.green {
+  --grid: #ffffff1f;
+  background-color: #0f5a4f;
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  color: #f4fbf8;
+}
+
+.header {
+  /* A whole number of squares of the grid, which goes on in the part below. */
+  block-size: 72px;
+}
+
+.nav {
+  display: flex;
+  gap: var(--forge-space-5);
+  align-items: center;
+  block-size: 100%;
+}
+
+.navLink {
+  color: inherit;
+  text-decoration: none;
+}
+
+.navLink:hover {
+  text-decoration: underline;
+}
+
+.brand {
+  display: flex;
+  gap: var(--forge-space-2);
+  align-items: center;
+  margin-inline-end: auto;
+  font-size: var(--forge-font-size-lg);
+  font-weight: var(--forge-font-weight-bold);
+}
+
+/* Keeps the margin of the picture below inside of the green part. */
+.hero {
+  display: flow-root;
+}
+
+.title {
+  max-inline-size: 11ch;
+  margin: clamp(1.5rem, 5vw, 3.5rem) 0 1.125rem;
+  font-family: var(--hand);
+  font-size: clamp(2.75rem, 8vw, 5.5rem);
+  font-weight: 400;
+  line-height: 1;
+  text-wrap: balance;
+}
+
+/* The focus comes here after a navigation, and this is not a control. */
+.title:focus {
+  outline: none;
+}
+
+.lead {
+  max-inline-size: 46ch;
+  margin: 0 0 1.625rem;
+  font-size: var(--forge-font-size-lg);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--forge-space-3);
+}
+
+/* Forge UI's styles are in a layer, so these win. */
+.actions .primary,
+.actions .secondary {
+  border: 1.5px solid;
+  font-weight: var(--forge-font-weight-semibold);
+  text-decoration: none;
+}
+
+.actions .primary {
+  border-color: #ffd98a;
+  background: #ffd98a;
+  color: #2a2418;
+}
+
+.actions .primary:hover {
+  border-color: #ffe6ae;
+  background: #ffe6ae;
+}
+
+.actions .secondary {
+  border-color: #f4fbf8;
+  background: #0f5a4f;
+  color: #f4fbf8;
+}
+
+.actions .secondary:hover {
+  background: #0c463d;
+}
+
+:where(.green) a:focus-visible {
+  outline-color: #ffd98a;
+  outline-offset: 3px;
+}
+
+/* Hangs out of the green part. */
+.shot {
+  position: relative;
+  margin-block: clamp(2rem, 5vw, 3.5rem) -5.625rem;
+  overflow: hidden;
+  border-radius: 14px;
+  box-shadow: 0 18px 50px #06201b66;
+}
+
+.shot > svg {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+}
+
+.cursor {
+  position: absolute;
+  font-size: 0.8125rem;
+}
+
+.cursor svg {
+  display: block;
+}
+
+.cursor > span {
+  display: inline-block;
+  margin-inline-start: 14px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: #fff;
+  font-weight: var(--forge-font-weight-semibold);
+}
+
+/* The picture shrinks with the screen, so the names do too. */
+@media (max-width: 40rem) {
+  .cursor {
+    font-size: 0.6875rem;
+  }
+
+  .cursor > span {
+    padding: 0 5px;
+  }
+}
+
+.body {
+  padding-block: 9.375rem 3.5rem;
+}
+
+.body h2 {
+  margin: 0 0 0.625rem;
+  font-family: var(--hand);
+  font-size: 2.375rem;
+  font-weight: 400;
+  line-height: 1.1;
+}
+
+.body p {
+  max-inline-size: 44ch;
+  margin: 0;
+}
+
+.textLink {
+  color: var(--forge-color-accent-fg);
+}
+
+.feature {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 2.25rem;
+  align-items: center;
+  margin-block-end: 4.5rem;
+}
+
+/* The code is on the left of its text when there is room for both, and after it when not. */
+@media (min-width: 46rem) {
+  .codeFeature > pre {
+    order: -1;
+  }
+}
+
+.styles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.625rem;
+}
+
+.styles svg {
+  display: block;
+  inline-size: 100%;
+  border: 1px solid var(--forge-color-border-default);
+  border-radius: var(--forge-radius-md);
+}
+
+.code {
+  min-inline-size: 0;
+  margin: 0;
+  padding: var(--forge-space-4);
+  border: 1px solid var(--forge-color-border-default);
+  border-radius: var(--forge-radius-lg);
+  background: #0f1e19;
+  color: #d9efe8;
+  font-size: 0.8125rem;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.code code {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+.keyword {
+  color: #ffd98a;
+}
+
+.name {
+  color: #6fd6bf;
+}
+
+.end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--forge-space-5);
+  align-items: center;
+  justify-content: space-between;
+  padding: clamp(1.5rem, 4vw, 2.75rem);
+  border-radius: var(--forge-radius-lg);
+  background: var(--forge-color-bg-surface);
+}
+
+.end h2 {
+  margin-block-end: 0;
+}
+
+.end a {
+  text-decoration: none;
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--forge-space-2) var(--forge-space-5);
+  padding-block: 1.125rem;
+  border-block-start: 1px solid var(--forge-color-border-default);
+  color: var(--forge-color-fg-muted);
+  font-size: var(--forge-font-size-sm);
+}
+
+.footer a {
+  color: inherit;
+}
