@@ -68,6 +68,20 @@ test('the command palette has it, for viewers too', async () => {
   await vi.waitFor(() => expect(document.activeElement).toBe(field()));
 });
 
+test('opened from the palette, closing gives the focus back to where it was before', async () => {
+  const { press, field, button } = setup();
+  const list = screen.getByRole('listbox');
+  act(() => list.focus());
+  press('k', { ctrlKey: true });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Search for a command' }), {
+    target: { value: 'Find' },
+  });
+  await act(async () => fireEvent.click(screen.getByRole('option', { name: /^Find text/ })));
+  await vi.waitFor(() => expect(document.activeElement).toBe(field()));
+  fireEvent.click(button('Close search'));
+  expect(document.activeElement).toBe(list);
+});
+
 test('says how many were found, and what, without taking the focus from the field', () => {
   const { find, type, announced, field, press } = setup();
   find();

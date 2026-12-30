@@ -10,8 +10,14 @@ import styles from './search.module.css';
 /** How many frames to wait for the command palette to close and give the focus back. */
 const MAX_FRAMES = 30;
 
+interface SearchProps {
+  engine: CanvasEngine;
+  /** What had the focus when the command palette last opened. */
+  beforePalette: RefObject<Element | null>;
+}
+
 /** The bar that finds text on the board. It is not a dialog, so the board stays usable. */
-export function Search({ engine }: { engine: CanvasEngine }) {
+export function Search({ engine, beforePalette }: SearchProps) {
   /** Which request opened it, or `null` while it is closed. */
   const [request, setRequest] = useState<number | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -23,23 +29,25 @@ export function Search({ engine }: { engine: CanvasEngine }) {
       let frames = 0;
       const open = () => {
         const active = document.activeElement;
-        // The command palette closes after the command, and then gives the focus back.
+        // The command palette closes after the command, and would take the focus back.
         if (active?.closest('[role="dialog"]') && frames++ < MAX_FRAMES) {
           frame = requestAnimationFrame(open);
           return;
         }
-        // A button of the bar is not a place to go back to.
-        if (!active?.closest('search')) returnTo.current = active;
         setRequest(count);
       };
       cancelAnimationFrame(frame);
+      const active = document.activeElement;
+      // A button of the bar is not a place to go back to.
+      if (!active?.closest('search'))
+        returnTo.current = active?.closest('[role="dialog"]') ? beforePalette.current : active;
       open();
     });
     return () => {
       cancelAnimationFrame(frame);
       unsubscribe();
     };
-  }, []);
+  }, [beforePalette]);
 
   useEffect(() => {
     if (request === null) return;
@@ -75,14 +83,15 @@ function SearchBar({ engine, input, onClose }: SearchBarProps) {
 
   useEffect(() => {
     const created = new TextSearch(engine);
-    // Someone can type before this runs.
-    if (input.current?.value) created.find(input.current.value);
     setSearch(created);
     return () => {
       created.destroy();
       setSearch(null);
     };
-  }, [engine, input]);
+  }, [engine]);
+
+  // Not in the change handler, because someone can type before the search is there.
+  useEffect(() => search?.find(query), [search, query]);
 
   const onKeyDown = (event: KeyboardEvent) => {
     // These keys are part of typing a character, such as in Japanese.
@@ -115,10 +124,7 @@ function SearchBar({ engine, input, onClose }: SearchBarProps) {
         autoComplete="off"
         spellCheck={false}
         value={query}
-        onChange={(event) => {
-          setQuery(event.target.value);
-          search?.find(event.target.value);
-        }}
+        onChange={(event) => setQuery(event.target.value)}
       />
       {search && <Results engine={engine} search={search} query={query} />}
       <Button

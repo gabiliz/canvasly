@@ -93,6 +93,11 @@ interface InterfaceProps {
 function Interface({ engine, notices, share, cornerRef }: InterfaceProps) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const beforePalette = useRef<Element | null>(null);
+  const openPalette = useCallback(() => {
+    beforePalette.current = document.activeElement;
+    setPaletteOpen(true);
+  }, []);
   useBoardLook(engine);
   const readOnly = useStore(engine.store, (state) => state.readOnly);
   const count = useStore(engine.store, (state) => state.elementCount);
@@ -114,7 +119,7 @@ function Interface({ engine, notices, share, cornerRef }: InterfaceProps) {
           if (engine.nudge(nudge)) event.preventDefault();
           return;
         }
-        if (runShortcut(event, engine, () => setPaletteOpen(true))) event.preventDefault();
+        if (runShortcut(event, engine, openPalette)) event.preventDefault();
       },
       { signal },
     );
@@ -140,7 +145,7 @@ function Interface({ engine, notices, share, cornerRef }: InterfaceProps) {
       { signal },
     );
     return () => controller.abort();
-  }, [engine, paletteOpen]);
+  }, [engine, paletteOpen, openPalette]);
 
   const focusList = useCallback(() => list.current?.focus({ preventScroll: true }), []);
 
@@ -154,7 +159,7 @@ function Interface({ engine, notices, share, cornerRef }: InterfaceProps) {
     <>
       <TextEditor engine={engine} />
       <ElementList ref={list} engine={engine} />
-      <Toolbar engine={engine} onOpenPalette={() => setPaletteOpen(true)} onAdd={add} />
+      <Toolbar engine={engine} onOpenPalette={openPalette} onAdd={add} />
       <div className={styles.corner}>
         {(!readOnly || share) && (
           <div className={styles.actions}>
@@ -165,7 +170,7 @@ function Interface({ engine, notices, share, cornerRef }: InterfaceProps) {
         <div ref={cornerRef} className={styles.slot} />
       </div>
       <AddHint engine={engine} onAdd={add} />
-      <Search engine={engine} />
+      <Search engine={engine} beforePalette={beforePalette} />
       <FileInput engine={engine} />
       <div className={styles.styleArea}>
         <StylePanel engine={engine} onFocusLost={focusList} />
