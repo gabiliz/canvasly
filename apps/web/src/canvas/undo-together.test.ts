@@ -6,7 +6,7 @@ import {
 } from '@canvasly/shared';
 import { describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
-import { arrow, rectangle, sticky } from '../test-elements.ts';
+import { arrow, elbow, rectangle, sticky } from '../test-elements.ts';
 import { BoardDocument } from './document.ts';
 import { textOf } from './elements.ts';
 import { seededRandom } from './shapes.ts';
@@ -16,6 +16,7 @@ import { isSizedByText, withText } from './text.ts';
 /** Undo and redo while others change the same things without having seen it. See ADR 0016. */
 
 const PROPERTIES = Object.keys(rectangle);
+const ARROW_PROPERTIES = Object.keys(arrow);
 
 interface Person {
   readonly doc: Y.Doc;
@@ -56,7 +57,9 @@ const move = ({ board }: Person, x: number) => {
 /** The properties that each element should have and does not. */
 function missing({ doc }: Person): string[] {
   return [...doc.getMap<Y.Map<unknown>>('elements').values()].flatMap((element) =>
-    PROPERTIES.filter((key) => key !== 'stroke' && !element.has(key)),
+    (element.get('type') === 'arrow' ? ARROW_PROPERTIES : PROPERTIES).filter(
+      (key) => key !== 'stroke' && !element.has(key),
+    ),
   );
 }
 
@@ -371,66 +374,129 @@ describe.each(BOTH_ORDERS)('two people and the text of an arrow, and Ana $who', 
   });
 });
 
+describe.each(BOTH_ORDERS)('two people and the way an arrow goes, and Ana $who', ({ ids }) => {
+  const points = [{ x: 40, y: 90 }];
+  test.each<[string, Partial<ArrowElement>, Partial<ArrowElement>]>([
+    ['an arrow without any', {}, { bend: 0, points }],
+    ['a curved arrow', { bend: 0.25 }, { bend: 0, points }],
+    ['one that had right angles', { route: null, bend: 0 }, { bend: 0, points }],
+    ['a simple curve, chosen in the panel', {}, { bend: 0.25, route: null }],
+  ])('one chooses right angles while the other bends it: %s', (_, more, bent) => {
+    for (const first of [0, 1]) {
+      const start: ArrowElement = { ...arrow, ...more };
+      const both = peopleWith([start], ids) as [Person, Person];
+      const [ana, bruno] = both;
+      /** The same valid arrow for everyone, also in the document. */
+      const settle = () => {
+        meet(both);
+        const [mine, theirs] = both.map(({ board }) => board.elements.get('arrow') as ArrowElement);
+        expect(mine).toEqual(theirs);
+        for (const { doc } of both) {
+          const saved = doc.getMap('elements').toJSON().arrow;
+          expect(elementSchema.parse(saved)).toEqual(saved);
+        }
+        return mine as ArrowElement;
+      };
+      ana.board.change([withStyle(start, { route: 'elbow' }, measure)]);
+      bruno.board.change([{ ...start, ...bent }]);
+      const chosen = settle();
+      expect(chosen).toMatchObject({ bend: bent.bend, ...(bent.points && { points }) });
+      if (bent.route === undefined) expect(chosen.route).toBe('elbow');
+      const order = first === 0 ? [ana, bruno] : [bruno, ana];
+      for (const { board } of order) {
+        board.undo();
+        settle();
+      }
+      expect(settle()).toEqual(start);
+      for (const { board } of order) {
+        board.redo();
+        settle();
+      }
+    }
+  });
+});
+
 /** The size of a shape for a size of its text, as the ones in this file have it. */
 const sizeFor = (fontSize: number) => ({ width: 5 * fontSize, height: 2.5 * fontSize });
 const resized = (fontSize: number) => ({ ...sizeFor(fontSize), fontSize });
 
-test('three people do things at random, and no element loses a property', () => {
-  // The seeds are fixed, so a failure is always the same one. Without the fix, 7, 11, 34, 72 and 84 fail.
-  // There are few rounds because the machine that runs the tests on GitHub can be nine times slower.
-  for (let seed = 1; seed <= 100; seed++) {
-    const random = seededRandom(seed);
-    const pick = (count: number) => Math.floor(random() * count);
-    const color = () => `#00000${pick(9)}`;
-    const everyone = people(pick(1e9), pick(1e9), pick(1e9));
-    const check = () => {
-      expect(everyone.flatMap(missing), `seed ${seed}`).toEqual([]);
-      for (const { doc } of everyone)
-        expect(doc.getMap('settings').has('background'), `seed ${seed}`).toBe(true);
-      // Nobody has the size that one person gave a shape with the size of the text of another.
-      for (const { board } of everyone)
-        for (const element of board.elements.values())
-          if (element.type === 'rectangle' && textOf(element) !== '')
-            expect(element, `seed ${seed}`).toMatchObject(sizeFor(element.fontSize ?? 20));
-    };
-    for (let turn = 0; turn < 35; turn++) {
-      const index = pick(3);
-      const person = everyone[index] as Person;
-      const { board } = person;
-      const elements = [...board.elements.values()];
-      const element = elements[pick(elements.length)];
-      const change = (more: object) =>
-        element && board.change([{ ...element, ...more } as CanvasElement]);
-      const isWritten = element?.type === 'rectangle' && textOf(element) !== '';
-      const actions = [
-        () => change({ x: pick(100) }),
-        () => change({ x: pick(100), y: pick(100) }),
-        () => change({ x: pick(100), fill: color() }),
-        () => element && board.change([], [element.id]),
-        () => board.change([{ ...rectangle, id: `${seed}-${turn}` }]),
-        () =>
-          board.changeSettings(
-            { background: color() },
-            elements.map((each) => ({ ...each, fill: color() }) as CanvasElement),
-          ),
-        () => change({ text: `${turn}` }),
-        () => change({ text: '' }),
-        () => isWritten && change(resized(1 + pick(50))),
-        () => board.undo(),
-        () => board.redo(),
-        () => send(person, everyone[(index + 1 + pick(2)) % 3] as Person),
-      ];
-      actions[pick(actions.length)]?.();
+test.each([
+  ['with shapes', [rectangle, { ...sticky, z: 1 }], 100],
+  // With the shapes too, they would seldom do something to the same arrow.
+  ['with an arrow', [elbow], 40],
+] as [string, CanvasElement[], number][])(
+  'three people do things at random %s, and no element loses a property',
+  (_, start, rounds) => {
+    const hasArrow = start.includes(elbow);
+    // The seeds are fixed, so a failure is always the same one. Without the fix, 7, 11, 34, 72 and 84
+    // fail with shapes, and 4, 10, 15, 18, 30, 33 and 38 with an arrow.
+    // There are few rounds because the machine that runs the tests on GitHub can be nine times slower.
+    for (let seed = 1; seed <= rounds; seed++) {
+      const random = seededRandom(seed);
+      const pick = (count: number) => Math.floor(random() * count);
+      const color = () => `#00000${pick(9)}`;
+      const everyone = peopleWith(start, [pick(1e9), pick(1e9), pick(1e9)]);
+      const check = () => {
+        expect(everyone.flatMap(missing), `seed ${seed}`).toEqual([]);
+        for (const { doc } of everyone)
+          expect(doc.getMap('settings').has('background'), `seed ${seed}`).toBe(true);
+        // Nobody has the size that one person gave a shape with the size of the text of another.
+        for (const { board } of everyone)
+          for (const element of board.elements.values())
+            if (element.type === 'rectangle' && textOf(element) !== '')
+              expect(element, `seed ${seed}`).toMatchObject(sizeFor(element.fontSize ?? 20));
+      };
+      for (let turn = 0; turn < 35; turn++) {
+        const index = pick(3);
+        const person = everyone[index] as Person;
+        const { board } = person;
+        const elements = [...board.elements.values()];
+        const element = elements[pick(elements.length)];
+        const change = (more: object) =>
+          element && board.change([{ ...element, ...more } as CanvasElement]);
+        const isWritten = element?.type === 'rectangle' && textOf(element) !== '';
+        const actions = [
+          () => change({ x: pick(100) }),
+          () => change({ x: pick(100), y: pick(100) }),
+          () => change({ x: pick(100), fill: color() }),
+          () => element && board.change([], [element.id]),
+          () => board.change([{ ...rectangle, id: `${seed}-${turn}` }]),
+          () =>
+            board.changeSettings(
+              { background: color() },
+              elements.map((each) => ({ ...each, fill: color() }) as CanvasElement),
+            ),
+          () => change({ text: `${turn}` }),
+          () => change({ text: '' }),
+          () => isWritten && change(resized(1 + pick(50))),
+          () => board.undo(),
+          () => board.redo(),
+          () => send(person, everyone[(index + 1 + pick(2)) % 3] as Person),
+        ];
+        const forArrows = [
+          () => change({ route: 'elbow' }),
+          () => change({ route: null, bend: pick(4) / 4, points: [] }),
+          () => change({ bend: 0, points: [{ x: pick(100), y: pick(100) }] }),
+          () => change({ end: { x: pick(100), y: pick(100) } }),
+          () => element && board.change([], [element.id]),
+          () => board.undo(),
+          () => board.redo(),
+          () => send(person, everyone[(index + 1 + pick(2)) % 3] as Person),
+        ];
+        const choices = hasArrow ? forArrows : actions;
+        choices[pick(choices.length)]?.();
+        check();
+      }
+      meet(everyone);
       check();
+      const [first, ...others] = everyone.map(({ doc }) => doc.getMap('elements').toJSON());
+      for (const other of others) expect(other, `seed ${seed}`).toEqual(first);
+      for (const element of Object.values(first ?? {}))
+        expect(elementSchema.safeParse(element).success, `seed ${seed}`).toBe(true);
     }
-    meet(everyone);
-    check();
-    const [first, ...others] = everyone.map(({ doc }) => doc.getMap('elements').toJSON());
-    for (const other of others) expect(other, `seed ${seed}`).toEqual(first);
-    for (const element of Object.values(first ?? {}))
-      expect(elementSchema.safeParse(element).success, `seed ${seed}`).toBe(true);
-  }
-}, 20_000);
+  },
+  20_000,
+);
 
 /**
  * These parts of Yjs are not in its documentation. If one fails after an update, read ADR 0016
