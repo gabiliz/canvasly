@@ -13,6 +13,7 @@ A real-time collaborative whiteboard: an infinite canvas with live cursors, offl
 - **Bad connections:** you can keep drawing while disconnected, and the changes merge when you are back. They are saved on your device, so you can also close the tab and open the board again later. Opening the app itself still needs a connection.
 - **Without a mouse or a screen:** a list that screen readers can read has every element, and the keyboard is enough to add, select, move, edit and delete. Only freehand drawing needs a pointer. It is tested with axe and real key presses, but not yet with a real screen reader.
 - **Export:** the selection, or the whole board, as PNG or SVG from the command palette, or copied as an image.
+- **Find and keep:** find text in notes, texts and code, without caring about case or accents. A board can be saved as a file, and a file can be opened on any board, which adds to it and never removes anything.
 - **Several servers:** people connected to different API instances share a board through Redis. An edit takes 9.7 ms (p50) and 15.6 ms (p95) to reach the other person, with everything on one computer ([how it was measured](docs/benchmarks.md#sync-latency-between-two-people)).
 
 ## How it works
@@ -68,6 +69,8 @@ An edit reaches the other person in 9.7 ms (p50) and 15.6 ms (p95), through two 
 | Lock, unlock                  | Ctrl/⌘ + shift + L                                           |
 | Go through the elements       | Tab to the list, then arrow keys. Alt + arrow keys move      |
 | Tools on a small screen       | The ones that do not fit are under “More tools”              |
+| Find text                     | Ctrl/⌘ + F, then Enter, or shift + Enter to go back          |
+| Save or open a file           | ⌘K or Ctrl+K, then “Save as a file” or “Open a file”         |
 | Every other command, export   | ⌘K or Ctrl+K                                                 |
 
 Copy and paste also work between boards. The demo needs no account: open `/demo`, or `/demo?elements=5000` to start with that many elements.
