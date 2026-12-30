@@ -6,7 +6,7 @@ A real-time collaborative whiteboard: an infinite canvas with live cursors, offl
 
 ## What works now
 
-- **Drawing:** shapes, lines and arrows that curve and stay attached, with a head of your choice at each end, a pen and a highlighter, text, notes and code blocks with syntax colors, with snapping, undo and a command palette. Shapes, lines and arrows can have text: a shape grows to fit it, and a line stops around it ([how it works](docs/adr/0018-text-in-shapes-and-on-arrows.md)). Anything can be see-through ([how it works](docs/adr/0013-see-through-elements.md)). On a touch screen, two fingers zoom and move the board, and never leave a stroke behind. A worker draws the board at 120 FPS with 5,000 elements in view, on a 120 Hz screen, and leaves the main thread almost free ([benchmarks](docs/benchmarks.md)).
+- **Drawing:** shapes, lines and arrows that curve or turn at right angles ([how it works](docs/adr/0019-arrows-with-right-angles.md)) and stay attached, with a head of your choice at each end, a pen and a highlighter, text, notes and code blocks with syntax colors, with snapping, undo and a command palette. Shapes, lines and arrows can have text: a shape grows to fit it, and a line stops around it ([how it works](docs/adr/0018-text-in-shapes-and-on-arrows.md)). Anything can be see-through ([how it works](docs/adr/0013-see-through-elements.md)). On a touch screen, two fingers zoom and move the board, and never leave a stroke behind. A worker draws the board at 120 FPS with 5,000 elements in view, on a 120 Hz screen, and leaves the main thread almost free ([benchmarks](docs/benchmarks.md)).
 - **Six looks for the board:** Studio, Notebook, Cutting mat, Blueprint, Chalkboard and Stickers. One click changes the lines, corners, font, paper, grid and colors for everyone, and undo takes it back in one step. Colors that someone chose stay ([how it works](docs/adr/0015-looks-and-default-colors.md)). Each part can also be changed on its own, with four fonts, a grid of dots, lines or ruled paper, and any color.
 - **Order on a busy board:** groups, layers, alignment, even spacing, and locks that prevent accidents ([how groups and locks work](docs/adr/0014-groups-and-locks.md)).
 - **Together:** accounts, boards shared by email with an editor or viewer role, live cursors, a list of who is here, and following someone. A laser pointer shows everyone a trail that goes away after a second and is never saved ([how it works](docs/adr/0017-laser-in-presence.md)).
@@ -52,6 +52,7 @@ An edit reaches the other person in 9.7 ms (p50) and 15.6 ms (p95), through two 
 | Zoom, pan on a touch screen   | Two fingers. One finger uses the current tool                |
 | Pick a tool                   | V, R, D, O, A, L, P, H, T, S, C, E, K (hover for the name)   |
 | Curve an arrow                | Select it and drag a small dot, which splits it in two parts |
+| Give an arrow right angles    | Select it, then Right angles under Curve                     |
 | Remove a point of an arrow    | Double-click it, or click it and press Delete                |
 | Color, line, heads, text size | The Style panel, for the selection or the current tool       |
 | Opacity, language of code     | The Style panel too                                          |
