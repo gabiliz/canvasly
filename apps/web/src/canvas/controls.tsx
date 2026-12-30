@@ -1,6 +1,7 @@
 import { Button, type ButtonProps } from '@gabiliz/forge-react/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@gabiliz/forge-react/popover';
 import { Tooltip } from '@gabiliz/forge-react/tooltip';
-import type { KeyboardEvent, ReactNode } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import styles from './canvas-view.module.css';
 import {
@@ -17,11 +18,12 @@ import {
   ZOOM_OUT,
   ZOOM_RESET,
 } from './commands.ts';
+import { ControlIcon } from './control-icons.tsx';
 import type { CanvasEngine } from './engine.ts';
 import { ToolIcon } from './icons.tsx';
-import { LookMenu } from './look-menu.tsx';
 import type { Tool } from './machine.ts';
 import { TOOL_COMMANDS } from './tool-commands.ts';
+import { useToolsThatFit } from './toolbar-fit.ts';
 
 interface ControlsProps {
   engine: CanvasEngine;
@@ -36,6 +38,10 @@ interface ToolbarProps extends ControlsProps {
 export function Toolbar({ engine, onOpenPalette, onAdd }: ToolbarProps) {
   const active = useStore(engine.store, (state) => state.tool);
   const readOnly = useStore(engine.store, (state) => state.readOnly);
+  const rail = useRef<HTMLDivElement>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const count = useToolsThatFit(rail, toolbar, TOOL_COMMANDS.length);
+  const hidden = TOOL_COMMANDS.slice(count);
   /** Enter chooses a tool, and Enter again uses it. The focus is still on the button. */
   const addWithEnter = (event: KeyboardEvent, tool: Tool) => {
     const state = engine.store.getState();
@@ -44,32 +50,99 @@ export function Toolbar({ engine, onOpenPalette, onAdd }: ToolbarProps) {
     if (!event.repeat) onAdd();
   };
   return (
-    <div className={`${styles.controls} ${styles.top}`}>
-      {readOnly ? (
-        <p className={styles.readOnly}>View only</p>
-      ) : (
-        <fieldset className={styles.group} aria-label="Tools">
-          {TOOL_COMMANDS.map((command) => (
-            <CommandButton
-              key={command.id}
-              engine={engine}
-              command={command}
-              aria-pressed={command.tool === active}
-              onKeyDown={(event) => addWithEnter(event, command.tool)}
-            >
-              <ToolIcon tool={command.tool} />
-            </CommandButton>
-          ))}
-        </fieldset>
-      )}
-      <ControlButton
-        onClick={onOpenPalette}
-        aria-label={`Commands ${PALETTE_LABEL}`}
-        aria-haspopup="dialog"
-      >
-        {PALETTE_LABEL}
-      </ControlButton>
+    <div ref={rail} className={styles.rail}>
+      <div ref={toolbar} className={`${styles.controls} ${styles.toolbar}`}>
+        {readOnly ? (
+          <p className={styles.readOnly}>View only</p>
+        ) : (
+          <fieldset className={styles.group} aria-label="Tools">
+            {TOOL_COMMANDS.slice(0, count).map((command) => (
+              <CommandButton
+                key={command.id}
+                engine={engine}
+                command={command}
+                className={styles.icon}
+                aria-pressed={command.tool === active}
+                onKeyDown={(event) => addWithEnter(event, command.tool)}
+              >
+                <ToolIcon tool={command.tool} />
+              </CommandButton>
+            ))}
+            {hidden.length > 0 && (
+              <MoreTools engine={engine} tools={hidden} onKeyDown={addWithEnter} />
+            )}
+          </fieldset>
+        )}
+        <ControlButton
+          onClick={onOpenPalette}
+          aria-label={`Commands ${PALETTE_LABEL}`}
+          aria-haspopup="dialog"
+        >
+          {PALETTE_LABEL}
+        </ControlButton>
+      </div>
     </div>
+  );
+}
+
+/** The tools that do not fit in the toolbar. While one of them is in use, the button shows it. */
+function MoreTools({
+  engine,
+  tools,
+  onKeyDown,
+}: ControlsProps & {
+  tools: typeof TOOL_COMMANDS;
+  onKeyDown: (event: KeyboardEvent, tool: Tool) => void;
+}) {
+  const active = useStore(engine.store, (state) => state.tool);
+  const current = tools.find((command) => command.tool === active);
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const chosenWithPointer = useRef(false);
+  const label = current ? `More tools, ${current.label} selected` : 'More tools';
+
+  // The popover gives the focus back to its button. After a click it belongs to the board, as with
+  // the other tools. This runs after the popover has done its part.
+  useEffect(() => {
+    if (open || !chosenWithPointer.current) return;
+    chosenWithPointer.current = false;
+    trigger.current?.blur();
+  }, [open]);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <Tooltip content={label}>
+        <PopoverTrigger
+          ref={trigger}
+          variant="ghost"
+          size="sm"
+          className={styles.icon}
+          aria-label={label}
+          data-current={current ? true : undefined}
+          onMouseDown={(event) => event.preventDefault()}
+          onKeyDown={(event) => current && onKeyDown(event, current.tool)}
+        >
+          {current ? <ToolIcon tool={current.tool} /> : <ControlIcon name="more" />}
+        </PopoverTrigger>
+      </Tooltip>
+      <PopoverContent aria-label="More tools" className={styles.more}>
+        {tools.map((command) => (
+          <ControlButton
+            key={command.id}
+            aria-pressed={command.tool === active}
+            onClick={(event) => {
+              command.run(engine);
+              // A click from the keyboard has no count.
+              chosenWithPointer.current = event.detail > 0;
+              setOpen(false);
+            }}
+          >
+            <ToolIcon tool={command.tool} />
+            {command.label}
+          </ControlButton>
+        ))}
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -81,7 +154,7 @@ export function ViewControls({ engine }: ControlsProps) {
   return (
     <div className={`${styles.controls} ${styles.bottom}`}>
       <fieldset className={styles.group} aria-label="Zoom">
-        <CommandButton engine={engine} command={ZOOM_OUT}>
+        <CommandButton engine={engine} command={ZOOM_OUT} className={styles.icon}>
           −
         </CommandButton>
         <CommandButton
@@ -92,24 +165,28 @@ export function ViewControls({ engine }: ControlsProps) {
         >
           {percentage}
         </CommandButton>
-        <CommandButton engine={engine} command={ZOOM_IN}>
+        <CommandButton engine={engine} command={ZOOM_IN} className={styles.icon}>
           +
         </CommandButton>
-        <CommandButton engine={engine} command={ZOOM_FIT}>
-          Fit
+        <CommandButton engine={engine} command={ZOOM_FIT} className={styles.icon}>
+          <ControlIcon name="fit" />
         </CommandButton>
       </fieldset>
-      <CommandButton engine={engine} command={TOGGLE_GRID} aria-pressed={grid}>
-        Grid
+      <CommandButton
+        engine={engine}
+        command={TOGGLE_GRID}
+        className={styles.icon}
+        aria-pressed={grid}
+      >
+        <ControlIcon name="grid" />
       </CommandButton>
-      {!readOnly && <LookMenu engine={engine} />}
       {!readOnly && (
-        <fieldset className={styles.group} aria-label="History">
-          <CommandButton engine={engine} command={UNDO}>
-            Undo
+        <fieldset className={`${styles.group} ${styles.separated}`} aria-label="History">
+          <CommandButton engine={engine} command={UNDO} className={styles.icon}>
+            <ControlIcon name="undo" />
           </CommandButton>
-          <CommandButton engine={engine} command={REDO}>
-            Redo
+          <CommandButton engine={engine} command={REDO} className={styles.icon}>
+            <ControlIcon name="redo" />
           </CommandButton>
         </fieldset>
       )}

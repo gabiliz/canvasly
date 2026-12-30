@@ -128,9 +128,7 @@ function OpenBoard({ user, board, refusal, onUnsentChange, onDiscard }: OpenBoar
   const { id, title, role } = board;
   return (
     <>
-      <BoardBar title={title} back="Back to your boards">
-        {role === 'owner' && <ShareDialog boardId={id} />}
-      </BoardBar>
+      <BoardBar title={title} back="Back to your boards" />
       <main>
         <CollaborativeBoard
           boardId={id}
@@ -141,6 +139,7 @@ function OpenBoard({ user, board, refusal, onUnsentChange, onDiscard }: OpenBoar
           refusal={refusal}
           onUnsentChange={onUnsentChange}
           onDiscard={onDiscard}
+          share={role === 'owner' && <ShareDialog boardId={id} />}
         />
       </main>
     </>

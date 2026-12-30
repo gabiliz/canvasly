@@ -24,7 +24,12 @@ vi.mock('../collab/collaborative-board.tsx', async () => {
     CollaborativeBoard: (props: CollaborativeBoardProps) => {
       collab.props = props;
       useEffect(() => collab.mounted(), []);
-      return <p>{`Connected as ${props.role}`}</p>;
+      return (
+        <>
+          {props.share}
+          <p>{`Connected as ${props.role}`}</p>
+        </>
+      );
     },
   };
 });

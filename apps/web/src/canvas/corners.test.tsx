@@ -32,7 +32,7 @@ function open(saved: Record<string, unknown>): BoardDocument {
 const interfaceRadius = () =>
   getComputedStyle(document.body).getPropertyValue('--forge-radius-md').trim();
 
-const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Board look' }));
+const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Board style' }));
 const choices = () => screen.getByRole('group', { name: 'Corners' });
 const marked = () =>
   within(choices())

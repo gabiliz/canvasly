@@ -1,0 +1,21 @@
+/* Beside Share, in the colors of the text and not of a link. */
+.trigger[data-variant="ghost"] {
+  gap: var(--forge-space-2);
+  color: var(--forge-color-fg-default);
+}
+
+.trigger[aria-expanded="true"] {
+  background: var(--forge-color-bg-subtle);
+}
+
+/* Only the icon on a narrow screen. A screen reader still says the name. */
+@media (max-width: 40rem) {
+  .trigger span {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

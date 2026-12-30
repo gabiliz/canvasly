@@ -1,5 +1,6 @@
 import { canEdit, type Role, type User } from '@canvasly/shared';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useStore } from 'zustand';
 import { CanvasView } from '../canvas/canvas-view.tsx';
 import type { CanvasEngine } from '../canvas/engine.ts';
@@ -34,6 +35,8 @@ export interface CollaborativeBoardProps {
   readonly onUnsentChange: (unsent: boolean) => void;
   /** The person gave up on edits that cannot be sent. */
   readonly onDiscard: () => void;
+  /** The button that shares the board, for who can. */
+  readonly share?: ReactNode;
 }
 
 /** The board, synchronized with everyone else on it. See docs/contracts/collaboration.md. */
@@ -46,6 +49,7 @@ export function CollaborativeBoard({
   refusal,
   onUnsentChange,
   onDiscard,
+  share,
 }: CollaborativeBoardProps) {
   const [session, setSession] = useState<Session | null>(null);
   const check = useEffectEvent(checkAccess);
@@ -73,7 +77,13 @@ export function CollaborativeBoard({
 
   return (
     session && (
-      <Board session={session} readOnly={!canEdit(role)} email={email} onDiscard={onDiscard} />
+      <Board
+        session={session}
+        readOnly={!canEdit(role)}
+        email={email}
+        onDiscard={onDiscard}
+        share={share}
+      />
     )
   );
 }
@@ -83,9 +93,10 @@ interface BoardProps {
   readonly readOnly: boolean;
   readonly email: string;
   readonly onDiscard: () => void;
+  readonly share: ReactNode;
 }
 
-function Board({ session, readOnly, email, onDiscard }: BoardProps) {
+function Board({ session, readOnly, email, onDiscard, share }: BoardProps) {
   const loaded = useStore(session.connection, (state) => state.loaded);
   const status = useStore(session.connection, (state) => state.status);
   const refused = useStore(session.connection, (state) => state.refusal !== null);
@@ -104,14 +115,21 @@ function Board({ session, readOnly, email, onDiscard }: BoardProps) {
     <CanvasView
       document={session.document}
       readOnly={readOnly}
+      share={share}
       notices={<UnsentNotice session={session} email={email} onDiscard={onDiscard} />}
     >
-      {(engine) => <Collaboration engine={engine} session={session} />}
+      {(engine, corner) => <Collaboration engine={engine} session={session} corner={corner} />}
     </CanvasView>
   );
 }
 
-function Collaboration({ engine, session }: { engine: CanvasEngine; session: Session }) {
+interface CollaborationProps {
+  engine: CanvasEngine;
+  session: Session;
+  corner: HTMLElement | null;
+}
+
+function Collaboration({ engine, session, corner }: CollaborationProps) {
   const { connection, presence } = session;
   const cursors = useRef<HTMLDivElement>(null);
   const [following, setFollowing] = useState<Following | null>(null);
@@ -136,10 +154,14 @@ function Collaboration({ engine, session }: { engine: CanvasEngine; session: Ses
     <>
       <div ref={cursors} className={styles.cursors} aria-hidden="true" />
       {following && <FollowingBanner following={following} />}
-      <div className={styles.panel}>
-        <ConnectionStatus connection={connection} copy={session.copy} />
-        {following && <PeopleList presence={presence} following={following} />}
-      </div>
+      {corner &&
+        createPortal(
+          <div className={styles.panel}>
+            <ConnectionStatus connection={connection} copy={session.copy} />
+            {following && <PeopleList presence={presence} following={following} />}
+          </div>,
+          corner,
+        )}
       <LeaveDialog engine={engine} session={session} />
     </>
   );

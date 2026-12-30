@@ -28,8 +28,8 @@
   touch-action: none;
 }
 
-.controls {
-  position: absolute;
+.controls,
+.actions {
   display: flex;
   gap: var(--forge-space-2);
   padding: var(--forge-space-1);
@@ -39,8 +39,14 @@
   box-shadow: var(--forge-shadow-md);
 }
 
-/* Not in a menu that opens from here. */
-.controls [aria-pressed="true"]:not([role="dialog"] *) {
+.controls {
+  position: absolute;
+}
+
+/* Not in a menu that opens from here, except for the list of tools. */
+.controls [aria-pressed="true"]:not([role="dialog"] *),
+.controls [data-current]:not([role="dialog"] *),
+.more [aria-pressed="true"]:is([role="dialog"] *) {
   background: var(--forge-color-accent-default);
   color: var(--forge-color-fg-on-accent);
 }
@@ -50,11 +56,98 @@
   cursor: default;
 }
 
-.top {
+.group {
+  display: flex;
+  gap: var(--forge-space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/*
+ * As wide as the toolbar may be: the middle of the screen, without the sides where the title of the
+ * board and the buttons of the corner are.
+ */
+.rail {
+  position: absolute;
   inset-block-start: var(--forge-space-4);
-  inset-inline: 0;
-  inline-size: fit-content;
-  margin-inline: auto;
+  inset-inline: 14rem;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.toolbar {
+  gap: var(--forge-space-1);
+  pointer-events: auto;
+}
+
+/* It has to stay here to be measured, and `.controls` places the others. */
+.controls.toolbar {
+  position: static;
+}
+
+.toolbar .group {
+  flex: none;
+  gap: 0.125rem;
+}
+
+.controls .icon {
+  flex: none;
+  inline-size: 2.25rem;
+  padding-inline: 0;
+}
+
+.controls button:where(:not([role="dialog"] *)) {
+  color: var(--forge-color-fg-default);
+}
+
+.more {
+  display: grid;
+  gap: var(--forge-space-1);
+  padding: var(--forge-space-1);
+}
+
+.more button:where([aria-pressed="false"]) {
+  color: var(--forge-color-fg-default);
+}
+
+.more button {
+  justify-content: flex-start;
+}
+
+.corner {
+  position: absolute;
+  inset-block-start: var(--forge-space-4);
+  inset-inline-end: var(--forge-space-4);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--forge-space-2);
+  max-inline-size: calc(100% - 2 * var(--forge-space-4));
+  /* The board shows between the two rows, and beside the shorter one. */
+  pointer-events: none;
+}
+
+.corner > * {
+  pointer-events: auto;
+}
+
+.actions {
+  gap: var(--forge-space-1);
+}
+
+.slot:empty {
+  display: none;
+}
+
+.styleArea {
+  display: contents;
+}
+
+.separated {
+  padding-inline-start: var(--forge-space-2);
+  border-inline-start: 1px solid var(--forge-color-border-default);
 }
 
 .bottom {
@@ -111,14 +204,6 @@
   left: 0;
 }
 
-.group {
-  display: flex;
-  gap: var(--forge-space-1);
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
 .readOnly {
   margin: 0;
   padding-inline: var(--forge-space-2);
@@ -128,7 +213,7 @@
 }
 
 .level {
-  min-inline-size: 4.5rem;
+  min-inline-size: 3.75rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -148,14 +233,46 @@
   white-space: pre;
 }
 
-/* The title of the board and the people on it move under the toolbar. */
-@media (max-width: 70rem) {
+/* The people on the board reach far enough to the left to be under this. */
+@media (max-width: 75rem) {
   .hint {
     inset-block-start: 8.25rem;
   }
 
+  /* A viewer has no buttons here, and the people still leave their row to the title. */
+  .slot:first-child:not(:empty) {
+    margin-block-start: 3.125rem;
+  }
+}
+
+@media (max-width: 70rem) {
   .help {
     max-inline-size: calc(100vw - 29rem);
+  }
+}
+
+/* No room for the toolbar between the title and the buttons, so it goes to the bottom. */
+@media (max-width: 60rem) {
+  .rail {
+    inset-block: auto 4.5rem;
+    inset-inline: var(--forge-space-4);
+  }
+
+  .notices {
+    inset-block-end: 8.5rem;
+    max-block-size: calc(100% - 14rem);
+  }
+
+  /* The panel measures itself against this, so it ends above the toolbar. */
+  .styleArea {
+    position: absolute;
+    display: block;
+    inset: 0 0 3.5rem;
+    pointer-events: none;
+  }
+
+  .styleArea > * {
+    pointer-events: auto;
   }
 }
 
@@ -173,30 +290,30 @@
   }
 }
 
-/* Too narrow for the normal size, so the buttons share the width that there is. */
+/* Too narrow for the normal size, so the buttons at the bottom share the width that there is. */
 @media (max-width: 30rem) {
   .hint p {
     display: none;
   }
 
-  .controls {
+  .hint {
     box-sizing: border-box;
     max-inline-size: calc(100% - 2 * var(--forge-space-4));
+  }
+
+  .bottom {
+    box-sizing: border-box;
+    inline-size: calc(100% - 2 * var(--forge-space-4));
     gap: var(--forge-space-1);
   }
 
-  .controls:has(.group) {
-    inline-size: 100%;
-  }
-
-  .group {
-    /* More than one button, so it takes more of the space. */
-    flex: 6 1 auto;
+  .bottom .group {
+    flex: 1 1 auto;
     gap: 0;
     min-inline-size: 0;
   }
 
-  .controls button:not([role="dialog"] *) {
+  .bottom button {
     flex: 1 1 auto;
     min-inline-size: 0;
     padding-inline: 0;

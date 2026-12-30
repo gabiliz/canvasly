@@ -173,8 +173,8 @@
   gap: var(--forge-space-2);
   align-items: center;
   box-sizing: border-box;
-  /* The space beside the toolbar, which is 32rem wide and in the middle. */
-  max-inline-size: calc(50vw - 18rem);
+  /* The space beside the toolbar, which is in the middle and up to 32rem wide. */
+  max-inline-size: calc(50vw - 17rem);
   padding: var(--forge-space-1);
   border: 1px solid var(--forge-color-border-default);
   border-radius: var(--forge-radius-lg);
@@ -205,17 +205,21 @@
   padding-inline-end: var(--forge-space-3);
 }
 
-/* Not enough space beside the toolbar: below it, beside the people on the board. */
-@media (max-width: 58rem) {
+/* The toolbar is at the bottom, so there is only the corner to leave free. */
+@media (max-width: 60rem) {
   .bar {
-    inset-block-start: 5rem;
-    max-inline-size: calc(100vw - 27rem);
+    max-inline-size: calc(100vw - 16rem);
   }
 }
 
-/* Not enough beside the people either, who go below it. */
+/* The corner has only icons beside Share. */
 @media (max-width: 40rem) {
   .bar {
-    max-inline-size: calc(100vw - 2 * var(--forge-space-4));
+    max-inline-size: calc(100vw - 10rem);
+  }
+
+  /* Only the icon of the board style is there. */
+  .bar:has(.barNote) {
+    max-inline-size: calc(100vw - 6rem);
   }
 }
