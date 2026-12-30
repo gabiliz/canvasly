@@ -1,4 +1,4 @@
-import type { CanvasElement } from '@canvasly/shared';
+import type { BoxElement, CanvasElement } from '@canvasly/shared';
 import { describe, expect, test } from 'vitest';
 import { arrow, elbow, ellipse, rectangle } from '../test-elements.ts';
 import { outlinePoint, resolveArrow } from './bindings.ts';
@@ -6,6 +6,7 @@ import {
   arrowHead,
   arrowPieces,
   arrowPoints,
+  boxCenter,
   elementBounds,
   hitsElement,
   isLine,
@@ -157,6 +158,39 @@ describe('a diamond', () => {
   test('without a height, still gives an arrow a place', () => {
     const flat = outlinePoint({ ...diamond, height: 0 }, { x: 500, y: 100 });
     expect(Number.isFinite(flat.x) && Number.isFinite(flat.y)).toBe(true);
+  });
+});
+
+describe('an arrow attached to something flat', () => {
+  const far = { x: 500, y: 0 };
+  const kinds: BoxElement[] = [ellipse, rectangle, { ...rectangle, shape: 'diamond' }];
+
+  test.each([0, Math.PI / 2, 1])('has a place at its end, turned by %f', (rotation) => {
+    for (const kind of kinds)
+      for (const size of [
+        { width: 0, height: 180 },
+        { width: 180, height: 0 },
+        { width: 0, height: 0 },
+      ]) {
+        const flat = { ...kind, ...size, x: 0, y: 0, rotation };
+        const { x, y } = boxCenter(flat);
+        for (const target of [
+          { x, y: y - 500 },
+          { x: x + 500, y },
+          { x: x - 300, y: y + 300 },
+        ]) {
+          const end = outlinePoint(flat, target);
+          expect(Number.isFinite(end.x) && Number.isFinite(end.y)).toBe(true);
+        }
+      }
+  });
+
+  test('stops at the end of a line that points at it, also when that line is turned', () => {
+    for (const kind of kinds) {
+      const flat = { ...kind, x: 0, y: -90, width: 0, height: 180 };
+      expect(outlinePoint(flat, { x: 0, y: -500 }).y).toBeCloseTo(-94);
+      expect(outlinePoint({ ...flat, rotation: Math.PI / 2 }, far).x).toBeCloseTo(94);
+    }
   });
 });
 

@@ -13,6 +13,12 @@ import {
 } from './elements.ts';
 import { type Point, rotatePoint } from './geometry.ts';
 
+/**
+ * Too small to see. Without a width, an ellipse has no outline to find, and the smallest rounding
+ * decides where the outline of something flat and turned is.
+ */
+const LEAST_SIZE = 1e-6;
+
 /** Arrows attach to shapes and notes. A freehand stroke has no outline to stop at. */
 export function canBind(element: CanvasElement): element is BoxElement {
   return isBox(element) && element.type !== 'freehand';
@@ -26,8 +32,8 @@ export function outlinePoint(element: BoxElement, target: Point): Point {
   const dy = local.y - center.y;
   const length = Math.hypot(dx, dy);
   if (length === 0) return center;
-  const halfWidth = element.width / 2;
-  const halfHeight = element.height / 2;
+  const halfWidth = Math.max(element.width, LEAST_SIZE) / 2;
+  const halfHeight = Math.max(element.height, LEAST_SIZE) / 2;
   let edge: number;
   if (element.type === 'ellipse') edge = 1 / Math.hypot(dx / halfWidth, dy / halfHeight);
   else {
@@ -72,9 +78,6 @@ export function resolveArrow(
   };
 }
 
-/** Too small to see. An element without a width would have no outline to look for. */
-const LEAST_SIZE = 1e-6;
-
 /** Many arrows can be attached to the same element, which is another object once it changes. */
 const attachedEnds = new WeakMap<BoxElement, RouteEnd>();
 
@@ -84,17 +87,14 @@ function attachedEnd(element: BoxElement): RouteEnd {
   const at = boxCenter(element);
   // Outside of the element in every direction, also when it is turned.
   const far = element.width + element.height + 2 * ARROW_GAP;
-  const width = Math.max(element.width, LEAST_SIZE);
-  const height = Math.max(element.height, LEAST_SIZE);
-  const shape = { ...element, x: at.x - width / 2, y: at.y - height / 2, width, height };
   // Turning there and back leaves some rounding, and the pieces have to be straight.
   const beside = (sign: number) => ({
-    x: outlinePoint(shape, { x: at.x + sign * far, y: at.y }).x,
+    x: outlinePoint(element, { x: at.x + sign * far, y: at.y }).x,
     y: at.y,
   });
   const over = (sign: number) => ({
     x: at.x,
-    y: outlinePoint(shape, { x: at.x, y: at.y + sign * far }).y,
+    y: outlinePoint(element, { x: at.x, y: at.y + sign * far }).y,
   });
   const end: RouteEnd = {
     at,
