@@ -1,5 +1,5 @@
 import type { CanvasElement } from '@canvasly/shared';
-import { isBox, isHighlighter } from './elements.ts';
+import { isBox, isDiamond, isHighlighter, isLine } from './elements.ts';
 
 const NAMES: Record<CanvasElement['type'], string> = {
   rectangle: 'Rectangle',
@@ -15,12 +15,12 @@ const EXCERPT_LENGTH = 40;
 
 type Elements = ReadonlyMap<string, CanvasElement>;
 
-/** What a screen reader says for an element: its type, all of its text and what it connects. */
+/** What a screen reader says for an element: what it is, all of its text and what it connects. */
 export function describeElement(element: CanvasElement, elements: Elements): string {
   if (isBox(element)) return nameWithText(element);
   const from = describeEnd(element.startBinding, elements);
   const to = describeEnd(element.endBinding, elements);
-  return `${NAMES.arrow}${from && ` from ${from}`}${to && ` to ${to}`}`;
+  return `${nameOf(element)}${from && ` from ${from}`}${to && ` to ${to}`}`;
 }
 
 function describeEnd(id: string | null, elements: Elements): string {
@@ -30,8 +30,14 @@ function describeEnd(id: string | null, elements: Elements): string {
   return `${name.charAt(0).toLowerCase()}${name.slice(1)}`;
 }
 
+function nameOf(element: CanvasElement): string {
+  if (isHighlighter(element)) return 'Highlight';
+  if (isDiamond(element)) return 'Diamond';
+  return isLine(element) ? 'Line' : NAMES[element.type];
+}
+
 function nameWithText(element: CanvasElement, maxLength = Number.POSITIVE_INFINITY): string {
-  const name = isHighlighter(element) ? 'Highlight' : NAMES[element.type];
+  const name = nameOf(element);
   if (!('text' in element)) return name;
   const text = element.text.trim().replace(/\s+/g, ' ');
   if (text === '') return `${name}, empty`;

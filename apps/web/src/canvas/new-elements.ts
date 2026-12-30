@@ -1,9 +1,8 @@
 /** Elements as the tools make them, with the style that each tool has now. */
 import type { ArrowElement, CodeElement, TextElement } from '@canvasly/shared';
-import { CODE_SIZE } from './code.ts';
 import type { Point } from './geometry.ts';
 import type { ArrowTool } from './machine.ts';
-import type { ToolStyles } from './styles.ts';
+import { type ToolStyles, toolStyle } from './styles.ts';
 import { LINE_HEIGHT, type MeasureText, withText } from './text.ts';
 
 interface Identity {
@@ -21,11 +20,7 @@ export function newText(
 ): TextElement | CodeElement {
   const base = { ...identity, x, y, width: 0, height: 0, rotation: 0, text: '' };
   if (tool === 'code')
-    return withText(
-      { ...base, type: 'code', fontSize: CODE_SIZE, ...styles.code } satisfies CodeElement,
-      '',
-      measure,
-    );
+    return withText({ ...base, type: 'code', ...styles.code } satisfies CodeElement, '', measure);
   // The first line is centered on the pointer.
   const top = y - (styles.text.fontSize * LINE_HEIGHT) / 2;
   return withText(
@@ -41,5 +36,5 @@ export function newArrow(
   ends: Pick<ArrowElement, 'start' | 'end' | 'startBinding' | 'endBinding'>,
   styles: ToolStyles,
 ): ArrowElement {
-  return { ...identity, type: 'arrow', ...ends, ...styles[tool] };
+  return { ...identity, type: 'arrow', ...ends, ...toolStyle(tool, styles) };
 }

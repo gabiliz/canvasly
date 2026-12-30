@@ -237,7 +237,8 @@ function draw(
       const stroke = { ...newElement, type: 'freehand', ...box, points, ...styles[tool], brush };
       return { ...NOTHING, elements: [stroke as FreehandElement] };
     }
-    case 'arrow': {
+    case 'arrow':
+    case 'line': {
       if (!moved) return NOTHING;
       const startBinding = bindTargetAt(start, context, null);
       const ends = {
@@ -251,12 +252,27 @@ function draw(
     }
     default: {
       const { box, guides } = drawBox(gesture, context);
-      const element: CanvasElement =
-        tool === 'sticky'
-          ? { ...newElement, type: 'sticky', ...box, ...styles.sticky, text: '' }
-          : { ...newElement, type: tool, ...box, ...styles[tool] };
-      return { ...NOTHING, elements: [element], guides };
+      return {
+        ...NOTHING,
+        elements: [boxElement(tool, { ...newElement, ...box }, styles)],
+        guides,
+      };
     }
+  }
+}
+
+function boxElement(
+  tool: 'rectangle' | 'diamond' | 'ellipse' | 'sticky',
+  base: Box & GestureContext['newElement'],
+  styles: ToolStyles,
+): CanvasElement {
+  switch (tool) {
+    case 'sticky':
+      return { ...base, type: 'sticky', ...styles.sticky, text: '' };
+    case 'diamond':
+      return { ...base, type: 'rectangle', shape: 'diamond', ...styles.diamond };
+    default:
+      return { ...base, type: tool, ...styles[tool] };
   }
 }
 

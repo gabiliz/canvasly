@@ -11,8 +11,9 @@ import type { ResizeHandle } from './transform.ts';
 /** They draw where the pointer goes. The others make an element of the size that is dragged. */
 export type Brush = 'freehand' | 'highlighter';
 /** They draw from one point to another, and attach to the elements there. */
-export type ArrowTool = 'arrow';
-export type ShapeTool = 'rectangle' | 'ellipse' | 'sticky' | 'text' | 'code' | ArrowTool | Brush;
+export type ArrowTool = 'arrow' | 'line';
+export type ShapeTool =
+  'rectangle' | 'diamond' | 'ellipse' | 'sticky' | 'text' | 'code' | ArrowTool | Brush;
 export type Tool = 'select' | ShapeTool;
 export type EditableElement = TextElement | StickyElement | CodeElement;
 
@@ -126,7 +127,7 @@ export function isBrush(tool: Tool): tool is Brush {
 }
 
 export function isArrowTool(tool: Tool): tool is ArrowTool {
-  return tool === 'arrow';
+  return tool === 'arrow' || tool === 'line';
 }
 
 export function isGesture(state: State): state is Gesture {
