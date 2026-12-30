@@ -2,7 +2,7 @@ import type { CanvasElement } from '@canvasly/shared';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { stubCanvas } from '../test-canvas.ts';
-import { arrow, rectangle, sticky, text } from '../test-elements.ts';
+import { arrow, frame, rectangle, sticky, text } from '../test-elements.ts';
 import { BoardDocument } from './document.ts';
 import { CanvasEngine } from './engine.ts';
 import { excerptOf, FOLLOW_INTERVAL, foldText, TextSearch } from './find-text.ts';
@@ -189,4 +189,12 @@ test('takes the outline away at the end', () => {
   search.find('plan');
   search.destroy();
   expect(outline).toHaveBeenLastCalledWith(null);
+});
+
+test('finds a frame by its name, also by the one that it shows without any', () => {
+  const { search, state } = open([frame, { ...frame, id: 'unnamed', x: 900, name: '' }]);
+  search.find('login');
+  expect(state().results).toEqual(['frame']);
+  search.find('frame');
+  expect(state().results).toEqual(['unnamed']);
 });

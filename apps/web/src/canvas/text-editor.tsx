@@ -6,11 +6,24 @@ import { worldToScreen } from './camera.ts';
 import styles from './canvas-view.module.css';
 import { CODE_LINE_HEIGHT, codeFont, codePadding } from './code.ts';
 import { codeTheme } from './code-themes.ts';
-import { boxCenter, isLine, isShape, opacityOf, type ShapeElement, textOf } from './elements.ts';
+import {
+  boxCenter,
+  FRAME_NAME_HEIGHT,
+  FRAME_NAME_SIZE,
+  type FrameElement,
+  isLine,
+  isShape,
+  MAX_NAME_LENGTH,
+  opacityOf,
+  type ShapeElement,
+  textOf,
+  typedTextOf,
+} from './elements.ts';
 import type { CanvasEngine } from './engine.ts';
 import type { Point } from './geometry.ts';
 import {
   type BoardFont,
+  frameLabel,
   LINE_HEIGHT,
   type MeasureText,
   STICKY_PADDING,
@@ -39,6 +52,8 @@ export function TextEditor({ engine }: { engine: CanvasEngine }) {
   }
   if (element.type === 'arrow')
     return <ArrowEditor engine={engine} element={element} font={font} />;
+  if (element.type === 'frame')
+    return <FrameNameEditor engine={engine} element={element} font={font} />;
 
   const { width, height, rotation } = element;
   const isSticky = element.type === 'sticky';
@@ -78,6 +93,58 @@ export function TextEditor({ engine }: { engine: CanvasEngine }) {
         if (event.nativeEvent.isComposing) return;
         if (event.key === 'Escape') engine.finishEditing();
         else if (isCode) indent(event);
+      }}
+    />
+  );
+}
+
+/** Over the frame, where the canvas has the name. All of a long name shows while it is edited. */
+function FrameNameEditor({
+  engine,
+  element,
+  font,
+}: {
+  engine: CanvasEngine;
+  element: FrameElement;
+  font: BoardFont;
+}) {
+  const camera = useStore(engine.store, (state) => state.camera);
+  const name = typedTextOf(element);
+  const label = frameLabel(element, font.measure);
+  const { x, y } = worldToScreen(camera, label);
+  return (
+    <textarea
+      key={element.id}
+      ref={focusAtEnd}
+      className={styles.editor}
+      style={{
+        transform: `translate(${x}px, ${y}px) scale(${camera.zoom})`,
+        padding: 0,
+        // Room for the caret.
+        width: Math.max(element.width, font.measure(name, FRAME_NAME_SIZE) + 2),
+        height: FRAME_NAME_HEIGHT,
+        fontFamily: font.fontFamily,
+        fontSize: FRAME_NAME_SIZE,
+        lineHeight: LINE_HEIGHT,
+        ...textColors(engine.colors.text, opacityOf(element)),
+      }}
+      aria-label="Frame name"
+      rows={1}
+      maxLength={MAX_NAME_LENGTH}
+      value={name}
+      onChange={(event) => engine.updateText(event.target.value)}
+      onBlur={() => engine.finishEditing()}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === 'Escape') engine.finishEditing();
+        else if (event.key === 'Enter') {
+          event.preventDefault();
+          event.stopPropagation();
+          // A name has one line, so this is the end of it, just as Escape is.
+          event.currentTarget.dispatchEvent(
+            new globalThis.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+          );
+        }
       }}
     />
   );

@@ -172,9 +172,9 @@ const nameOf = (error: unknown) =>
 
 const reasonOf = (error: unknown) => (error instanceof ImageError ? error.message : UNEXPECTED);
 
-/** The selection, or the whole board when nothing is selected, in paint order. */
+/** The selection with the content of its frames, or the whole board, in paint order. */
 function chosenElements(engine: CanvasEngine): CanvasElement[] {
-  const selected = engine.selectedElements;
+  const selected = engine.selectionWithContent;
   return selected.length > 0 ? selected.sort(comparePaintOrder) : engine.elements;
 }
 

@@ -17,7 +17,11 @@ import {
   rotatePoint,
 } from './geometry.ts';
 
+/** A box with a name over its top left corner. */
+export type FrameElement = Extract<CanvasElement, { type: 'frame' }>;
+
 export const STROKE_WIDTH = 2;
+const FRAME_STROKE_WIDTH = 1;
 const PEN_WIDTH = 5;
 export const HIGHLIGHTER_WIDTH = 20;
 const ARROW_HEAD_LENGTH = 14;
@@ -36,6 +40,10 @@ export interface Box {
   readonly rotation: number;
 }
 
+export function isFrame(element: CanvasElement): element is FrameElement {
+  return element.type === 'frame';
+}
+
 /** Of the line or the brush, in world units. Notes and text have no line, but can be outlined. */
 export function strokeWidthOf(element: CanvasElement): number {
   switch (element.type) {
@@ -45,6 +53,8 @@ export function strokeWidthOf(element: CanvasElement): number {
       return STROKE_WIDTH;
     case 'freehand':
       return element.strokeWidth ?? (isHighlighter(element) ? HIGHLIGHTER_WIDTH : PEN_WIDTH);
+    case 'frame':
+      return FRAME_STROKE_WIDTH;
     default:
       return element.strokeWidth ?? STROKE_WIDTH;
   }
@@ -88,9 +98,23 @@ export function keepsWithoutText(element: CanvasElement): element is ShapeElemen
   return isShape(element) || element.type === 'arrow';
 }
 
-/** Always a string: `''` when there is none, or when this kind of element cannot have one. */
+/**
+ * What people read on the element, always as a string: `''` when there is nothing, or when this kind
+ * of element cannot have text. A frame always has a name to read.
+ */
 export function textOf(element: CanvasElement): string {
+  if (isFrame(element)) return frameName(element);
   return 'text' in element ? (element.text ?? '') : '';
+}
+
+/** In one line. */
+export function frameName({ name = '' }: FrameElement): string {
+  return name.replace(/\s+/g, ' ').trim() || 'Frame';
+}
+
+/** What is in the text editor. It differs from `textOf` for a frame without a name. */
+export function typedTextOf(element: CanvasElement): string {
+  return isFrame(element) ? (element.name ?? '') : textOf(element);
 }
 
 export function isBox(element: CanvasElement): element is BoxElement {
@@ -503,7 +527,17 @@ export function shapeBounds(element: CanvasElement): Bounds {
   return boundsOfPoints(boxCorners(element)) as Bounds;
 }
 
-/** Everything the element paints, stroke included, so culling never cuts a visible edge. */
+/** Of the name of a frame, in world units. */
+export const FRAME_NAME_SIZE = 16;
+/** From the top of a frame to the top of its name, which is above it. */
+export const FRAME_NAME_HEIGHT = 24;
+/** The schema refuses a longer one. */
+export const MAX_NAME_LENGTH = 200;
+
+/**
+ * Everything the element paints, stroke included, so culling never cuts a visible edge. The name of a
+ * frame is never wider than the frame, so this needs no font.
+ */
 export function elementBounds(element: CanvasElement): Bounds {
   const bounds = shapeBounds(element);
   switch (element.type) {
@@ -514,6 +548,11 @@ export function elementBounds(element: CanvasElement): Bounds {
       );
     case 'freehand':
       return expandBounds(bounds, strokeWidthOf(element));
+    case 'frame':
+      return expandBounds(
+        { ...bounds, minY: bounds.minY - FRAME_NAME_HEIGHT },
+        strokeWidthOf(element) / 2,
+      );
     default:
       return expandBounds(bounds, strokeWidthOf(element) / 2);
   }
@@ -541,6 +580,7 @@ function withHead(bounds: Bounds, arrow: ArrowElement, at: ArrowEnd): Bounds {
 /**
  * `tolerance` is in world units and makes thin or small elements easier to point at. A shape without
  * a fill is only its outline, so that what is inside can be reached, unless `solid` asks otherwise.
+ * A frame is only its outline in any case, and the scene knows where its name is.
  */
 export function hitsElement(
   element: CanvasElement,
@@ -568,6 +608,8 @@ export function hitsElement(
     case 'text':
     case 'code':
       return isInside(element, local, reach);
+    case 'frame':
+      return isInside(element, local, reach) && !isInside(element, local, -reach);
     case 'freehand':
       return hitsLine(local, freehandPoints(element), reach);
   }

@@ -16,6 +16,8 @@ import {
   boxCenter,
   boxCorners,
   elementBounds,
+  FRAME_NAME_SIZE,
+  type FrameElement,
   hasFilledHead,
   hasOpenHead,
   isBox,
@@ -49,6 +51,7 @@ import { dashPattern } from './styles.ts';
 import {
   baselineOffset,
   type CenteredText,
+  frameLabel,
   LINE_HEIGHT,
   linesOfSticky,
   type MeasureText,
@@ -205,7 +208,28 @@ function paint(
       context.fillStyle = textColorOf(element, style.textColor);
       drawLines(context, element.text.split('\n'), element, element.fontSize, style.fontFamily);
       break;
+    case 'frame':
+      drawFrame(context, element, style, hideText);
+      break;
   }
+}
+
+/** With the ink of the board, and straight in every look. */
+function drawFrame(
+  context: Context2D,
+  element: FrameElement,
+  style: SceneStyle,
+  hideName: boolean,
+): void {
+  context.beginPath();
+  tracePath(context, element, style.look);
+  context.strokeStyle = style.textColor;
+  context.lineWidth = strokeWidthOf(element);
+  context.stroke();
+  const { line, x, y } = frameLabel(element, style.measure);
+  if (hideName || line === '') return;
+  context.fillStyle = style.textColor;
+  drawLines(context, [line], { x, y }, FRAME_NAME_SIZE, style.fontFamily);
 }
 
 function drawArrow(context: Context2D, element: ArrowElement, style: SceneStyle): void {
@@ -358,8 +382,8 @@ const sketchedFilledHeads = cachedPath(traceSketchedFilledHeads);
 // See-through elements
 
 /**
- * Whether only one call paints all of the element. That call can be see-through by itself, because
- * it paints no pixel twice.
+ * Whether nothing of the element is painted over the rest of it. Each call can then be see-through by
+ * itself, because no pixel is painted twice.
  */
 function isPaintedOnce(element: CanvasElement, look: Look, editingId: string | null): boolean {
   switch (element.type) {
@@ -370,6 +394,8 @@ function isPaintedOnce(element: CanvasElement, look: Look, editingId: string | n
       if (hasFilledHead(element) || textOf(element) !== '') return false;
       return !hasOpenHead(element) || !(look.sketch || isDashed(element));
     case 'freehand':
+    // Its name is outside of its border.
+    case 'frame':
       return true;
     case 'sticky':
       return element.text === '' || element.id === editingId;

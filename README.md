@@ -8,7 +8,7 @@ A real-time collaborative whiteboard: an infinite canvas with live cursors, offl
 
 - **Drawing:** shapes, lines and arrows that curve or turn at right angles ([how it works](docs/adr/0019-arrows-with-right-angles.md)) and stay attached, with a head of your choice at each end, a pen and a highlighter, text, notes and code blocks with syntax colors, with snapping, undo and a command palette. Shapes, lines and arrows can have text: a shape grows to fit it, and a line stops around it ([how it works](docs/adr/0018-text-in-shapes-and-on-arrows.md)). Anything can be see-through ([how it works](docs/adr/0013-see-through-elements.md)). On a touch screen, two fingers zoom and move the board, and never leave a stroke behind. A worker draws the board at 120 FPS with 5,000 elements in view, on a 120 Hz screen, and leaves the main thread almost free ([benchmarks](docs/benchmarks.md)).
 - **Six looks for the board:** Studio, Notebook, Cutting mat, Blueprint, Chalkboard and Stickers. One click changes the lines, corners, font, paper, grid and colors for everyone, and undo takes it back in one step. Colors that someone chose stay ([how it works](docs/adr/0015-looks-and-default-colors.md)). Each part can also be changed on its own, with four fonts, a grid of dots, lines or ruled paper, and any color.
-- **Order on a busy board:** groups, layers, alignment, even spacing, and locks that prevent accidents ([how groups and locks work](docs/adr/0014-groups-and-locks.md)).
+- **Order on a busy board:** groups, layers, alignment, even spacing, and locks that prevent accidents ([how groups and locks work](docs/adr/0014-groups-and-locks.md)). Frames have a name, take what is inside along, and can be exported alone ([how it works](docs/adr/0020-who-is-in-a-frame.md)).
 - **Together:** accounts, boards shared by email with an editor or viewer role, live cursors, a list of who is here, and following someone. A laser pointer shows everyone a trail that goes away after a second and is never saved ([how it works](docs/adr/0017-laser-in-presence.md)).
 - **Bad connections:** you can keep drawing while disconnected, and the changes merge when you are back. They are saved on your device, so you can also close the tab and open the board again later. Opening the app itself still needs a connection.
 - **Without a mouse or a screen:** a list that screen readers can read has every element, and the keyboard is enough to add, select, move, edit and delete. Only freehand drawing needs a pointer. It is tested with axe and real key presses, but not yet with a real screen reader.
@@ -68,6 +68,7 @@ An edit reaches the other person in 9.7 ms (p50) and 15.6 ms (p95), through two 
 | Add without a pointer         | Pick a tool, then Enter                                      |
 | Move the selection            | Arrow keys, with shift for bigger steps                      |
 | Order, align, space evenly    | Arrange, or ] and [ for the front and the back               |
+| Draw a frame                  | F, then drag around what goes in it                          |
 | Group, ungroup                | Ctrl/⌘ + G, with shift to ungroup                            |
 | Lock, unlock                  | Ctrl/⌘ + shift + L                                           |
 | Go through the elements       | Tab to the list, then arrow keys. Alt + arrow keys move      |
@@ -134,6 +135,11 @@ pnpm e2e
 - [0013. A see-through element blends as a whole](docs/adr/0013-see-through-elements.md)
 - [0014. Groups and locks are fields of each element](docs/adr/0014-groups-and-locks.md)
 - [0015. A look changes only the colors that nobody chose](docs/adr/0015-looks-and-default-colors.md)
+- [0016. Undo fills in what Yjs would leave missing](docs/adr/0016-undo-fills-in-what-is-missing.md)
+- [0017. Send the laser pointer as presence](docs/adr/0017-laser-in-presence.md)
+- [0018. Text belongs to its shape or arrow](docs/adr/0018-text-in-shapes-and-on-arrows.md)
+- [0019. Work out the path of an arrow with right angles](docs/adr/0019-arrows-with-right-angles.md)
+- [0020. Each element says which frame it is in](docs/adr/0020-who-is-in-a-frame.md)
 
 ## License
 

@@ -1,5 +1,6 @@
 import type {
   ArrowElement,
+  CanvasElement,
   EllipseElement,
   RectangleElement,
   StickyElement,
@@ -33,6 +34,14 @@ export const arrow: ArrowElement = {
   startBinding: null,
   endBinding: null,
   stroke: '#000000',
+};
+export const frame: Extract<CanvasElement, { type: 'frame' }> = {
+  id: 'frame',
+  type: 'frame',
+  ...box,
+  width: 400,
+  height: 300,
+  name: 'Login',
 };
 /** With right angles, between two elements that a test puts on the board. */
 export const elbow: ArrowElement = {

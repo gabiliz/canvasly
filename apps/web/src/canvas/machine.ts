@@ -1,5 +1,5 @@
 import type { ArrowElement, CodeElement, StickyElement, TextElement } from '@canvasly/shared';
-import type { ShapeElement } from './elements.ts';
+import type { FrameElement, ShapeElement } from './elements.ts';
 import { distance, type Point } from './geometry.ts';
 import type { ResizeHandle } from './transform.ts';
 
@@ -15,10 +15,12 @@ export type Brush = 'freehand' | 'highlighter';
 export type ArrowTool = 'arrow' | 'line';
 export type ShapeTool =
   'rectangle' | 'diamond' | 'ellipse' | 'sticky' | 'text' | 'code' | ArrowTool | Brush;
+/** What makes an element. A frame has no style. */
+export type DrawingTool = ShapeTool | 'frame';
 /** The eraser and the laser make nothing, so they have no style and no element of their own. */
-export type Tool = 'select' | 'eraser' | 'laser' | ShapeTool;
+export type Tool = 'select' | 'eraser' | 'laser' | DrawingTool;
 export type EditableElement =
-  TextElement | StickyElement | CodeElement | ShapeElement | ArrowElement;
+  TextElement | StickyElement | CodeElement | ShapeElement | ArrowElement | FrameElement;
 
 /** One of the points that an arrow passes through, or the place for a new one before that index. */
 export interface PointHandle {
@@ -58,7 +60,7 @@ export type Gesture =
   | (Drag & { readonly type: 'bending'; readonly handle: PointHandle })
   | (Drag & {
       readonly type: 'drawing';
-      readonly tool: ShapeTool;
+      readonly tool: DrawingTool;
       /** False until the pointer goes far enough, so a click can place a default size. */
       readonly moved: boolean;
       readonly path: readonly Point[];
@@ -143,9 +145,14 @@ export function isBrush(tool: Tool): tool is Brush {
   return tool === 'freehand' || tool === 'highlighter';
 }
 
-/** Whether the tool makes elements, and so has a style. */
-export function isShapeTool(tool: Tool): tool is ShapeTool {
+/** Whether the tool makes elements. */
+export function isDrawingTool(tool: Tool): tool is DrawingTool {
   return tool !== 'select' && tool !== 'eraser' && tool !== 'laser';
+}
+
+/** Whether the tool makes elements that have a style. */
+export function isShapeTool(tool: Tool): tool is ShapeTool {
+  return isDrawingTool(tool) && tool !== 'frame';
 }
 
 export function isArrowTool(tool: Tool): tool is ArrowTool {

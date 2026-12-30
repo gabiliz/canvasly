@@ -22,6 +22,7 @@ export const TOOL_COMMANDS = [
   tool('highlighter', 'Highlighter', 'h'),
   tool('text', 'Text', 't'),
   tool('sticky', 'Sticky note', 's'),
+  tool('frame', 'Frame', 'f'),
   tool('code', 'Code', 'c'),
   tool('eraser', 'Eraser', 'e'),
   tool('laser', 'Laser pointer', 'k'),

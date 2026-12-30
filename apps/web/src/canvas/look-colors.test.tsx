@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import * as Y from 'yjs';
 import { stubCanvas } from '../test-canvas.ts';
-import { arrow, ellipse, rectangle, sticky, text } from '../test-elements.ts';
+import { arrow, ellipse, frame, rectangle, sticky, text } from '../test-elements.ts';
 import { CanvasView } from './canvas-view.tsx';
 import { readableOn } from './colors.ts';
 import { BoardDocument } from './document.ts';
@@ -458,4 +458,13 @@ test('a look keeps the text of a shape and its chosen color, and automatic text 
   expect(colorIn('chalk')).toBe(chalk.ink);
   expect(colorIn('mat')).toBe(readableOn(mat.fills.rectangle));
   expect(withLook(automatic, 'mat')).not.toHaveProperty('color');
+});
+
+test('a look leaves a frame as it is', () => {
+  for (const name of LOOK_NAMES) expect(withLook(frame, name)).toBe(frame);
+  const { ana, bruno, sync } = twoPeople([2, 1], frame, oldBox);
+  ana.engine.changeSettings(toMat);
+  sync();
+  expect(ana.box()).not.toEqual(oldBox);
+  expect(bruno.board.elements.get('frame')).toEqual(frame);
 });

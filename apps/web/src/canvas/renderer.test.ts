@@ -1,7 +1,7 @@
 import type { ArrowElement, CanvasElement } from '@canvasly/shared';
 import { describe, expect, test, vi } from 'vitest';
 import { stubCanvas } from '../test-canvas.ts';
-import { arrow, elbow, rectangle, sticky, text } from '../test-elements.ts';
+import { arrow, elbow, frame, rectangle, sticky, text } from '../test-elements.ts';
 import { toSvg } from './export-svg.ts';
 import { drawOverlay, drawScene, type SceneStyle } from './renderer.ts';
 import { Scene } from './scene.ts';
@@ -427,4 +427,10 @@ describe('an arrow with right angles', () => {
         expect(trace(new Scene([before as ArrowElement]), square)).toEqual(lines[0]);
       }
   });
+});
+
+test('a frame is painted in its own ink, without a fill, and see-through at once', () => {
+  const { copies, alphas } = draw([{ ...frame, opacity: 0.5 }]);
+  expect(copies).toEqual([]);
+  expect(alphas).toEqual([0.5, 1]);
 });

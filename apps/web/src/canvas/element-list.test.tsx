@@ -4,7 +4,7 @@ import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { stubCanvas } from '../test-canvas.ts';
-import { arrow, rectangle, sticky } from '../test-elements.ts';
+import { arrow, frame, rectangle, sticky } from '../test-elements.ts';
 import { CanvasView } from './canvas-view.tsx';
 import { BoardDocument } from './document.ts';
 import type { CanvasEngine } from './engine.ts';
@@ -279,7 +279,9 @@ test('adds with Enter where numbers are too large to move by a little', () => {
 });
 
 describe('groups and locks', () => {
-  const grouped = NOTES.map((each) => (each.id === 'c' ? each : { ...each, groupId: 'one' }));
+  const grouped = NOTES.map((each) =>
+    each.id === 'c' ? each : ({ ...each, groupId: 'one' } as CanvasElement),
+  );
 
   test('going to one of a group selects all of it, and Space takes all of it out', () => {
     const { active, enter, press, selected } = setup(grouped);
@@ -333,5 +335,49 @@ describe('groups and locks', () => {
     expect(active()).toBe('Sticky note “a”');
     press('ArrowRight', { altKey: true });
     expect(board.elements.get('a')).toMatchObject({ x: 5 });
+  });
+});
+
+describe('frames', () => {
+  const inside = (id: string, x: number) =>
+    ({ ...note(id, x), y: 20, z: 1, frameId: 'frame' }) as CanvasElement;
+  const FRAMED = [inside('b', 200), inside('a', 0), frame, note('c', 900)];
+
+  test('come before their content, with how much they have', () => {
+    setup(FRAMED);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Frame “Login”, 2 elements',
+      'Sticky note “a”',
+      'Sticky note “b”',
+      'Sticky note “c”',
+    ]);
+  });
+
+  test('Enter opens the name, and Enter again saves it and comes back', () => {
+    const { active, announced, board, enter, press } = setup(FRAMED);
+    enter();
+    press('Home');
+    press('Enter');
+    const field = screen.getByRole('textbox', { name: 'Frame name' });
+    fireEvent.change(field, { target: { value: 'Sign up' } });
+    press('Enter');
+    expect(board.elements.get('frame')).toMatchObject({ name: 'Sign up' });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(active()).toBe('Frame “Sign up”, 2 elements');
+    expect(announced()).toBe('Frame renamed to “Sign up”');
+    press('Enter');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '' } });
+    press('Escape');
+    expect(active()).toBe('Frame “Frame”, 2 elements');
+  });
+
+  test('a screen reader hears about a move, which is only of the frame, and a deletion', () => {
+    const { announced, enter, press } = setup(FRAMED);
+    enter();
+    press('Home');
+    press('ArrowRight', { altKey: true });
+    expect(announced()).toMatch(/^Moved to /);
+    press('Delete');
+    expect(announced()).toBe('Frame “Login” deleted');
   });
 });

@@ -11,7 +11,7 @@ import {
 import { useStore } from 'zustand';
 import { CODE_THEMES, LANGUAGES } from './code-themes.ts';
 import { ColorPicker, keepFocus } from './color-picker.tsx';
-import type { ArrowEnd, Head } from './elements.ts';
+import { type ArrowEnd, type Head, isFrame } from './elements.ts';
 import type { CanvasEngine } from './engine.ts';
 import { isArrowTool, isShapeTool, type ShapeTool } from './machine.ts';
 import { AUTO, FILL_COLORS, HIGHLIGHTER_COLORS, LINE_COLORS, NO_FILL } from './palette.ts';
@@ -440,7 +440,7 @@ function useCurrentStyle(engine: CanvasEngine): CurrentStyle | null {
   if (readOnly) return null;
   if (isShapeTool(tool))
     return { tools: [tool], keys: new Set(styleKeys(tool)), style: toolStyle(tool, styles) };
-  // The eraser and the laser make nothing, so there is nothing to give a look to.
+  // The eraser and the laser make nothing, and a frame looks as the board says.
   if (tool !== 'select') return null;
   // Nothing that is chosen here would change a locked element.
   if (arrangeable.unlocked === 0) return null;
@@ -448,7 +448,8 @@ function useCurrentStyle(engine: CanvasEngine): CurrentStyle | null {
   const values = new Map<StyleKey, unknown>();
   for (const id of selection) {
     const element = engine.savedElements.get(id);
-    if (!element || element.locked) continue;
+    // A frame has nothing to choose.
+    if (!element || element.locked || isFrame(element)) continue;
     tools.add(toolOf(element));
     for (const [key, value] of Object.entries(styleOf(element)) as [StyleKey, unknown][])
       values.set(key, values.has(key) && values.get(key) !== value ? undefined : value);

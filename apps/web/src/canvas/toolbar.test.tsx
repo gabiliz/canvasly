@@ -75,7 +75,7 @@ test('the gap between tools counts', () => {
 /** The toolbar has to work with whatever is in the list. */
 describe.each([
   ['the tools there are', []],
-  ['two more tools', ['frame', 'comment']],
+  ['two more tools', ['poll', 'comment']],
 ])('with %s', (_, extra) => {
   const added = extra.map((name) => ({
     ...(TOOL_COMMANDS[1] as (typeof TOOL_COMMANDS)[number]),
@@ -228,4 +228,18 @@ test('a viewer has no laser pointer', () => {
   expect(queryButton('Laser pointer')).toBeNull();
   fireEvent.keyDown(window, { key: 'k' });
   expect(announced()).not.toContain('Laser pointer');
+});
+
+test('the frame has the key F, no style, and Enter adds one', () => {
+  const { board } = setup();
+  fireEvent.keyDown(document.body, { key: 'f' });
+  expect(button('Frame').getAttribute('aria-pressed')).toBe('true');
+  expect(announced()).toContain('Frame: press Enter to add');
+  expect(screen.queryByRole('region', { name: 'Style' })).toBeNull();
+  fireEvent.keyDown(document.body, { key: 'Enter' });
+  const [added] = [...board.elements.values()];
+  expect(added).toMatchObject({ type: 'frame', name: 'Frame 1' });
+  expect(announced()).toContain('Frame “Frame 1”, 0 elements added');
+  // It is selected now, and has no style either.
+  expect(screen.queryByRole('region', { name: 'Style' })).toBeNull();
 });

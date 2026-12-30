@@ -11,6 +11,7 @@ const PATHS: Record<Tool, string> = {
   highlighter: 'M7 11l6-7 4 3.5-6 7zM7 11l-1.500 3.500 1 1L11 14.500M3 17.500h9',
   text: 'M4 6V4h12v2M10 4v12M8 16h4',
   code: 'M7 6l-4 4 4 4M13 6l4 4-4 4M11.500 4l-3 12',
+  frame: 'M5.500 2.500v15M14.500 2.500v15M2.500 5.500h15M2.500 14.500h15',
   sticky: 'M4 4h12v8l-4 4H4zM16 12h-4v4',
   eraser: 'M9 16l-5-5 8-8 6 6-7 7zM7.500 7.500l6 6M9 16h8',
   laser:
