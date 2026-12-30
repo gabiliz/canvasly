@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import type { Page } from '@playwright/test';
+import type { Page, Response } from '@playwright/test';
 import { expect, test } from '../people.ts';
 
 // The unit tests of the web app already use it.
@@ -25,11 +25,12 @@ test('the start page does not download the canvas', async ({ arrive }) => {
   const { page } = await arrive('Ana', 0);
   const scripts: Promise<string>[] = [];
   const fonts: string[] = [];
-  page.on('response', (response) => {
+  const listen = (response: Response) => {
     const type = response.request().resourceType();
     if (type === 'script') scripts.push(response.text());
     if (type === 'font') fonts.push(new URL(response.url()).pathname);
-  });
+  };
+  page.on('response', listen);
   // The name of the list of elements, which only the canvas has.
   const hasCanvas = async () =>
     (await Promise.all(scripts)).some((code) => code.includes('Board elements'));
@@ -44,6 +45,9 @@ test('the start page does not download the canvas', async ({ arrive }) => {
   await page.getByRole('link', { name: 'Try it without an account' }).click();
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
   await expect.poll(hasCanvas).toBe(true);
+  // Some can still be on the way, and closing the page would fail them.
+  page.off('response', listen);
+  await Promise.all(scripts);
 });
 
 test('the start page can be read in both themes and fits a narrow screen', async ({ arrive }) => {
