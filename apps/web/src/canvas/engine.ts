@@ -42,6 +42,7 @@ import {
 } from './geometry.ts';
 import { type GestureContext, type GestureResult, isSnapTarget, runGesture } from './gestures.ts';
 import { type HandlePosition, handleAt, selectionHandles } from './handles.ts';
+import { Laser } from './laser.ts';
 import { asChosen, defaultColorKeys, stylesWithLook, withLook } from './look-colors.ts';
 import {
   type ArrowTool,
@@ -55,6 +56,7 @@ import {
   isEditing,
   isGesture,
   isMovingByKeys,
+  isShapeTool,
   type Pointer,
   type ShapeTool,
   type State,
@@ -179,6 +181,8 @@ interface Session {
  */
 export class CanvasEngine {
   readonly store: StoreApi<BoardState>;
+  /** Never in the document: there is nothing to save, to undo or to lose. */
+  readonly laser = new Laser();
   readonly #sansFont: string;
   readonly #document: BoardDocument;
   readonly #scene: Scene;
@@ -271,6 +275,7 @@ export class CanvasEngine {
     this.#unsubscribe();
     cancelAnimationFrame(this.#frame);
     this.#painter.destroy();
+    this.laser.clear();
   }
 
   // View
@@ -467,7 +472,7 @@ export class CanvasEngine {
    */
   addInMiddle(): void {
     const { tool } = this.store.getState();
-    if (tool === 'select' || tool === 'eraser' || isBrush(tool)) return;
+    if (!isShapeTool(tool) || isBrush(tool)) return;
     if (this.#activePointer !== null) return;
     this.#settle();
     if (isArrowTool(tool)) {
@@ -510,7 +515,7 @@ export class CanvasEngine {
     this.#settle();
     const styleIn = (tool: ShapeTool) => asChosen(tool, styleFor(tool, change(tool)));
     const { selection, styles, tool } = this.store.getState();
-    if (tool === 'eraser') return;
+    if (tool !== 'select' && !isShapeTool(tool)) return;
     const elements = elementsOf(selection, this.#document.elements).filter(isUnlocked);
     const tools = tool === 'select' ? new Set(elements.map(toolOf)) : [tool];
     const next: Record<string, Partial<ElementStyle>> = { ...styles };
@@ -911,6 +916,13 @@ export class CanvasEngine {
         break;
       case 'pan':
         this.#setCamera(panBy(this.#camera, command.delta));
+        break;
+      case 'point':
+        if (command.isNew) this.laser.clear();
+        this.laser.add(command.path, this.#camera.zoom);
+        break;
+      case 'dropTrail':
+        this.laser.clear();
         break;
       case 'finishGesture':
         this.#finishGesture(command.gesture);
@@ -1502,6 +1514,10 @@ export class CanvasEngine {
     window
       .matchMedia('(prefers-color-scheme: dark)')
       .addEventListener('change', () => this.#invalidateScene(), { signal });
+    // A hidden page gets no frames, and the others would keep seeing the trail.
+    document.addEventListener('visibilitychange', () => document.hidden && this.laser.clear(), {
+      signal,
+    });
     // The keyup goes to another window if the user switches while holding a key.
     window.addEventListener(
       'blur',
@@ -1559,6 +1575,8 @@ export class CanvasEngine {
   /** Drops what the first finger started. */
   #startPinch(): void {
     this.#settle();
+    // Also one that was finished and is still going away.
+    this.laser.clear();
     if (this.#activePointer !== null) {
       this.#activePointer = null;
       if (this.store.getState().selection !== this.#selectionBeforeFinger)

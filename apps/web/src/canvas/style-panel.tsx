@@ -13,7 +13,7 @@ import { CODE_THEMES, LANGUAGES } from './code-themes.ts';
 import { ColorPicker, keepFocus } from './color-picker.tsx';
 import type { ArrowEnd, Head } from './elements.ts';
 import type { CanvasEngine } from './engine.ts';
-import { isArrowTool, type ShapeTool } from './machine.ts';
+import { isArrowTool, isShapeTool, type ShapeTool } from './machine.ts';
 import { AUTO, FILL_COLORS, HIGHLIGHTER_COLORS, LINE_COLORS, NO_FILL } from './palette.ts';
 import styles from './style-panel.module.css';
 import {
@@ -423,9 +423,10 @@ function useCurrentStyle(engine: CanvasEngine): CurrentStyle | null {
       }),
     [engine],
   );
-  // The eraser makes nothing, so there is nothing to give a look to.
-  if (readOnly || tool === 'eraser') return null;
-  if (tool !== 'select') return { tools: [tool], style: toolStyle(tool, styles) };
+  if (readOnly) return null;
+  if (isShapeTool(tool)) return { tools: [tool], style: toolStyle(tool, styles) };
+  // The eraser and the laser make nothing, so there is nothing to give a look to.
+  if (tool !== 'select') return null;
   // Nothing that is chosen here would change a locked element.
   if (arrangeable.unlocked === 0) return null;
   const tools = new Set<ShapeTool>();
