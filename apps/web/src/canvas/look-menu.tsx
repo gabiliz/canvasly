@@ -9,7 +9,7 @@ import { fontFamily } from './fonts.ts';
 import styles from './look-menu.module.css';
 import { LookPreview } from './look-preview.tsx';
 import { LOOKS } from './looks.ts';
-import { BACKGROUND_COLORS, GRID_COLORS } from './palette.ts';
+import { BACKGROUND_COLORS, GRID_COLORS, type Swatch } from './palette.ts';
 import panel from './style-panel.module.css';
 
 const LOOK_NAMES = Object.keys(LOOKS) as LookName[];
@@ -83,13 +83,13 @@ export function LookMenu({ engine }: { engine: CanvasEngine }) {
           <summary>More colors</summary>
           <ColorPicker
             label="Background color"
-            colors={BACKGROUND_COLORS}
+            colors={withLookColor(BACKGROUND_COLORS, settings.look, 'background')}
             value={settings.background}
             onChange={(background) => change({ background })}
           />
           <ColorPicker
             label="Grid color"
-            colors={GRID_COLORS}
+            colors={withLookColor(GRID_COLORS, settings.look, 'gridColor')}
             value={settings.gridColor}
             onChange={(gridColor) => change({ gridColor, grid: true })}
           />
@@ -123,6 +123,18 @@ function Looks({
       ))}
     </fieldset>
   );
+}
+
+/** Also offers the color of the look, which would show as some other color. The rest are few. */
+function withLookColor(
+  colors: readonly Swatch[],
+  look: LookName | undefined,
+  key: 'background' | 'gridColor',
+): readonly Swatch[] {
+  if (!look) return colors;
+  const { label, settings } = LOOKS[look];
+  const value = settings[key];
+  return colors.some((color) => color.value === value) ? colors : [...colors, { value, label }];
 }
 
 const hasLook = (settings: BoardSettings, name: LookName): boolean =>

@@ -85,6 +85,25 @@ test('no look is marked after one option changes, and the board still remembers 
   expect(pressed('Look')).toEqual([]);
 });
 
+test('the paper and the grid of the look are on offer, and nothing twice', () => {
+  const { board } = setup(LOOKS.studio.settings);
+  fireEvent.click(within(menu()).getByText('More colors'));
+  const colors = (name: string) => within(group(name));
+  const isPressed = (name: string, color: string) =>
+    colors(name).getByRole('button', { name: color }).getAttribute('aria-pressed');
+  expect(isPressed('Background color', 'Studio')).toBe('true');
+  expect(isPressed('Grid color', 'Studio')).toBe('true');
+  // The way back after another color, without choosing the whole look again.
+  fireEvent.click(colors('Background color').getByRole('button', { name: 'Cream' }));
+  expect(isPressed('Background color', 'Studio')).toBe('false');
+  fireEvent.click(colors('Background color').getByRole('button', { name: 'Studio' }));
+  expect(board.settings).toEqual(LOOKS.studio.settings);
+  // The paper of the cutting mat already was one of the colors.
+  act(() => board.changeSettings(LOOKS.mat.settings));
+  expect(colors('Background color').queryByRole('button', { name: 'Cutting mat' })).toBeNull();
+  expect(isPressed('Background color', 'Teal')).toBe('true');
+});
+
 test('each kind of grid is shown, and None only hides it', () => {
   const { board } = setup(LOOKS.notebook.settings);
   const change = vi.spyOn(board, 'changeSettings');
@@ -92,7 +111,7 @@ test('each kind of grid is shown, and None only hides it', () => {
     fireEvent.click(within(group('Grid')).getByRole('button', { name }));
   expect(pressed('Grid')).toEqual(['Ruled']);
   click('None');
-  expect(change).toHaveBeenLastCalledWith({ grid: false });
+  expect(change).toHaveBeenLastCalledWith({ grid: false }, []);
   expect(pressed('Grid')).toEqual(['None']);
   expect(board.settings.gridStyle).toBe('ruled');
   for (const [name, gridStyle] of [
@@ -101,7 +120,7 @@ test('each kind of grid is shown, and None only hides it', () => {
     ['Ruled', 'ruled'],
   ] as const) {
     click(name);
-    expect(change).toHaveBeenLastCalledWith({ gridStyle, grid: true });
+    expect(change).toHaveBeenLastCalledWith({ gridStyle, grid: true }, []);
     expect(pressed('Grid')).toEqual([name]);
   }
 });
