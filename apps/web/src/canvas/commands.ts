@@ -1,3 +1,4 @@
+import { type ArrangeAction, canArrange } from './arrange.ts';
 import type { BoardState, CanvasEngine } from './engine.ts';
 import { exportBoard } from './export.ts';
 import type { Point } from './geometry.ts';
@@ -32,6 +33,7 @@ export function isEnabled({ edits, isEnabled }: BoardCommand, state: BoardState)
 const ZOOM_STEP = 1.25;
 const hasElements = ({ elementCount }: BoardState) => elementCount > 0;
 const hasSelection = ({ selection }: BoardState) => selection.size > 0;
+const hasUnlocked = ({ arrangeable }: BoardState) => arrangeable.unlocked > 0;
 
 /** Whether the current tool can work without a pointer. A brush cannot. */
 export const canAddInMiddle = ({ tool }: BoardState): boolean =>
@@ -102,6 +104,66 @@ export const TOGGLE_GRID: BoardCommand = {
   run: (engine) => engine.toggleGrid(),
 };
 
+const arranging = (
+  action: ArrangeAction,
+  label: string,
+  ...shortcuts: readonly Shortcut[]
+): BoardCommand => ({
+  id: `arrange-${action}`,
+  label,
+  shortcuts,
+  run: (engine) => engine.arrange(action),
+  edits: true,
+  isEnabled: ({ arrangeable }) => canArrange(action, arrangeable),
+});
+
+/** In the sections of the menu. */
+export const ARRANGE_COMMANDS: readonly {
+  readonly label: string;
+  readonly commands: readonly BoardCommand[];
+}[] = [
+  {
+    label: 'Order',
+    commands: [
+      arranging('front', 'Bring to front', { key: ']' }),
+      arranging('back', 'Send to back', { key: '[' }),
+    ],
+  },
+  {
+    label: 'Group',
+    commands: [
+      arranging('group', 'Group', { key: 'g', mod: true }),
+      arranging('ungroup', 'Ungroup', { key: 'g', mod: true, shift: true }),
+    ],
+  },
+  {
+    label: 'Lock',
+    commands: [
+      // The same keys: they lock while something is not locked, and then unlock.
+      arranging('lock', 'Lock', { key: 'l', mod: true, shift: true }),
+      arranging('unlock', 'Unlock', { key: 'l', mod: true, shift: true }),
+    ],
+  },
+  {
+    label: 'Align',
+    commands: [
+      arranging('left', 'Align left'),
+      arranging('center', 'Align center'),
+      arranging('right', 'Align right'),
+      arranging('top', 'Align top'),
+      arranging('middle', 'Align middle'),
+      arranging('bottom', 'Align bottom'),
+    ],
+  },
+  {
+    label: 'Space evenly',
+    commands: [
+      arranging('spaceAcross', 'Space evenly across'),
+      arranging('spaceDown', 'Space evenly down'),
+    ],
+  },
+];
+
 export const COMMANDS: readonly BoardCommand[] = [
   ...TOOL_COMMANDS,
   ADD_IN_MIDDLE,
@@ -127,7 +189,7 @@ export const COMMANDS: readonly BoardCommand[] = [
     shortcuts: [{ key: 'delete' }, { key: 'backspace' }],
     run: (engine) => engine.deleteSelection(),
     edits: true,
-    isEnabled: hasSelection,
+    isEnabled: hasUnlocked,
   },
   {
     id: 'edit-text',
@@ -136,8 +198,10 @@ export const COMMANDS: readonly BoardCommand[] = [
     run: (engine) => engine.editSelection(),
     edits: true,
     // With another tool, Enter adds an element.
-    isEnabled: ({ selection, tool }) => selection.size === 1 && tool === 'select',
+    isEnabled: (state) =>
+      state.selection.size === 1 && hasUnlocked(state) && state.tool === 'select',
   },
+  ...ARRANGE_COMMANDS.flatMap(({ commands }) => commands),
   ZOOM_IN,
   ZOOM_OUT,
   ZOOM_RESET,
